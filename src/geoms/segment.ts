@@ -71,6 +71,7 @@ export function segmentsToScene(
     const node: LineNode = {
       type: 'line',
       class: 'ggpbi-segment',
+      select: 'row',
       x1, y1, x2, y2,
       style,
       aria: { role: 'listitem', tabindex: '0', label: `${String(d.x)} → ${String(d.xend ?? d.x)}` },

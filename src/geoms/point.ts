@@ -148,6 +148,7 @@ export function pointsToScene(
     nodes.push({
       type: 'path',
       class: 'ggpbi-point',
+      select: 'row',
       d: pathD,
       transform: `translate(${xPos},${yPos})`,
       style,

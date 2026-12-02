@@ -3,6 +3,7 @@ import { DensityGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle } from '../scene-types';
 import { sortByX, groupByColor, linetypeToDasharray, GEOM_DEFAULT_COLOR } from './util';
+import { HIT_WIDTH } from '../scene-types';
 
 // ---------------------------------------------------------------------------
 // Density Scene Builder — pure geometry computation, no DOM
@@ -50,6 +51,7 @@ export function densityToScene(
         nodes.push({
           type: 'path',
           class: 'ggpbi-density-area',
+          select: 'group',
           d: areaD,
           style: { fill: fillColor, opacity: fillAlpha },
           data: sorted[0],
@@ -70,6 +72,8 @@ export function densityToScene(
       nodes.push({
         type: 'path',
         class: 'ggpbi-density',
+        select: 'group',
+        hitWidth: HIT_WIDTH,
         d: lineD,
         style,
         data: sorted[0],

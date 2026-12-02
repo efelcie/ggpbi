@@ -1728,8 +1728,10 @@ reads as one report.
 |--------|-------|---------|----------|
 | `position: 'right'` | `.scale({ y })` | `scale_y_continuous(position = "right")` | Switch axis position |
 | `labelUnit: 'millions'` | `.scale({ x / y })` | `label_number(scale = 1e-6, suffix = "M")` | Display units |
+| `labelDecimals: 1` | `.scale({ x / y })` | `label_number(accuracy = 0.1)` | Value decimal places |
 | `labelColor` | `.scale({ x / y })` | `theme(axis.text.y = element_text(colour =))` | Label colour |
 | `dateBreaks: '6 months'` | `.scale({ x })` | `scale_x_date(date_breaks = "6 months")` | — (Power BI picks) |
+| `dateLabelPosition: 'period'` | `.scale({ x })` | — (labels at mid-period `breaks`) | Hierarchy axis, years centred |
 | `gridX`, `gridY` | `.theme()` | `panel.grid.major.x/y = element_blank()` | Gridlines on/off |
 | `gridMinor` | `.theme()` | `panel.grid.minor = element_blank()` | — (none) |
 | `ticks` | `.theme()` | `axis.ticks = element_blank()` | — (none) |
@@ -1739,6 +1741,10 @@ reads as one report.
 | `strips: false` | `.facet()` | `theme(strip.text = element_blank())` | — |
 | `rowAxes: ['xy', 'none']` | `.facet()` | — (ggpbi) | — |
 
+`labelDecimals` fixes the decimals of every label — `7.0M, 8.0M,
+9.0M` instead of `7M, 8M, 9M` — and the end labels follow it
+(`6.6M`); without it the breaks decide. In the pane: X / Y Axis →
+**Decimal places**.
 `labelUnit` divides every label by one unit — `0M, 500M, 1,000M, 1,500M`
 — where `compact` picks a unit per value (`500M, 1.0B, 1.5B`). It applies
 to the `auto` and `thousands` formats; with `thousands` the digits group.
@@ -1798,7 +1804,9 @@ legend:
 |--------|--------|---------|
 | `endPoint: true` | line, area | `geom_point(data = ~ slice_max(.x, month))` |
 | `endLabel: true` | line, area | `geom_text(data = ~ slice_max(.x, month), aes(label = …))` |
+| `endMarksAt: 'yearEnds'` | line, area | the same on `slice_max(.x, month, by = year(month))` |
 | `lastFill: '#416B84'` | bar | `aes(fill = month == max(month))` + `scale_fill_manual()` |
+| `selectedFill: '#416B84'` | bar | — (the selection, by colour) |
 
 The end label shows the last value in the y axis's format and unit, one
 digit finer than the axis — the axis reads `4M … 7M`, the end `7.6M`;
@@ -1809,11 +1817,69 @@ further out), free meaning no line of the panel and no other end label runs
 through it; when another line crosses every spot at the end, it slides
 left along its own line. `lastFill` colours the last
 bar along the axis: the reporting month among the monthly columns.
+`endMarksAt: 'yearEnds'` puts the end point and end label on the last
+point of every completed calendar year instead — the December values of a
+monthly LTM line, each centred above its dot, none for the running year;
+`'both'` adds the line's own end. The values of one line share one
+precision: `6.6M`, `7.8M`, `9.0M`. In the pane: Layer → Line → **Mark
+at**.
+`selectedFill` shows a selection by colour: the tapped bars — or the
+months of a tapped year label — turn blue, the other bars keep their own
+look at full strength (they neither fade nor turn grey), and the line is
+left alone. Clearing the selection gives every bar its own colour back.
 
 ```typescript
 .layer({ geom: { type: 'line', color: '#416B84', size: 2, endPoint: true, endLabel: true }, aes: { y: 'ltm' } })
 .layer({ geom: { type: 'bar', color: '#C8C6C4', lastFill: '#416B84' }, aes: { y: 'perMonth' } })
 .layer({ geom: { type: 'line', color: '#8A8886', linetype: 'dashed', endLabel: true, labelTemplate: 'Prior year' }, aes: { y: 'priorYear' } })
+```
+
+**The whole stock-app chart in one visual.** Line, year row and month
+strip in one ggpbi visual line up by construction — one x scale — and
+one visual decides how a tap looks. The recipe: the line-over-columns
+facet from above, a dotted reference line, the year-end values on the
+line, years centred over their months, an axis with one decimal, and a
+grey month strip whose tapped year turns blue. Nothing else changes on a
+tap — no dots, no outline, the line and its values stay as they are.
+
+```typescript
+ggpbi()
+  .data(rows)                     // month, panel, ltm, ref, perMonth
+  .aes({ x: 'month', y: 'ltm' })
+  .layer({ geom: { type: 'line', color: '#8A8886', size: 1, linetype: 'dotted' }, aes: { y: 'ref' } })
+  .layer({ geom: { type: 'line', color: '#416B84', size: 2, endPoint: true, endLabel: true, endMarksAt: 'yearEnds' }, aes: { y: 'ltm' } })
+  .layer({ geom: { type: 'bar', color: '#C8C6C4', selectedFill: '#416B84' }, aes: { y: 'perMonth' } })
+  .facet({ wrap: 'panel', ncol: 1, freeY: true, heights: [118, 20], strips: false, rowAxes: ['xy', 'none'] })
+  .scale({
+    x: { dateLabels: 'year', dateBreaks: '1 year', dateLabelPosition: 'period', labelColor: '#8A8886' },
+    y: { position: 'right', labels: 'compact', labelDecimals: 1, labelColor: '#416B84' },
+  })
+  .theme({ ...themeMinimal(), gridX: false, gridY: false, gridMinor: false, ticks: false })
+  .labels(' ', ' ')
+  .renderTo(el);
+```
+
+In the Format Pane: Layer 1 = the reference measure, line, **Line type**
+*Dotted*; Layer 2 = the LTM measure, line, Line → **End point** and **End
+label** on, **Mark at** → *Each year end*; Layer 3 = the monthly measure,
+bar, Appearance → **Selected bar color**. X Axis → **Date format** *Year*,
+**Date breaks** `1 year`, **Date label position** → *Centred on the
+period*. Y Axis → **Position** *Right*, **Label format** *Compact*,
+**Decimal places** *1*. Facets as in *Line over flat columns*. Tapping a
+year selects its months, so the cards on the page filter to that year;
+tapping it again clears. (`tests/stock-chart.test.ts` runs this recipe.)
+
+**Years over their months.** With `dateBreaks: '1 year'` and
+`dateLabelPosition: 'period'` each year's label sits in the middle of its
+own months instead of under 1 January — the way a Power BI hierarchy axis
+centres its years. A partial year at the start gets its label over the
+months it has ("2023" over November and December). The tick marks stay
+on the year boundaries. Tapping a year selects all of its rows, so the
+rest of the report filters to that year; tapping it again clears.
+
+```typescript
+.scale({ x: { dateLabels: 'year', dateBreaks: '1 year', dateLabelPosition: 'period' } })
+// Format Pane: X Axis → Date label position → Centred on the period
 ```
 
 **In Power BI:** X Axis / Y Axis → **Position**, **Display units**, **Date
@@ -2004,7 +2070,11 @@ Active by default. Hovering over points/bars shows data values.
 ### Selection
 
 Click on elements to select them. Shift+click for multi-select.
-Click on the background to deselect all.
+Click on the background to deselect all. Unselected marks fade to 30 %
+of their own opacity, or turn grey (below); a bar layer with
+`selectedFill` shows the selection by colour instead, in either style
+(Layer → Appearance → **Selected bar color**). A tap leaves no outline —
+the keyboard focus ring appears only when navigating with the keyboard.
 
 ```typescript
 .selection({
@@ -2014,6 +2084,18 @@ Click on the background to deselect all.
   }
 })
 ```
+
+A selection shows only through transparency or colour — nothing is added
+to the chart. Selected marks keep their own look; the others change:
+
+```typescript
+.selection({ style: 'fade', alpha: 0.3 }) // default: others fade to 30 % of their own opacity
+.selection({ style: 'grey' })             // others turn grey (#BEBEBE)
+```
+
+`alpha` multiplies each mark's own opacity, so a bar drawn at 0.85 fades
+to 0.255 and keeps fading in step with its own transparency. Clearing the
+selection gives every mark back exactly its own opacity, fill and outline.
 
 ### Drill-Down
 
@@ -2186,8 +2268,29 @@ support cross-filtering via SelectionId.
 
 ### Cross-Filtering (SelectionManager)
 
-Click on a bar/point → the ggpbi visual tells Power BI which data points
-are selected. Other visuals in the same report react accordingly.
+Click on any mark → the ggpbi visual tells Power BI which rows it stands
+for. Other visuals in the same report react accordingly.
+
+| Click on | Selects |
+|---|---|
+| a point, a label, a segment, a point-range, a bar | its own row |
+| a counted or summed bar (several rows per bar) | every row it adds up |
+| a histogram bin | exactly the rows it counted |
+| a line | its whole series — the rows with its colour and group, inside its facet panel |
+| an area band, a density curve, a smooth line or band | its whole series — the rows with its colour, inside its facet panel |
+| a box (outliers included) or a violin | its category on the x axis, within its colour (a box with only a Y field: all its rows) |
+| a legend entry, a categorical axis label | every row of that group |
+| a reference line, a label connector, an axis title | nothing |
+
+Thin lines are easy to hit: each line, area outline and curve carries an
+invisible 24 px wide hit path (the WCAG minimum target size), so a tap on
+a phone lands. Points always win: the click targets of lines, bands,
+boxes and violins sit below every layer, so a point drawn under a trend
+band keeps its click and its tooltip. With a field in Color, each
+selection names the category **and** the colour series, so a click on one
+line filters the report to that colour. To try it: draw a line chart with
+a field in Color, click one line — the other lines fade and the report
+filters to that series.
 
 - **Single selection**: Click on a data point — clicking it again always
   deselects (the visual adopts the SelectionManager's resolved state after
@@ -2199,12 +2302,22 @@ are selected. Other visuals in the same report react accordingly.
   time axis labels are not clickable (a numeric tick is a scale position,
   not a data group).
 - **Clear selection**: Click on the background
+- **How it looks**: unselected marks fade, selected ones keep their own
+  look — no outline, no extra marks. The **Selection** card in the Format
+  Pane switches *Style* to **Grey** (unselected marks turn grey instead)
+  and sets *Fade to* (default 0.3, a share of each mark's own opacity).
+  To try it: click a bar, then switch *Style* to Grey — the selection
+  redraws in grey.
 - **Right-click**: opens Power BI's own data-point menu — *Drill through*,
   *Include* / *Exclude*, *Show as a table* — for the mark under the
-  cursor, or for the visual as a whole on empty plot area. The host
+  cursor when it stands for a single row, otherwise (a line, a box, a
+  counted bar, a histogram bin) and on empty plot area for the visual as
+  a whole. The host
   renders and positions the menu; ggpbi only reports where the click
   landed and which point it hit. Right-clicking never changes the
   selection.
+- **Dashboards**: where Power BI disallows interaction (a pinned tile),
+  clicks do nothing — no selection, no fading, no menu.
 
 ### Guidance Pages (landing, empty data, errors)
 
@@ -2452,7 +2565,11 @@ ggpbi supports accessibility for EAA compliance and AppSource certification:
 - `Escape` → clear selection
 
 **Focus ring:**
-- Focused elements show a blue outline (`2px solid #118DFF`)
+- Keyboard-focused elements show a blue outline (`2px solid #118DFF`)
+  once a key has been pressed; a mouse click or tap never draws it, also
+  in Power BI Desktop, whose browser would otherwise show it on a click
+- Mobile webviews (Power BI Mobile) show no grey tap flash over a tapped
+  mark, line or label — the selection itself is the feedback
 
 **High contrast:**
 - Power BI high contrast mode is automatically detected

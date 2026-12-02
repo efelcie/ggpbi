@@ -112,14 +112,14 @@ describe('facet panels and scales come from every layer', () => {
 
     const [ltm, perMonth] = panels(svg);
     // LTM: the solid line and the dashed reference, no bars.
-    const ltmStrokes = Array.from(ltm.querySelectorAll('.ggpbi-layer-line path'))
+    const ltmStrokes = Array.from(ltm.querySelectorAll('.ggpbi-layer-line path:not(.ggpbi-hit)'))
       .map(p => p.getAttribute('stroke'));
     expect(ltmStrokes).toEqual(['#416B84', '#8A8886']);
     expect(ltm.querySelectorAll('.ggpbi-bar').length).toBe(0);
     // Per month: six bars in the layer's colour, no lines.
     const bars = Array.from(perMonth.querySelectorAll('.ggpbi-bar'));
     expect(bars.map(b => b.getAttribute('fill'))).toEqual(Array(6).fill('#C8C6C4'));
-    expect(perMonth.querySelectorAll('.ggpbi-layer-line path').length).toBe(0);
+    expect(perMonth.querySelectorAll('.ggpbi-layer-line path:not(.ggpbi-hit)').length).toBe(0);
   });
 
   it('free y: each panel trains on its own layers’ values', () => {
@@ -217,10 +217,10 @@ describe('the Power BI visual draws variant A', () => {
     expect(strips).toEqual(['LTM', 'Per month']);
     expect(Array.from(svg!.querySelectorAll('.ggpbi-bar')).map(b => b.getAttribute('fill')))
       .toEqual(Array(6).fill('#C8C6C4'));
-    const strokes = Array.from(svg!.querySelectorAll('.ggpbi-layer-line path'))
+    const strokes = Array.from(svg!.querySelectorAll('.ggpbi-layer-line path:not(.ggpbi-hit)'))
       .map(p => p.getAttribute('stroke'));
     expect(strokes).toEqual(['#416B84', '#8A8886']);
-    const dashed = Array.from(svg!.querySelectorAll('.ggpbi-layer-line path'))
+    const dashed = Array.from(svg!.querySelectorAll('.ggpbi-layer-line path:not(.ggpbi-hit)'))
       .filter(p => p.getAttribute('stroke-dasharray'));
     expect(dashed.length).toBe(1);
   });

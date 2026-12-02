@@ -1073,7 +1073,8 @@ export function estimateYTickLabelWidth(
     if (!isFinite(lo) || !isFinite(hi)) return 0;
     if (yCfg.min !== undefined) lo = yCfg.min;
     if (yCfg.max !== undefined) hi = yCfg.max;
-    labels = formatBreaksAs(extendedBreaks(lo, hi, theme.nBreaks), yCfg.labels, { ...spec.format, unit: yCfg.labelUnit, unitSuffix: yCfg.unitSuffix });
+    labels = formatBreaksAs(extendedBreaks(lo, hi, theme.nBreaks), yCfg.labels,
+      { ...spec.format, unit: yCfg.labelUnit, unitSuffix: yCfg.unitSuffix, decimals: yCfg.labelDecimals });
   }
 
   let maxWidth = 0;
@@ -1180,7 +1181,7 @@ export function estimateXTickLabelWidth(spec: PlotSpec, theme: ResolvedTheme): n
     const hi = Math.max(...xs);
     if (lo === hi) return 0;
     labels = formatBreaksAs(extendedBreaks(lo, hi, theme.nBreaks), xCfg.labels,
-      { ...spec.format, unit: xCfg.labelUnit, unitSuffix: xCfg.unitSuffix });
+      { ...spec.format, unit: xCfg.labelUnit, unitSuffix: xCfg.unitSuffix, decimals: xCfg.labelDecimals });
   }
   return labels.reduce((w, l) => Math.max(w, estimateTextWidth(l, theme.axisTextSize)), 0);
 }

@@ -75,10 +75,13 @@ export interface ConversionOptions {
   numberedRoles?: Set<string>;
 
   /**
-   * Optional factory that creates a Power BI SelectionId for each category row.
-   * When provided, each DataPoint gets a `__selectionId` property for cross-filtering.
+   * Optional factory that creates a Power BI SelectionId for each row.
+   * When provided, each DataPoint gets a `__selectionId` property for
+   * cross-filtering. In series mode (Color as grouped series) it also gets
+   * the row's series group: the id must name category AND series, or a
+   * click on one colour's line selects every colour at those categories.
    */
-  createSelectionId?: (categoryIndex: number) => any;
+  createSelectionId?: (categoryIndex: number, seriesGroup?: string | number | boolean | null) => any;
 }
 
 /**
@@ -265,7 +268,7 @@ export function fromDataView(
         row[mappedSeriesName] = grp.groupName;
 
         if (createSelectionId) {
-          row.__selectionId = createSelectionId(i);
+          row.__selectionId = createSelectionId(i, grp.groupName);
         }
 
         rows.push(row);

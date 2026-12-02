@@ -3,6 +3,7 @@ import { LineGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, MarkerSpec, NodeStyle } from '../scene-types';
 import { sortByX, bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA } from './util';
+import { HIT_WIDTH } from '../scene-types';
 
 /**
  * Split an array of points into segments at NA/null boundaries.
@@ -120,6 +121,10 @@ export function linesToScene(
       const pathNode: PathNode = {
         type: 'path',
         class: 'ggpbi-line',
+        select: 'group',
+        // geom_line splits series by group and colour (see groupKey below).
+        selectAes: ['group', 'color'],
+        hitWidth: HIT_WIDTH,
         d: pathD,
         style: buildStyle(color),
         data: segment[0], // first point as representative

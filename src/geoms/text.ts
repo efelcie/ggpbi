@@ -250,6 +250,7 @@ export function textToScene(
       out.push({
         type: 'text',
         class: 'ggpbi-text',
+        select: 'row',
         x: b.x,
         y: b.y,
         text: b.label,
@@ -309,6 +310,7 @@ export function textToScene(
     const node: TextNode = {
       type: 'text',
       class: 'ggpbi-text',
+      select: 'row',
       x: xPos,
       y: yPos,
       text: labelOf(d),

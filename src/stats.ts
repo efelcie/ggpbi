@@ -13,6 +13,7 @@
 import * as d3 from 'd3';
 import type { DataPoint, AesMapping, StatType } from './types';
 import type { BoundPoint } from './bind-data';
+import { SOURCE_ROWS } from './mark-rows';
 
 // ---------------------------------------------------------------------------
 // stat_count
@@ -36,7 +37,7 @@ export function statCount(
   colorField?: string,
   weightField?: string,
 ): DataPoint[] {
-  const groups = new Map<string, { count: number; weightSum: number; representative: DataPoint }>();
+  const groups = new Map<string, { count: number; weightSum: number; representative: DataPoint; rows: DataPoint[] }>();
 
   for (const row of data) {
     const xVal = row[xField];
@@ -44,10 +45,11 @@ export function statCount(
     const key = colorVal !== undefined ? `${xVal}|||${colorVal}` : String(xVal);
 
     if (!groups.has(key)) {
-      groups.set(key, { count: 0, weightSum: 0, representative: row });
+      groups.set(key, { count: 0, weightSum: 0, representative: row, rows: [] });
     }
     const entry = groups.get(key)!;
     entry.count++;
+    entry.rows.push(row);
     if (weightField) {
       entry.weightSum += Number(row[weightField]) || 0;
     }
@@ -58,6 +60,8 @@ export function statCount(
     result.push({
       ...entry.representative,
       [STAT_COUNT_FIELD]: weightField ? entry.weightSum : entry.count,
+      // The bar stands for every row it counted: a click selects them all.
+      [SOURCE_ROWS]: entry.rows,
     });
   }
 
@@ -393,6 +397,8 @@ export function statBin(
   for (const [groupKey, group] of groups) {
     const nBins = breaks.length - 1;
     const counts = new Array(nBins).fill(0);
+    // The rows each bin counted, so a click on a bin selects exactly them.
+    const binRows: DataPoint[][] = Array.from({ length: nBins }, () => []);
 
     // Assign each x to a bin using fuzzy breaks
     for (const vr of group.rows) {
@@ -427,6 +433,7 @@ export function statBin(
 
       if (binIdx >= 0 && binIdx < nBins) {
         counts[binIdx] += w;
+        binRows[binIdx].push(vr.row);
       }
     }
 
@@ -462,6 +469,7 @@ export function statBin(
         [STAT_BIN_NDENSITY]: ndensity,
         [STAT_BIN_WIDTH]: binWidths[i],
         [xField]: binMidpoints[i],
+        [SOURCE_ROWS]: binRows[i],
       };
 
       if (colorField && groupKey !== '__all__') {
@@ -1327,10 +1335,12 @@ const statSumFn: StatFn = (data, aes, geomConfig?) => {
       if (Number.isFinite(value)) {
         existing[STAT_SUM_FIELD] = Number(existing[STAT_SUM_FIELD]) + value;
       }
+      (existing as Record<symbol, DataPoint[]>)[SOURCE_ROWS].push(d);
     } else {
-      // Keep the first row so other aesthetics (tooltip fields, selection
-      // ids) survive; only the value axis is replaced.
-      groups.set(key, { ...d, [STAT_SUM_FIELD]: Number.isFinite(value) ? value : 0 });
+      // Keep the first row so other aesthetics (tooltip fields) survive;
+      // only the value axis is replaced. The bar stands for every row it
+      // summed: a click selects them all, not just this first one.
+      groups.set(key, { ...d, [STAT_SUM_FIELD]: Number.isFinite(value) ? value : 0, [SOURCE_ROWS]: [d] });
     }
   }
 

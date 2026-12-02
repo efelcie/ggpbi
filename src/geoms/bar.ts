@@ -192,7 +192,7 @@ export function barsToScene(
       }
     }
 
-    nodes.push({ type: 'rect', class: 'ggpbi-bar', x, y, width, height, style, aria, data: d });
+    nodes.push({ type: 'rect', class: 'ggpbi-bar', select: 'row', x, y, width, height, style, aria, data: d });
   }
 
   return nodes;

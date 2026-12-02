@@ -34,6 +34,7 @@ example in this document and every visual in the demo report against it.
    - [Legend Object](#legend-object)
    - [Theme Object](#theme-object)
    - [Highlight Object](#highlight-object-gghighlight)
+   - [Selection Object](#selection-object)
    - [Facet Object](#facet-object-small-multiples)
    - [Distribution Object](#distribution-object-density--violin)
    - [Reference Lines Object](#reference-lines-object)
@@ -329,6 +330,7 @@ layers, scales, legend, theme, boxplot parameters.
     "legend": [{ "properties": { ... } }],
     "theme":  [{ "properties": { ... } }],
     "highlight": [{ "properties": { ... } }],
+    "selection": [{ "properties": { ... } }],
     "facet": [{ "properties": { ... } }],
     "distribution": [{ "properties": { ... } }],
     "referenceLines": [{ "properties": { ... } }],
@@ -339,7 +341,7 @@ layers, scales, legend, theme, boxplot parameters.
 }
 ```
 
-These 14 names are the complete set — anything else under `objects` is
+These 15 names are the complete set — anything else under `objects` is
 rejected by the schema. Each object is an **array of one element** containing
 a `properties` map. Every property has a working default: an empty `objects`
 (or none at all) renders the auto-detected chart.
@@ -414,7 +416,9 @@ Up to **3 layers** can be composed. `layer1` is enabled by default.
 | `labelTemplate` | text | `""` | e.g. `{label} {x:.1%}` | no | Text layers: label template — placeholders `{label}`, `{x}`, `{y}`, optional d3-format spec after the colon. Line and area layers with `endLabel`: the end label's text (`Prior year`) |
 | `endPoint` | bool | `false` | true/false | no | Line and area layers: a dot at the last point |
 | `endLabel` | bool | `false` | true/false | no | Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or `labelTemplate` |
+| `endMarksAt` | enum | `last` | `last`, `yearEnds`, `both` | no | Line and area layers: where `endPoint` and `endLabel` mark the line — the last point, the last point of every completed calendar year on a time axis (values centred above their dots, none for the running year), or both. The values of one line share one precision (`6.6M`, `7.8M`, `9.0M`) |
 | `lastFill` | color | `""` | any colour | no | Bar layers: colour of the last bar along the axis — the reporting month on a time axis (`aes(fill = month == max(month))`) |
+| `selectedFill` | color | `""` | any colour | no | Bar layers: show a selection by colour — selected bars take this colour, the others keep their own look at full strength instead of fading or turning grey (Selection → Style); empty = the Selection style |
 
 ---
 
@@ -428,7 +432,9 @@ Up to **3 layers** can be composed. `layer1` is enabled by default.
 | `dateFormat` | enum | `auto` | `auto`, `year`, `monthYear`, `monthDay`, `date`, `dateTime` | Granularity of a time axis. `auto` follows the tick spacing; month names always come from the report locale |
 | `labelUnit` | enum | `none` | `none`, `thousands`, `millions`, `billions` | One fixed display unit for every label, like Power BI's display units: `0M`, `500M`, `1,500M` (R `label_number(scale = 1e-6, suffix = "M")`). Applies to `auto` and `thousands` (which groups digits); `compact` picks its own units |
 | `unitSuffix` | enum | `short` | `short`, `shortSpace`, `locale` | How `compact` and `labelUnit` name the unit (end labels follow): `short` = K, M, B, T as `scales::cut_short_scale()` (`7,6M` in German), `shortSpace` = with a space (`7,6 M`, like a Power BI format string `#,0,,.0 M`), `locale` = the report language's word (`7,6 Mio.`). Decimal and group marks always follow the locale |
+| `labelDecimals` | enum | `auto` | `auto`, `0`, `1`, `2`, `3` | A fixed number of decimals on every tick label, like Power BI's value decimal places (ggplot2 `label_number(accuracy = 0.1)`): `7.0M`, `8.0M`. End labels use the same decimals. `auto` = as many as the breaks need |
 | `dateBreaks` | text | `""` | e.g. `6 months`, `1 year`, `3 months`, `2 weeks` | Fixed spacing of a time axis's labels, ggplot2 `date_breaks`; empty = automatic |
+| `dateLabelPosition` | enum | `break` | `break`, `period` | **scaleX only.** Where a time axis puts its labels: `break` on the break (ggplot2: "2025" under 1 January), `period` in the middle of the data between two breaks, like a Power BI hierarchy axis ("2025" over the months of 2025; a partial first year gets its own label). Tick marks stay on the breaks. Tapping a period label selects all rows of that period, tapping again clears |
 | `labelColor` | color | `""` | any colour | Tick label colour (ggplot2 `axis.text = element_text(colour =)`); empty = theme |
 | `position` | enum | `left` | `left`, `right` | **scaleY only.** Side of the y axis, ggplot2 `position = "right"` |
 
@@ -497,6 +503,25 @@ The legend appears automatically when `color` aesthetic is mapped.
 | `enabled` | bool | `false` | true/false | Turn data-driven highlighting on |
 | `values` | text | `""` | comma-separated | Values of the Color field to highlight; all other groups turn grey and leave the legend |
 | `color` | fill | `#BEBEBE` | any colour | Colour for unhighlighted marks |
+
+---
+
+### Selection Object
+
+How a click shows what is selected. The selected marks always keep their
+own look; only the others change, and nothing is added to the chart — no
+outline, no marker.
+
+| Property | Type | Default | Values | Description |
+|----------|------|---------|--------|-------------|
+| `style` | enum | `fade` | `fade`, `grey` | Fade: unselected marks fade. Grey: unselected marks turn `#BEBEBE` (fill and outline), opacity unchanged |
+| `alpha` | numeric | `0.3` | 0–1 | Fade style only: unselected marks show at this share of their own opacity (bars at 0.85 fade to 0.255) |
+
+```json
+"selection": [{ "properties": {
+  "style": { "expr": { "Literal": { "Value": "'grey'" } } }
+} }]
+```
 
 ---
 
@@ -2041,13 +2066,17 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `scaleY.position` | `scale_y_continuous(position=)` | `"right"` |
 | `scaleX.labelUnit` / `scaleY.labelUnit` | `label_number(scale=, suffix=)` | Power BI display units |
 | `scaleX.unitSuffix` / `scaleY.unitSuffix` | `cut_short_scale()` letters; R code view: `unit_suffix =` | K/M/B/T, with space, or the language's word |
+| `scaleX.labelDecimals` / `scaleY.labelDecimals` | `label_number(accuracy = 0.1)` | Fixed decimals on every label; R code view: `label_decimals = 1` |
 | `scaleX.dateBreaks` | `scale_x_date(date_breaks=)` | Label spacing on a time axis |
+| `scaleX.dateLabelPosition` | — (ggpbi; in ggplot2, labels at mid-period `breaks` with ticks on the period bounds) | `period` = labels centred over each period's data, tappable; R code view: `date_label_position = "period"` |
 | `scaleX.labelColor` / `scaleY.labelColor` | `theme(axis.text.x/y = element_text(colour=))` | Tick label colour |
 | `theme.gridX` / `theme.gridY` / `theme.gridMinor` | `panel.grid.major.x/y`, `panel.grid.minor` | Grid switches |
 | `theme.ticks` | `axis.ticks` | Tick marks |
 | `theme.fontFamily` | `base_family` | Font |
 | `layer1.endPoint` / `endLabel` | `geom_point()` / `geom_text()` on `slice_max(.x, x)` | Direct labels at the line end |
+| `layer1.endMarksAt` | `geom_point()` / `geom_text()` on `slice_max(.x, x, by = year(x))` | `yearEnds`: the same marks at every completed year |
 | `layer1.lastFill` | `aes(fill = x == max(x))` + `scale_fill_manual()` | The last bar's colour |
+| `layer1.selectedFill` | — (interactive; like `gghighlight()` on the selected rows) | The selected bars' colour, nothing fades |
 
 ---
 
@@ -2058,7 +2087,7 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 - **ARIA**: SVG `role="img"`, data points `role="listitem"` with `aria-label`
 - **Keyboard**: Tab → Enter/Space (select) → Arrow keys (navigate) → Escape (clear)
 - **High contrast**: Automatically detected via `host.colorPalette.isHighContrast`
-- **Focus ring**: Blue outline on focused elements
+- **Focus ring**: Blue outline on keyboard-focused elements, never on a mouse click or tap; mobile webviews show no grey tap flash
 
 ### Cross-Filtering
 
@@ -2068,7 +2097,14 @@ Click on data points to cross-filter other visuals:
 - **Shift+click**: Add to selection (multi-select)
 - **Background click**: Clear selection
 
-Works with all geom types (bars, points, boxplot elements).
+The selection shows only through transparency or colour: unselected marks
+fade (default) or turn grey, selected marks keep their own look — see the
+[Selection Object](#selection-object).
+
+Every data mark is clickable: points, bars, labels, segments, lines,
+areas, density curves, smooth bands, boxes, violins and histogram bins.
+A mark selects the rows it stands for — a line its series, a box its
+category, a bin the rows it counted. Reference lines are not clickable.
 
 ### Capabilities
 

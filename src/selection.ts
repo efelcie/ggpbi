@@ -8,6 +8,31 @@ import * as d3 from 'd3';
 
 import type { DataPoint, SelectionConfig } from './types';
 
+/** Unselected marks in the grey style — the Highlight card's grey. */
+export const SELECTION_GREY = '#BEBEBE';
+
+/** Fade factor for unselected marks when none is configured. */
+const DEFAULT_ALPHA = 0.3;
+
+/**
+ * A mark's own look, recorded before a selection first touches it, so
+ * clearing the selection gives it back exactly — its own alpha, fill and
+ * outline included.
+ */
+interface OwnLook {
+  inlineOpacity: string;
+  /** Effective opacity: inline style wins over the attribute, 1 when unset. */
+  opacity: number;
+  fill: string | null;
+  stroke: string | null;
+}
+
+/** A paint value the grey style may replace (not unset, none or transparent). */
+const isPaint = (v: string | null): v is string =>
+  v != null && v !== 'none' && v !== 'transparent';
+
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
 export class Selection {
   private selectedKeys: Set<any> = new Set();
   private keyToDatum: Map<any, DataPoint> = new Map();
@@ -17,37 +42,52 @@ export class Selection {
   private selectionManager: any;
   private onSelectionChange: (selected: DataPoint[]) => void;
   private attachedSelection?: d3.Selection<d3.BaseType, any, any, any>;
+  private ownLooks = new WeakMap<Element, OwnLook>();
+  /** What each attached mark stands for (mark-rows.ts); default: its datum. */
+  private rowsOf?: (el: Element, d: any) => DataPoint[];
+  private rowsByEl = new WeakMap<Element, DataPoint[]>();
+  /** Every row behind the attached marks — what Power BI's ids match against. */
+  private markRowsAll: DataPoint[] = [];
 
   constructor(config: SelectionConfig = {}) {
+    const alpha = Number(config.alpha ?? DEFAULT_ALPHA);
     this.config = {
       enabled: config.enabled ?? true,
       mode: config.mode ?? 'multi',
       key: config.key ?? ((d) => d),
       onSelectionChange: config.onSelectionChange ?? (() => {}),
-      selectedStyle: {
-        strokeWidth: 2,
-        stroke: '#ff6b00',
-        opacity: 1,
-        ...config.selectedStyle,
-      },
-      unselectedStyle: {
-        opacity: 0.3,
-        ...config.unselectedStyle,
-      },
+      style: config.style === 'grey' ? 'grey' : 'fade',
+      alpha: clamp01(Number.isFinite(alpha) ? alpha : DEFAULT_ALPHA),
     };
     this.selectionManager = config.selectionManager;
     this.onSelectionChange = this.config.onSelectionChange;
   }
 
   /**
-   * Attach selection handlers to a D3 selection
+   * Attach selection handlers to a D3 selection.
+   *
+   * `rowsOf` says which rows each mark stands for (a line: its series, a
+   * box: its category, a bin: the rows it counted). A click on a mark
+   * that stands for several rows selects all of them; a mark shows as
+   * selected when any of its rows is. Default: each mark is its datum.
    */
   attach(
-    selection: d3.Selection<d3.BaseType, any, any, any>
+    selection: d3.Selection<d3.BaseType, any, any, any>,
+    rowsOf?: (el: Element, d: any) => DataPoint[],
   ): void {
     if (!this.config.enabled) return;
 
     this.attachedSelection = selection;
+    this.rowsOf = rowsOf;
+    // Record every mark's own look before anything restyles it — a
+    // restored selection (bookmark, re-render) styles right after attach.
+    const all = new Set<DataPoint>();
+    selection.each((d, i, nodes) => {
+      const el = nodes[i] as Element;
+      for (const t of this.paintTargets(el)) this.ownLook(t);
+      for (const r of this.rowsFor(el, d)) all.add(r);
+    });
+    this.markRowsAll = [...all];
 
     // Inject focus-ring style once per document
     this.injectFocusStyle(selection);
@@ -56,6 +96,14 @@ export class Selection {
       .style('cursor', 'pointer')
       .on('click', (event: MouseEvent, d: any) => {
         event.stopPropagation();
+
+        // A mark that stands for other rows than its own datum (a line, a
+        // box, a counted bar) selects them as a group.
+        const rows = this.rowsFor(event.currentTarget as Element, d);
+        if (rows.length !== 1 || rows[0] !== d?.datum) {
+          this.toggleValueGroup(rows, this.config.mode === 'multi' && event.shiftKey);
+          return;
+        }
 
         const key = this.config.key(d.datum);
         this.keyToDatum.set(key, d.datum);
@@ -108,7 +156,9 @@ export class Selection {
         this.notifyChange();
       })
       .on('contextmenu', (event: MouseEvent, d: any) => {
-        this.openContextMenu(event, (d?.datum as any)?.__selectionId);
+        // One row: its data-point menu. A series or a box: the visual's.
+        const rows = this.rowsFor(event.currentTarget as Element, d);
+        this.openContextMenu(event, rows.length === 1 ? (rows[0] as any)?.__selectionId : undefined);
       });
   }
 
@@ -171,10 +221,11 @@ export class Selection {
    */
   adoptManagerState(ids: any[]): void {
     const keys = new Set(ids.map((id) => this.managerIdKey(id)));
-    const selected: DataPoint[] = [];
-    this.attachedSelection?.each((d: any) => {
-      const sid = d?.datum?.__selectionId;
-      if (sid != null && keys.has(this.managerIdKey(sid))) selected.push(d.datum);
+    // Every row behind the marks, not one representative per mark: a line
+    // stands for its whole series, and any of its rows may be selected.
+    const selected = this.markRowsAll.filter((r) => {
+      const sid = (r as any)?.__selectionId;
+      return sid != null && keys.has(this.managerIdKey(sid));
     });
     this.syncFromExternal(selected);
   }
@@ -219,7 +270,9 @@ export class Selection {
   }
 
   /**
-   * Update visual styles based on selection state
+   * Show the selection state: selected marks keep their own look, the
+   * unselected ones fade or turn grey, and with nothing selected every
+   * mark is exactly as drawn. Nothing is added — no outline, no marker.
    */
   private updateStyles(
     selection: d3.Selection<d3.BaseType, any, any, any>
@@ -227,34 +280,79 @@ export class Selection {
     const hasSelection = this.selectedKeys.size > 0;
 
     selection.each((d, i, nodes) => {
-      const elem = d3.select(nodes[i]);
+      const el = nodes[i] as SVGElement;
       const key = this.config.key(d.datum);
       this.keyToDatum.set(key, d.datum);
 
-      const isSelected = this.selectedKeys.has(key);
-
-      if (hasSelection) {
-        if (isSelected) {
-          // Apply selected styles
-          elem
-            .style('opacity', this.config.selectedStyle.opacity ?? 1)
-            .attr('stroke', this.config.selectedStyle.stroke ?? 'none')
-            .attr('stroke-width', this.config.selectedStyle.strokeWidth ?? 0);
-        } else {
-          // Apply unselected styles
-          elem
-            .style('opacity', this.config.unselectedStyle.opacity ?? 1)
-            .attr('stroke', 'none')
-            .attr('stroke-width', 0);
+      const own = this.ownLook(el);
+      const rows = this.rowsFor(el, d);
+      const isSelected = rows.length > 0
+        ? rows.some((r) => this.selectedKeys.has(this.config.key(r)))
+        : this.selectedKeys.has(key);
+      const unselected = hasSelection && !isSelected;
+      // Selection by colour (a bar layer's selectedFill): the selected
+      // take that colour, the rest keep their own look at full strength —
+      // nothing fades or turns grey.
+      const selectedFill = el.getAttribute('data-selected-fill');
+      if (selectedFill) {
+        this.paint(el, 'fill', hasSelection && isSelected ? selectedFill : own.fill);
+        this.restoreOpacity(el, own);
+      } else if (this.config.style === 'grey') {
+        // A box is a group of parts with their own colours: paint them all.
+        for (const t of this.paintTargets(el)) {
+          const look = this.ownLook(t);
+          this.paint(t, 'fill', unselected && isPaint(look.fill) ? SELECTION_GREY : look.fill);
+          this.paint(t, 'stroke', unselected && isPaint(look.stroke) ? SELECTION_GREY : look.stroke);
         }
+      } else if (unselected) {
+        el.style.opacity = String(Math.round(own.opacity * this.config.alpha * 1e4) / 1e4);
       } else {
-        // No selection: reset to defaults
-        elem
-          .style('opacity', 1)
-          .attr('stroke', 'none')
-          .attr('stroke-width', 0);
+        this.restoreOpacity(el, own);
       }
     });
+  }
+
+  /** The mark's own opacity, exactly as drawn. */
+  private restoreOpacity(el: SVGElement, own: OwnLook): void {
+    if (own.inlineOpacity) el.style.opacity = own.inlineOpacity;
+    else el.style.removeProperty('opacity');
+  }
+
+  /** The rows a mark stands for, resolved once per element. */
+  private rowsFor(el: Element, d: any): DataPoint[] {
+    let rows = this.rowsByEl.get(el);
+    if (!rows) {
+      rows = this.rowsOf ? this.rowsOf(el, d) : (d?.datum != null ? [d.datum] : []);
+      this.rowsByEl.set(el, rows);
+    }
+    return rows;
+  }
+
+  /** The element and, for a group (a box), every part inside it. */
+  private paintTargets(el: Element): Element[] {
+    return el.tagName.toLowerCase() === 'g' ? [el, ...Array.from(el.querySelectorAll('*'))] : [el];
+  }
+
+  /** The mark's own look, recorded the first time it is seen. */
+  private ownLook(el: Element): OwnLook {
+    let own = this.ownLooks.get(el);
+    if (!own) {
+      const inlineOpacity = (el as SVGElement).style?.opacity ?? '';
+      const opacity = Number(inlineOpacity || (el.getAttribute('opacity') ?? 1));
+      own = {
+        inlineOpacity,
+        opacity: Number.isFinite(opacity) ? clamp01(opacity) : 1,
+        fill: el.getAttribute('fill'),
+        stroke: el.getAttribute('stroke'),
+      };
+      this.ownLooks.set(el, own);
+    }
+    return own;
+  }
+
+  private paint(el: Element, attr: 'fill' | 'stroke', value: string | null): void {
+    if (value == null) el.removeAttribute(attr);
+    else el.setAttribute(attr, value);
   }
 
   /**
@@ -372,7 +470,10 @@ export class Selection {
       .style('outline', 'none');
 
     svg.on('keydown', (event: KeyboardEvent) => {
-      const nodes = this.attachedSelection?.nodes() ?? [];
+      // Only focusable marks (points, bars, labels, boxes): lines and
+      // areas carry no tabindex, and focus() on them would stall.
+      const nodes = (this.attachedSelection?.nodes() ?? [])
+        .filter((n) => (n as Element)?.hasAttribute?.('tabindex'));
       if (nodes.length === 0) return;
 
       const active = document.activeElement;
@@ -429,7 +530,11 @@ export class Selection {
     });
   }
 
-  /** Inject CSS for keyboard focus ring (once per document). */
+  /**
+   * Inject CSS for the keyboard focus ring (once per document). Mobile
+   * webviews (Power BI Mobile) also flash a grey box over anything
+   * tappable — off for the whole visual, every clickable part included.
+   */
   private injectFocusStyle(
     selection: d3.Selection<d3.BaseType, any, any, any>
   ): void {
@@ -439,13 +544,29 @@ export class Selection {
     if (!doc || doc.getElementById('ggpbi-focus-style')) return;
     const style = doc.createElement('style');
     style.id = 'ggpbi-focus-style';
+    // Marks carry tabindex, so a mouse click focuses them, and a ring then
+    // reads as a selection outline. A selection shows only through alpha
+    // or colour, so the ring is for keyboard users only: :focus-visible
+    // alone is not enough, because Power BI Desktop's Chromium matches it
+    // on a mouse click too. The document is in keyboard mode from a key
+    // press until the next pointer press.
     style.textContent = `
-      .ggpbi-point:focus, .ggpbi-bar:focus, .ggpbi-text:focus {
+      .ggpbi-visual, .ggpbi-visual * {
+        -webkit-tap-highlight-color: transparent;
+      }
+      [data-ggpbi-keyboard] .ggpbi-point:focus-visible,
+      [data-ggpbi-keyboard] .ggpbi-bar:focus-visible,
+      [data-ggpbi-keyboard] .ggpbi-text:focus-visible {
         outline: 2px solid #118DFF;
         outline-offset: 2px;
       }
     `;
     doc.head.appendChild(style);
+    const root = doc.documentElement;
+    doc.addEventListener('keydown', () => root.setAttribute('data-ggpbi-keyboard', ''), true);
+    for (const type of ['pointerdown', 'mousedown']) {
+      doc.addEventListener(type, () => root.removeAttribute('data-ggpbi-keyboard'), true);
+    }
   }
 
   private notifyChange(): void {

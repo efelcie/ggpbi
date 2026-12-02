@@ -7,7 +7,7 @@
 
 import * as d3 from 'd3';
 import type { BoundPoint } from './bind-data';
-import type { SceneNode, NodeStyle, AriaAttrs, MarkerSpec } from './scene-types';
+import type { SceneNode, PathNode, NodeStyle, AriaAttrs, MarkerSpec } from './scene-types';
 
 // ---------------------------------------------------------------------------
 // Style + accessibility helpers
@@ -52,6 +52,40 @@ function bindDatum(
   data?: BoundPoint,
 ): void {
   if (data) el.datum(data);
+}
+
+/** Mark the element clickable: what a click on it selects (mark-rows.ts). */
+function applySelect(
+  el: d3.Selection<SVGElement, unknown, null, undefined>,
+  node: SceneNode,
+): void {
+  if (node.select) el.attr('data-select', node.select);
+  if (node.selectAes) el.attr('data-select-aes', node.selectAes.join(','));
+}
+
+/**
+ * An invisible, wider copy of a thin stroked path that catches clicks and
+ * taps for it. Never painted: transparent stroke, no fill.
+ */
+function appendHitPath(
+  parent: d3.Selection<SVGGElement, unknown, null, undefined>,
+  node: PathNode,
+): void {
+  const hit = parent.append('path')
+    .attr('class', 'ggpbi-hit')
+    .attr('d', node.d)
+    .attr('fill', 'none')
+    .attr('stroke', 'transparent')
+    .attr('stroke-width', node.hitWidth!)
+    .attr('stroke-linecap', 'round')
+    .attr('stroke-linejoin', 'round')
+    // Inert until the interactivity step moves it below the points and
+    // turns it on: on a dashboard (no selection) it must not swallow the
+    // tooltips of points drawn underneath.
+    .attr('pointer-events', 'none');
+  if (node.transform) hit.attr('transform', node.transform);
+  applySelect(hit as any, node);
+  bindDatum(hit as any, node.data);
 }
 
 // ---------------------------------------------------------------------------
@@ -126,6 +160,7 @@ function renderNode(
       applyNodeStyle(el as any, node.style);
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
+      applySelect(el as any, node);
       return el.node()!;
     }
     case 'path': {
@@ -144,6 +179,9 @@ function renderNode(
       applyNodeStyle(el as any, node.style);
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
+      applySelect(el as any, node);
+      // Thin series lines: an invisible wider twin catches clicks and taps.
+      if (node.hitWidth) appendHitPath(parent, node);
       return el.node()!;
     }
     case 'line': {
@@ -164,6 +202,7 @@ function renderNode(
       applyNodeStyle(el as any, node.style);
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
+      applySelect(el as any, node);
       return el.node()!;
     }
     case 'text': {
@@ -180,6 +219,7 @@ function renderNode(
       applyNodeStyle(el as any, node.style);
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
+      applySelect(el as any, node);
       return el.node()!;
     }
     case 'group': {
@@ -189,6 +229,7 @@ function renderNode(
       applyNodeStyle(el as any, node.style);
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
+      applySelect(el as any, node);
       for (const child of node.children) {
         renderNode(el as any, child);
       }

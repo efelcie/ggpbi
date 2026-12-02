@@ -11,6 +11,7 @@ import { inferScaleLevel } from './auto-geom';
 import { renderLegend } from './legend';
 import { renderPanel } from './panel';
 import { renderCodeView } from './code-view';
+import { markRows, RowIndex, type SelectBy, type SeriesAes } from './mark-rows';
 import {
   buildPlot,
   mergeAes,
@@ -74,6 +75,20 @@ function wireGroupToggles(
     });
   }
 
+  // Period labels on a time axis → all rows inside that period
+  if (spec.aes.x) {
+    const xField = spec.aes.x;
+    wire(svg.selectAll('.ggpbi-axis-x .ggpbi-period-label'), (el) => {
+      const lo = Number(el.getAttribute('data-period-start'));
+      const hi = Number(el.getAttribute('data-period-end'));
+      return data.filter(d => {
+        const v = d[xField];
+        const t = v instanceof Date ? v.getTime() : NaN;
+        return t >= lo && t < hi;
+      });
+    });
+  }
+
   // Categorical axis tick labels → all rows of that category
   for (const [axisClass, field] of [
     ['.ggpbi-axis-x', spec.aes.x],
@@ -88,12 +103,116 @@ function wireGroupToggles(
   }
 }
 
+/** The facet fields of a spec: a mark stands only for rows of its panel. */
+function facetFieldsOf(spec: PlotSpec): string[] {
+  const f = spec.facet;
+  return [f?.wrap, f?.row, f?.col, spec.aes.facetRow, spec.aes.facetCol]
+    .filter((v): v is string => typeof v === 'string' && v !== '');
+}
+
+/**
+ * What a clicked mark stands for: its row, its series or its category
+ * (`data-select`, written by the scene renderer), resolved against the
+ * source rows with its own layer's aesthetics (`data-layer`).
+ */
+function markRowsResolver(spec: PlotSpec, sourceRows: DataPoint[]) {
+  const facetFields = facetFieldsOf(spec);
+  // One index for every mark of the chart: each field combination is
+  // grouped once, not scanned per mark.
+  const index = new RowIndex(sourceRows);
+  return (el: Element, d: unknown): DataPoint[] => {
+    const datum = (d && typeof d === 'object' && 'datum' in d) ? (d as { datum: DataPoint }).datum : undefined;
+    if (!datum) return [];
+    const select = (el.getAttribute('data-select') ?? 'row') as SelectBy;
+    const by = el.getAttribute('data-select-aes')?.split(',') as SeriesAes[] | undefined;
+    const li = Number(el.closest('[data-layer]')?.getAttribute('data-layer'));
+    const layer = Number.isInteger(li) ? spec.layers[li] : undefined;
+    const aes = layer ? mergeAes(spec.aes, layer.aes ?? layer.geom.aes ?? {}) : spec.aes;
+    return markRows(select, datum, { rows: sourceRows, aes, facetFields, index }, by);
+  };
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Is this a paint value (not unset, none or transparent)? */
+const isPaint = (v: string | null): boolean => v != null && v !== 'none' && v !== 'transparent';
+
+/**
+ * Points always win the pointer. Series marks (lines, areas, bands,
+ * boxes, violins) may be drawn above points — a trend band over a
+ * scatter, a box over its jitter — and would swallow their clicks and
+ * tooltips. So their click targets move into one transparent layer at
+ * the bottom of each panel: a line's hit path, and an unpainted twin of
+ * each filled shape. The visible series marks let the pointer through;
+ * their targets forward clicks and right-clicks to them, so selection
+ * and styling still work on the marks you see.
+ */
+function sinkSeriesTargets(svg: d3.Selection<SVGSVGElement, unknown, null, undefined>): void {
+  svg.selectAll<SVGGElement, unknown>('.ggpbi-geom-clip').each((_d, i, nodes) => {
+    const clip = nodes[i];
+    const series = Array.from(clip.querySelectorAll('[data-select]'))
+      .filter((el) => el.getAttribute('data-select') !== 'row' && !el.classList.contains('ggpbi-hit'));
+    if (series.length === 0) return;
+    const hitLayer = clip.ownerDocument.createElementNS(SVG_NS, 'g');
+    hitLayer.setAttribute('class', 'ggpbi-hit-layer');
+    clip.insertBefore(hitLayer, clip.firstChild);
+
+    for (const mark of series as SVGElement[]) {
+      mark.style.pointerEvents = 'none';
+      const targets: SVGElement[] = [];
+      // A thin line: its hit path, drawn right after it.
+      const next = mark.nextElementSibling as SVGElement | null;
+      if (next?.classList.contains('ggpbi-hit')) {
+        next.setAttribute('pointer-events', 'stroke');
+        targets.push(next);
+      }
+      // A filled shape (area, band, violin, box): an unpainted twin.
+      if (mark.tagName.toLowerCase() === 'g' || isPaint(mark.getAttribute('fill'))) {
+        const twin = mark.cloneNode(true) as SVGElement;
+        for (const el of [twin, ...Array.from(twin.querySelectorAll('*'))] as SVGElement[]) {
+          // An unpainted copy, not a mark: no class (nothing counts or
+          // styles it as one), no selection or accessibility attributes.
+          el.removeAttribute('class');
+          el.removeAttribute('data-select');
+          el.removeAttribute('data-select-aes');
+          el.removeAttribute('tabindex');
+          el.removeAttribute('role');
+          el.removeAttribute('aria-label');
+          el.style.removeProperty('opacity');
+          for (const paint of ['fill', 'stroke']) {
+            if (isPaint(el.getAttribute(paint))) el.setAttribute(paint, 'transparent');
+          }
+        }
+        twin.setAttribute('class', 'ggpbi-hit');
+        twin.setAttribute('pointer-events', 'all');
+        targets.push(twin);
+      }
+      for (const t of targets) {
+        t.style.cursor = 'pointer';
+        hitLayer.appendChild(t);
+        for (const type of ['click', 'contextmenu'] as const) {
+          t.addEventListener(type, (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+            mark.dispatchEvent(new MouseEvent(type, {
+              bubbles: true, cancelable: true,
+              shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
+              clientX: ev.clientX, clientY: ev.clientY,
+            }));
+          });
+        }
+      }
+    }
+  });
+}
+
 /** Wire up tooltips, selection, and drill-down handlers. */
 function wireInteractivity(
   svg: d3.Selection<SVGSVGElement, unknown, null, undefined>,
   container: HTMLElement,
   spec: PlotSpec,
   data: DataPoint[],
+  sourceRows: DataPoint[] = data,
 ): { tooltip?: Tooltip; selection?: Selection } {
   let tooltip: Tooltip | undefined;
   let selection: Selection | undefined;
@@ -113,15 +232,22 @@ function wireInteractivity(
 
   if (spec.selection?.enabled !== false) {
     selection = new Selection(spec.selection);
-    const interactiveElements = svg.selectAll(
-      '.ggpbi-point, .ggpbi-bar, .ggpbi-layer-text text'
-    ).style('pointer-events', 'all');
-    selection.attach(interactiveElements as any);
+    // Every mark that names what it stands for is clickable: points,
+    // bars, labels, lines, areas, boxes, violins, bins (#321). The SVG
+    // root is pointer-events: none, so single-row marks opt back in on
+    // their whole shape (a hollow point too); series marks get their
+    // targets in a layer below every point (sinkSeriesTargets).
+    svg.selectAll('[data-select="row"]').style('pointer-events', 'all');
+    sinkSeriesTargets(svg);
+    const interactiveElements = svg.selectAll('[data-select]:not(.ggpbi-hit)');
+    selection.attach(interactiveElements as any, markRowsResolver(spec, sourceRows));
     selection.attachKeyboard(svg as any);
     selection.attachBackgroundClear(container);
     // Right-clicking empty plot area opens the host menu for the visual.
     selection.attachBackgroundContextMenu(svg as any);
-    wireGroupToggles(svg, spec, data, selection);
+    // Legend entries and axis labels select source rows: on a stat chart
+    // (histogram, counted bars) the drawn rows carry no selection ids.
+    wireGroupToggles(svg, spec, sourceRows, selection);
   }
 
   if (spec.drilldown?.enabled !== false && spec.drilldown?.onDrill) {
@@ -179,9 +305,12 @@ function axisOptions(xCfg: AxisScaleConfig, yCfg: AxisScaleConfig) {
     yLabelUnit: yCfg.labelUnit,
     xUnitSuffix: xCfg.unitSuffix,
     yUnitSuffix: yCfg.unitSuffix,
+    xLabelDecimals: xCfg.labelDecimals,
+    yLabelDecimals: yCfg.labelDecimals,
     xLabelColor: xCfg.labelColor,
     yLabelColor: yCfg.labelColor,
     xDateBreaks: xCfg.dateBreaks,
+    xDateLabelPosition: xCfg.dateLabelPosition,
     yDateBreaks: yCfg.dateBreaks,
   };
 }
@@ -341,7 +470,8 @@ function renderFaceted(
       const ticks = Number.isFinite(lo) && Number.isFinite(hi) && lo !== hi
         ? extendedBreaks(lo, hi, theme.nBreaks).filter(t => t >= lo && t <= hi)
         : [];
-      labels = formatBreaksAs(ticks, yCfg.labels, { ...spec.format, unit: yCfg.labelUnit, unitSuffix: yCfg.unitSuffix });
+      labels = formatBreaksAs(ticks, yCfg.labels,
+        { ...spec.format, unit: yCfg.labelUnit, unitSuffix: yCfg.unitSuffix, decimals: yCfg.labelDecimals });
     }
     return labels.reduce((w, l) => Math.max(w, estimateTextWidth(l, theme.axisTextSize)), 0);
   };
@@ -571,7 +701,7 @@ export function renderWithState(
   renderLabelsAndLegend(g, built);
 
   // 6. Interactivity
-  const { tooltip, selection } = wireInteractivity(svg, container, built.spec, built.data);
+  const { tooltip, selection } = wireInteractivity(svg, container, built.spec, built.data, spec.data ?? built.data);
 
   // 7. Debug view: the code behind the chart, overlaid so the plot keeps
   // its size. Last, so it sits above the marks.

@@ -240,9 +240,23 @@ function createLayerCard(index: number) {
     value: false,
   });
 
+  // Where the end marks go: the last point, every year end, or both.
+  const endMarksAt = new formattingSettings.AutoDropdown({
+    name: 'endMarksAt',
+    displayName: 'Mark at',
+    value: 'last',
+  });
+
   const lastFill = new formattingSettings.ColorPicker({
     name: 'lastFill',
     displayName: 'Last bar color',
+    value: { value: '' },
+  });
+
+  // A selection shown by colour instead of fading the rest.
+  const selectedFill = new formattingSettings.ColorPicker({
+    name: 'selectedFill',
+    displayName: 'Selected bar color',
     value: { value: '' },
   });
 
@@ -260,7 +274,7 @@ function createLayerCard(index: number) {
     name: `appearance${suffix}`,
     displayName: 'Appearance',
     collapsible: true,
-    slices: [alpha, size, fill, lastFill, lineStyle, orientation],
+    slices: [alpha, size, fill, lastFill, selectedFill, lineStyle, orientation],
   });
 
   const pointGroup = new formattingSettings.Group({
@@ -281,7 +295,7 @@ function createLayerCard(index: number) {
     name: `lineSettings${suffix}`,
     displayName: 'Line & Arrow',
     collapsible: true,
-    slices: [endPoint, endLabel, lineEnd, lineJoin, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle],
+    slices: [endPoint, endLabel, endMarksAt, lineEnd, lineJoin, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle],
   });
 
   // --- CompositeCard with onPreProcess for conditional visibility ---
@@ -316,7 +330,9 @@ function createLayerCard(index: number) {
     arrowAngle = arrowAngle;
     endPoint = endPoint;
     endLabel = endLabel;
+    endMarksAt = endMarksAt;
     lastFill = lastFill;
+    selectedFill = selectedFill;
 
     name = `layer${index + 1}`;
     displayName = `Layer ${index + 1}`;
@@ -371,7 +387,9 @@ function createLayerCard(index: number) {
       // End marks: lines and areas; the last bar's colour: bars.
       endPoint.visible = geomType === 'line' || geomType === 'area' || geomType === 'auto';
       endLabel.visible = endPoint.visible;
+      endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
       lastFill.visible = BAR_GEOMS.has(geomType);
+      selectedFill.visible = BAR_GEOMS.has(geomType);
 
       // Line style: relevant for line, area, smooth, point (borders)
       lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === 'point';
@@ -403,6 +421,13 @@ const unitSuffixSlice = () => new formattingSettings.AutoDropdown({
   name: 'unitSuffix',
   displayName: 'Unit suffix',
   value: 'short',
+});
+
+/** Fixed decimals on every tick label (Power BI value decimal places). */
+const labelDecimalsSlice = () => new formattingSettings.AutoDropdown({
+  name: 'labelDecimals',
+  displayName: 'Decimal places',
+  value: 'auto',
 });
 
 /** Tick label colour (ggplot2 axis.text = element_text(colour =)). */
@@ -453,13 +478,22 @@ class ScaleXCard extends formattingSettings.SimpleCard {
 
   labelUnit = labelUnitSlice();
   unitSuffix = unitSuffixSlice();
+  labelDecimals = labelDecimalsSlice();
   labelColor = labelColorSlice();
   dateBreaks = dateBreaksSlice();
+
+  /** Time labels on the break (ggplot2) or centred over each period's data. */
+  dateLabelPosition = new formattingSettings.AutoDropdown({
+    name: 'dateLabelPosition',
+    displayName: 'Date label position',
+    value: 'break',
+  });
 
   name = 'scaleX';
   displayName = 'X Axis';
   slices: formattingSettings.Slice[] = [
-    this.type, this.label, this.labelFormat, this.labelUnit, this.unitSuffix, this.dateFormat, this.dateBreaks, this.labelColor,
+    this.type, this.label, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
+    this.dateLabelPosition, this.labelColor,
   ];
 }
 
@@ -494,6 +528,7 @@ class ScaleYCard extends formattingSettings.SimpleCard {
 
   labelUnit = labelUnitSlice();
   unitSuffix = unitSuffixSlice();
+  labelDecimals = labelDecimalsSlice();
   labelColor = labelColorSlice();
   dateBreaks = dateBreaksSlice();
 
@@ -507,7 +542,7 @@ class ScaleYCard extends formattingSettings.SimpleCard {
   name = 'scaleY';
   displayName = 'Y Axis';
   slices: formattingSettings.Slice[] = [
-    this.type, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.dateFormat, this.dateBreaks,
+    this.type, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
     this.labelColor,
   ];
 }
@@ -1076,6 +1111,39 @@ class HighlightCard extends formattingSettings.SimpleCard {
   slices = [this.values, this.color];
 }
 
+// --- Selection Card (how a click shows) ---
+
+/**
+ * How a selection shows: only through alpha or colour, never through
+ * added outlines or markers. Selected marks keep their own look.
+ */
+class SelectionCard extends formattingSettings.SimpleCard {
+  style = new formattingSettings.AutoDropdown({
+    name: 'style',
+    displayName: 'Style',
+    value: 'fade',
+  });
+
+  alpha = new formattingSettings.NumUpDown({
+    name: 'alpha',
+    displayName: 'Fade to',
+    value: 0.3,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 1, type: 1 as const },
+    },
+  });
+
+  name = 'selection';
+  displayName = 'Selection';
+  slices = [this.style, this.alpha];
+
+  /** The fade amount only matters for the Fade style. */
+  updateVisibility(): void {
+    this.alpha.visible = extractEnumValue(this.style.value) !== 'grey';
+  }
+}
+
 // --- Model ---
 
 /**
@@ -1259,6 +1327,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
   legend = new LegendCard();
   theme = new ThemeCard();
   highlight = new HighlightCard();
+  selection = new SelectionCard();
   boxplot = new BoxplotCard();
   histogram = new HistogramCard();
   smooth = new SmoothCard();
@@ -1275,6 +1344,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
     this.legend,
     this.theme,
     this.highlight,
+    this.selection,
     this.boxplot,
     this.histogram,
     this.smooth,
@@ -1307,6 +1377,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
     this.histogram.visible = hasAuto || activeGeoms.has('histogram');
     this.smooth.visible = hasAuto || activeGeoms.has('smooth');
     this.distribution.visible = hasAuto || activeGeoms.has('density') || activeGeoms.has('violin');
+    this.selection.updateVisibility();
   }
 
   /**

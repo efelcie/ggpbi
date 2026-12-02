@@ -1,5 +1,62 @@
 # ggpbi Development Log
 
+## 2026-12-02 - v0.8.0
+
+- A selection shows only through transparency or colour. Selected marks
+  keep their own look; unselected marks fade (default) or, with the new
+  **Selection** card's *Style: Grey*, turn grey. The orange outline on
+  selected marks is gone, and clearing a selection gives every mark back
+  its own outline and transparency — before, one click wiped bar and point
+  outlines, and marks with their own transparency jumped to full opacity
+  when selected. A mouse click no longer draws the keyboard focus ring
+  (a blue box) around the clicked mark either, also not in Power BI
+  Desktop; it shows for keyboard focus only. New ggpbir object `selection` (`style`, `alpha`).
+- Library API: `.selection()` takes `style` (`'fade' | 'grey'`) and
+  `alpha`; `selectedStyle` and `unselectedStyle` are gone.
+- Click any mark, not just points and bars: a line, an area band, a
+  density curve or a smooth band selects its series (inside its facet
+  panel), a box or a violin its category, a histogram bin exactly the
+  rows it counted. Lines and curves carry an invisible 24 px hit path, so
+  a thin line can be tapped on a phone.
+- Counted and summed bars select every row they add up — they used to
+  send only their first row to the report. Legend entries on a histogram
+  reach the report (they selected computed bins, which carry no selection
+  id), and legend entries and axis labels on counted bars select every
+  counted row, not each bar's first. Right-click on a mark that stands for
+  several rows (a counted bar, a bin, a line, a box) opens the visual's
+  menu, not its first row's.
+- With a field in Color, each selection names the category **and** the
+  colour series (`withSeries`), as Power BI's own visuals do: a click on
+  one colour's line or point no longer selects every colour at the same
+  categories.
+- Points keep their clicks and tooltips under lines, trend bands and
+  boxes: the click targets of series marks sit below every layer.
+- On dashboards, where Power BI disallows interaction, clicks do nothing.
+
+The stock-app chart in one visual: an LTM line with its year-end values,
+years centred over their months, and a month strip whose tapped year
+turns blue — with nothing else appearing on a tap.
+
+- **No tap flash on phones.** Mobile webviews (Power BI Mobile) no longer
+  flash a grey box over a tapped mark, line or label.
+- **Years over their months** — X Axis → **Date label position** →
+  *Centred on the period* (`dateLabelPosition: 'period'`): each year's
+  label sits in the middle of its months, a partial first year gets its
+  own label, ticks stay on the year boundaries. Tapping a year selects all
+  of its rows; tapping again clears.
+- **Selection by colour** — Layer → **Selected bar color**
+  (`selectedFill`): selected bars take the colour, the others keep their
+  own look at full strength instead of fading or turning grey; clearing
+  the selection gives every bar its own colour back.
+- **Year-end values** — Layer → Line → **Mark at** → *Each year end*
+  (`endMarksAt: 'yearEnds'`, or `'both'`): end point and end label at the
+  last point of every completed year, centred above the dot; the values
+  of a line share one precision.
+- **Decimal places** — X / Y Axis → **Decimal places**
+  (`labelDecimals`): a fixed number of decimals on every label, `7.0M`
+  instead of `7M` (Power BI's value decimal places,
+  `label_number(accuracy = 0.1)`); end labels follow.
+
 ## 2026-11-09 - v0.7.0
 
 - `compact` labels and display units name their unit with ggplot2's

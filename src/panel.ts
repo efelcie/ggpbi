@@ -38,6 +38,78 @@ export function parseDateBreaks(text: string | undefined): d3.TimeInterval | und
   return undefined;
 }
 
+/**
+ * The step between consecutive time breaks as a calendar offset: whole
+ * years or months when every break starts one (d3 picks those), else the
+ * fixed gap. Undefined from fewer than two breaks — no step to read.
+ */
+export function breakOffset(
+  breaks: Date[],
+  explicit?: d3.TimeInterval,
+): ((d: Date, k: number) => Date) | undefined {
+  if (explicit) return (d, k) => explicit.offset(d, k);
+  if (breaks.length < 2) return undefined;
+  const [a, b] = breaks;
+  if (breaks.every(t => +d3.timeYear.floor(t) === +t)) {
+    const years = b.getFullYear() - a.getFullYear();
+    return (d, k) => d3.timeYear.offset(d, k * years);
+  }
+  if (breaks.every(t => +d3.timeMonth.floor(t) === +t)) {
+    const n = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+    return (d, k) => d3.timeMonth.offset(d, k * n);
+  }
+  const gap = +b - +a;
+  return (d, k) => new Date(+d + k * gap);
+}
+
+/**
+ * Move a time axis's labels from the breaks to the middle of each period
+ * between them — over the first and last data point it holds, the way a
+ * Power BI hierarchy axis centres its years. The period before the first
+ * break gets a label too when it holds data ("2023" over Nov–Dec). Tick
+ * marks stay on the breaks. Each label carries its period's bounds
+ * (data-period-start/end, epoch ms) for the tap-to-select wiring.
+ */
+function placePeriodLabels(
+  axisGroup: d3.Selection<SVGGElement, unknown, null, undefined>,
+  xScale: any,
+  breaks: Date[],
+  layerData: BoundPoint[][],
+  fmt: FormatOptions & { dateFormat?: DateFormat; dateBreaks?: string },
+): void {
+  const step = breakOffset(breaks, parseDateBreaks(fmt.dateBreaks));
+  if (!step || breaks.length === 0) return;
+  const xs = layerData.flat()
+    .map(p => (p.x instanceof Date ? +p.x : NaN))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  if (xs.length === 0) return;
+
+  const starts = [step(breaks[0], -1), ...breaks];
+  const labels = formatDates(starts, fmt.dateFormat, fmt);
+  // d3's own tick label offset: tick length plus its padding of 3.
+  const tickText = axisGroup.select<SVGTextElement>('.tick text');
+  const y = tickText.empty() ? 9 : Number(tickText.attr('y'));
+  axisGroup.selectAll('.tick text').remove();
+
+  starts.forEach((start, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1] : step(start, 1);
+    const inside = xs.filter(v => v >= +start && v < +end);
+    if (inside.length === 0) return;
+    const x = (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2;
+    axisGroup.append('text')
+      .attr('class', 'ggpbi-period-label')
+      .attr('x', x)
+      .attr('y', y)
+      .attr('dy', '0.71em')
+      .attr('text-anchor', 'middle')
+      .attr('fill', 'currentColor')
+      .attr('data-period-start', +start)
+      .attr('data-period-end', +end)
+      .text(labels[i]);
+  });
+}
+
 // Shared clip-path counter (monotonic, no Math.random for Power BI compat)
 let clipCounter = 0;
 function nextClipId(suffix: string): string {
@@ -144,22 +216,24 @@ export function formatLikeAxis(
   ticks: number[],
   labelFormat: LabelFormat | undefined,
   fmt: FormatOptions & { unit?: LabelUnit },
+  /** Values labelled alongside (year ends): all share one precision. */
+  peers: number[] = [],
 ): string {
   const finite = [...new Set(ticks.filter(Number.isFinite))].sort((a, b) => a - b);
-  let rounded = value;
+  let p = 0;
   if (finite.length >= 2) {
     let diff = Infinity;
     for (let i = 1; i < finite.length; i++) diff = Math.min(diff, finite[i] - finite[i - 1]);
     if (diff > 0 && Number.isFinite(diff)) {
       // The axis precision (scales::precision on the breaks), then one
       // digit finer.
-      let p = Math.pow(10, Math.floor(Math.log10(diff) + 1e-9) - 1);
+      p = Math.pow(10, Math.floor(Math.log10(diff) + 1e-9) - 1);
       if (finite.every(t => Math.round(t / p) % 10 === 0)) p *= 10;
       p /= 10;
-      rounded = Math.round(value / p) * p;
     }
   }
-  const labels = formatBreaksAs([...finite, rounded], labelFormat, fmt);
+  const round = (v: number) => (p > 0 ? Math.round(v / p) * p : v);
+  const labels = formatBreaksAs([...finite, ...peers.map(round), round(value)], labelFormat, fmt);
   return labels[labels.length - 1];
 }
 
@@ -253,88 +327,130 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
     for (const [key, groupPts] of groupsOf(li)) {
       const sorted = [...groupPts].sort((a, b) => px(a) - px(b));
       const last = sorted[sorted.length - 1];
-      const prev = sorted[sorted.length - 2];
       if (!last) continue;
       const color = key !== '' && colorScale ? colorScale(key) : (geom.color ?? GEOM_DEFAULT_COLOR);
-      const x = px(last);
-      const y = py(last);
       group ??= panelG.append('g').attr('class', 'ggpbi-end-marks');
 
-      const lineWidth = geom.size ?? 2;
-      const r = Math.max(2.5, lineWidth * 1.4);
-      if (geom.endPoint) {
-        group.append('circle')
-          .attr('class', 'ggpbi-end-point')
-          .attr('cx', x).attr('cy', y).attr('r', r)
-          .attr('fill', color);
-        // A dot is an obstacle for the labels that follow.
-        placed.push({ x0: x - r, x1: x + r, y0: y - r, y1: y + r });
-      }
-      if (!geom.endLabel) continue;
-
-      const text = geom.labelTemplate
-        ? renderLabelTemplate(geom.labelTemplate, last)
-        : typeof last.y === 'number'
-          ? formatLikeAxis(last.y, numericTicks, ctx.yLabelFormat,
-            { ...ctx.format, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix })
-          : String(last.y);
-      if (!text) continue;
-
-      const w = text.length * fontSize * (geom.labelTemplate ? 0.58 : 0.62);
-      const h = fontSize;
-      const gap = (geom.endPoint ? r : lineWidth / 2) + fontSize * 0.35;
-      const spots: Record<string, Box> = {
-        above: { x0: x - w, x1: x, y0: y - gap - h, y1: y - gap },
-        below: { x0: x - w, x1: x, y0: y + gap, y1: y + gap + h },
-        beside: { x0: x - gap - w, x1: x - gap, y0: y - h / 2, y1: y + h / 2 },
-        higher: { x0: x - w, x1: x, y0: y - gap - 2 * h, y1: y - gap - h },
-        lower: { x0: x - w, x1: x, y0: y + gap + h, y1: y + gap + 2 * h },
-      };
-      // Screen y grows downwards: dy < 0 means the line rises into the point.
-      const dy = prev ? y - py(prev) : 0;
-      const order = !prev || Math.abs(dy) < 0.5
-        ? ['above', 'below', 'beside', 'higher', 'lower']
-        : dy < 0
-          ? ['above', 'beside', 'below', 'higher', 'lower']
-          : ['below', 'beside', 'above', 'lower', 'higher'];
-      // When every spot at the end is taken (another line crosses there),
-      // slide along the line to the left, above and below it — a label
-      // on a reference line can stand wherever the line is free.
-      const candidates: Box[] = order.map(name => spots[name]);
-      for (const k of [0.5, 1, 1.5, 2, 3]) {
-        const s = w * k;
-        for (const name of [order[0], order[2]]) {
-          const b = spots[name];
-          candidates.push({ x0: b.x0 - s, x1: b.x1 - s, y0: b.y0, y1: b.y1 });
+      // Where the marks go: the last point, the last point of every
+      // completed calendar year (the one before the line crosses into a
+      // new year), or both.
+      const at = geom.endMarksAt ?? 'last';
+      const targets: Array<{ i: number; final: boolean }> = [];
+      if (at !== 'last') {
+        for (let i = 0; i + 1 < sorted.length; i++) {
+          const a = sorted[i].x;
+          const b = sorted[i + 1].x;
+          if (a instanceof Date && b instanceof Date && a.getFullYear() !== b.getFullYear()) {
+            targets.push({ i, final: false });
+          }
         }
       }
-      const inside = (b: Box) => b.x0 >= 0 && b.y0 >= -theme.halfLine * 2 && b.y1 <= innerHeight;
-      let best: Box | undefined;
-      let bestScore = Infinity;
-      for (const b of candidates) {
-        if (!inside(b)) continue;
-        const score = collisions(b);
-        if (score < bestScore) {
-          best = b;
-          bestScore = score;
-          if (score === 0) break;
-        }
-      }
-      const b = best ?? candidates[0];
-      placed.push(b);
+      if (at !== 'yearEnds') targets.push({ i: sorted.length - 1, final: true });
 
-      group.append('text')
-        .attr('class', 'ggpbi-end-label')
-        .attr('x', b.x1)
-        .attr('y', b.y1 - fontSize * 0.2)
-        .attr('text-anchor', 'end')
-        .attr('font-size', `${fontSize}px`)
-        // A value reads as the number of the chart; a name stays quiet.
-        .attr('font-weight', geom.labelTemplate ? 400 : 600)
-        .attr('fill', color)
-        .text(text);
+      // The values of one line share one precision: 6.6M, 7.8M, 9.0M.
+      const peers = targets.map(t => sorted[t.i].y).filter((v): v is number => typeof v === 'number');
+      for (const { i, final } of targets) {
+        markPoint(group, geom, color, sorted[i], sorted[i - 1], final, peers);
+      }
     }
   });
+
+  /** Draw one end mark: the dot and/or the value label beside it. */
+  function markPoint(
+    g: d3.Selection<SVGGElement, unknown, null, undefined>,
+    geom: GeomConfig,
+    color: string,
+    point: BoundPoint,
+    prev: BoundPoint | undefined,
+    final: boolean,
+    peers: number[],
+  ): void {
+    const x = px(point);
+    const y = py(point);
+    const lineWidth = geom.size ?? 2;
+    const r = Math.max(2.5, lineWidth * 1.4);
+    if (geom.endPoint) {
+      g.append('circle')
+        .attr('class', 'ggpbi-end-point')
+        .attr('cx', x).attr('cy', y).attr('r', r)
+        .attr('fill', color);
+      // A dot is an obstacle for the labels that follow.
+      placed.push({ x0: x - r, x1: x + r, y0: y - r, y1: y + r });
+    }
+    if (!geom.endLabel) return;
+
+    const text = geom.labelTemplate
+      ? renderLabelTemplate(geom.labelTemplate, point)
+      : typeof point.y === 'number'
+        ? formatLikeAxis(point.y, numericTicks, ctx.yLabelFormat,
+          { ...ctx.format, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix, decimals: ctx.yLabelDecimals }, peers)
+        : String(point.y);
+    if (!text) return;
+
+    const w = text.length * fontSize * (geom.labelTemplate ? 0.58 : 0.62);
+    const h = fontSize;
+    const gap = (geom.endPoint ? r : lineWidth / 2) + fontSize * 0.35;
+    // Centred over the point it stands a little higher, clear of the
+    // line running into and out of the point.
+    const lift = gap + fontSize * 0.25;
+    const spots: Record<string, Box> = {
+      centred: { x0: x - w / 2, x1: x + w / 2, y0: y - lift - h, y1: y - lift },
+      above: { x0: x - w, x1: x, y0: y - gap - h, y1: y - gap },
+      below: { x0: x - w, x1: x, y0: y + gap, y1: y + gap + h },
+      beside: { x0: x - gap - w, x1: x - gap, y0: y - h / 2, y1: y + h / 2 },
+      higher: { x0: x - w, x1: x, y0: y - gap - 2 * h, y1: y - gap - h },
+      lower: { x0: x - w, x1: x, y0: y + gap + h, y1: y + gap + 2 * h },
+    };
+    // Screen y grows downwards: dy < 0 means the line rises into the point.
+    const dy = prev ? y - py(prev) : 0;
+    const order = !prev || Math.abs(dy) < 0.5
+      ? ['above', 'below', 'beside', 'higher', 'lower']
+      : dy < 0
+        ? ['above', 'beside', 'below', 'higher', 'lower']
+        : ['below', 'beside', 'above', 'lower', 'higher'];
+    // A year-end value is read over its point, like a column header; the
+    // line's own end stays right-aligned so it never runs past the end.
+    if (!final) order.unshift('centred');
+    // When every spot at the end is taken (another line crosses there),
+    // slide along the line to the left, above and below it — a label
+    // on a reference line can stand wherever the line is free.
+    const candidates: Array<Box & { name: string }> = order.map(name => ({ ...spots[name], name }));
+    const [first, , third] = order.filter(n => n !== 'centred');
+    for (const k of [0.5, 1, 1.5, 2, 3]) {
+      const sft = w * k;
+      for (const name of [first, third]) {
+        const b = spots[name];
+        candidates.push({ x0: b.x0 - sft, x1: b.x1 - sft, y0: b.y0, y1: b.y1, name });
+      }
+    }
+    const inside = (b: Box) => b.x0 >= 0 && b.y0 >= -theme.halfLine * 2 && b.y1 <= innerHeight;
+    let best: (Box & { name: string }) | undefined;
+    let bestScore = Infinity;
+    for (const b of candidates) {
+      if (!inside(b)) continue;
+      const score = collisions(b);
+      if (score < bestScore) {
+        best = b;
+        bestScore = score;
+        if (score === 0) break;
+      }
+    }
+    const b = best ?? candidates[0];
+    placed.push(b);
+
+    const centred = b.name === 'centred';
+    g.append('text')
+      .attr('class', 'ggpbi-end-label')
+      .attr('x', centred ? (b.x0 + b.x1) / 2 : b.x1)
+      .attr('y', b.y1 - fontSize * 0.2)
+      .attr('text-anchor', centred ? 'middle' : 'end')
+      .attr('font-size', `${fontSize}px`)
+      // The chart's own end value reads as its number; a name or a
+      // year-end value for context stays quiet.
+      .attr('font-weight', geom.labelTemplate || !final ? 400 : 600)
+      .attr('fill', color)
+      .text(text);
+  }
 }
 
 /** Everything needed to render a single panel. */
@@ -386,11 +502,16 @@ export interface PanelInput {
   /** Unit naming for compact labels and display units (K/M, "7,6 M", "Mio."). */
   xUnitSuffix?: UnitSuffix;
   yUnitSuffix?: UnitSuffix;
+  /** Fixed decimals on every tick label (Power BI value decimal places). */
+  xLabelDecimals?: number;
+  yLabelDecimals?: number;
   /** Tick label colours; default the theme's axis text colour. */
   xLabelColor?: string;
   yLabelColor?: string;
   /** Fixed spacing of time-axis breaks, ggplot2's date_breaks ("6 months"). */
   xDateBreaks?: string;
+  /** 'period' centres time labels over the data between two breaks. */
+  xDateLabelPosition?: 'break' | 'period';
   yDateBreaks?: string;
 }
 
@@ -412,9 +533,9 @@ export function renderPanel(ctx: PanelInput): void {
 
   // Breaks via Wilkinson Extended algorithm (like ggplot2)
   const xBreaks = ggBreaks(xScale, theme.nBreaks, ctx.xLabelFormat,
-    { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks, unit: ctx.xLabelUnit, unitSuffix: ctx.xUnitSuffix });
+    { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks, unit: ctx.xLabelUnit, unitSuffix: ctx.xUnitSuffix, decimals: ctx.xLabelDecimals });
   const yBreaks = ggBreaks(yScale, theme.nBreaks, ctx.yLabelFormat,
-    { ...ctx.format, dateFormat: ctx.yDateFormat, dateBreaks: ctx.yDateBreaks, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix });
+    { ...ctx.format, dateFormat: ctx.yDateFormat, dateBreaks: ctx.yDateBreaks, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix, decimals: ctx.yLabelDecimals });
 
   const isBandX = typeof (xScale as any).bandwidth === 'function';
   const xTicks = isBandX ? [] : (xBreaks?.ticks ?? ((xScale as any).ticks ? (xScale as any).ticks(theme.nBreaks) : []));
@@ -502,6 +623,10 @@ export function renderPanel(ctx: PanelInput): void {
     .attr('transform', `translate(0,${innerHeight})`)
     .call(xAxis);
   if (ctx.showXAxis === false) xAxisGroup.remove();
+  else if (ctx.xDateLabelPosition === 'period' && xBreaks && xBreaks.ticks[0] instanceof Date) {
+    placePeriodLabels(xAxisGroup, xScale, xBreaks.ticks as Date[], ctx.layerData,
+      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks });
+  }
 
   // d3 stamps font-family="sans-serif" on every axis; the theme's family wins.
   xAxisGroup.attr('font-family', theme.fontFamily);
@@ -548,6 +673,7 @@ export function renderPanel(ctx: PanelInput): void {
     const layerBound = layerData[li] ?? [];
     const layerGroup = geomClipGroup.append('g')
       .attr('class', `ggpbi-layer-${geom.type}`)
+      .attr('data-layer', li)
       .attr('role', 'list')
       .attr('aria-label', 'Data points');
 
@@ -570,6 +696,9 @@ export function renderPanel(ctx: PanelInput): void {
       }
       const nodes = sceneBuilder(layerBound, xScale, yScale, geom, layerColorScale, innerWidth, innerHeight, repelShared);
       renderSceneNodes(layerGroup, nodes);
+      // Bars that show their selection by colour carry it for Selection.
+      const selectedFill = (geom as { selectedFill?: string }).selectedFill;
+      if (selectedFill) layerGroup.selectAll('.ggpbi-bar').attr('data-selected-fill', selectedFill);
     } catch (err) {
       console.warn(`ggpbi: layer ${li} (${geom.type}) failed to render, skipping.`, err);
       layerGroup.append('text')

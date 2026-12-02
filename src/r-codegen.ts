@@ -83,6 +83,8 @@ function geomArgs(geom: GeomConfig): string {
 /** Scale options whose R spelling differs from the spec key. */
 export const R_SCALE_ARG: Record<string, string> = {
   dateBreaks: 'date_breaks',
+  dateLabelPosition: 'date_label_position',
+  labelDecimals: 'label_decimals',
   labelUnit: 'label_unit',
   unitSuffix: 'unit_suffix',
   labelColor: 'label_colour',

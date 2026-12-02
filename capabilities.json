@@ -454,6 +454,17 @@
             }
           }
         },
+        "selectedFill": {
+          "displayName": "Selected bar color",
+          "description": "Bar layers: show a selection by colour. Selected bars take this colour and the others keep their own look at full strength, instead of fading or turning grey. A grey month strip whose tapped year turns blue. Empty = the Selection card's style.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
         "strokeWidth": {
           "displayName": "Stroke width",
           "type": {
@@ -574,6 +585,26 @@
           "description": "Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or the Label template text (\"Prior year\").",
           "type": {
             "bool": true
+          }
+        },
+        "endMarksAt": {
+          "displayName": "Mark at",
+          "description": "Line and area layers: where End point and End label mark the line. Last point (default); Each year end = the last point of every completed calendar year on a time axis, each value centred above its dot, none for the running year; Year ends and last point = both.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "Last point"
+              },
+              {
+                "value": "yearEnds",
+                "displayName": "Each year end"
+              },
+              {
+                "value": "both",
+                "displayName": "Year ends and last point"
+              }
+            ]
           }
         },
         "filter": {
@@ -912,6 +943,17 @@
             }
           }
         },
+        "selectedFill": {
+          "displayName": "Selected bar color",
+          "description": "Bar layers: show a selection by colour. Selected bars take this colour and the others keep their own look at full strength, instead of fading or turning grey. A grey month strip whose tapped year turns blue. Empty = the Selection card's style.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
         "strokeWidth": {
           "displayName": "Stroke width",
           "type": {
@@ -1032,6 +1074,26 @@
           "description": "Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or the Label template text (\"Prior year\").",
           "type": {
             "bool": true
+          }
+        },
+        "endMarksAt": {
+          "displayName": "Mark at",
+          "description": "Line and area layers: where End point and End label mark the line. Last point (default); Each year end = the last point of every completed calendar year on a time axis, each value centred above its dot, none for the running year; Year ends and last point = both.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "Last point"
+              },
+              {
+                "value": "yearEnds",
+                "displayName": "Each year end"
+              },
+              {
+                "value": "both",
+                "displayName": "Year ends and last point"
+              }
+            ]
           }
         },
         "filter": {
@@ -1370,6 +1432,17 @@
             }
           }
         },
+        "selectedFill": {
+          "displayName": "Selected bar color",
+          "description": "Bar layers: show a selection by colour. Selected bars take this colour and the others keep their own look at full strength, instead of fading or turning grey. A grey month strip whose tapped year turns blue. Empty = the Selection card's style.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
         "strokeWidth": {
           "displayName": "Stroke width",
           "type": {
@@ -1490,6 +1563,26 @@
           "description": "Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or the Label template text (\"Prior year\").",
           "type": {
             "bool": true
+          }
+        },
+        "endMarksAt": {
+          "displayName": "Mark at",
+          "description": "Line and area layers: where End point and End label mark the line. Last point (default); Each year end = the last point of every completed calendar year on a time axis, each value centred above its dot, none for the running year; Year ends and last point = both.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "Last point"
+              },
+              {
+                "value": "yearEnds",
+                "displayName": "Each year end"
+              },
+              {
+                "value": "both",
+                "displayName": "Year ends and last point"
+              }
+            ]
           }
         },
         "filter": {
@@ -1655,6 +1748,34 @@
             ]
           }
         },
+        "labelDecimals": {
+          "displayName": "Decimal places",
+          "description": "A fixed number of decimals on every tick label, like Power BI value decimal places (ggplot2 label_number(accuracy = 0.1)): 7.0M, 8.0M. End labels use the same decimals. Auto = as many as the breaks need.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "0",
+                "displayName": "0"
+              },
+              {
+                "value": "1",
+                "displayName": "1"
+              },
+              {
+                "value": "2",
+                "displayName": "2"
+              },
+              {
+                "value": "3",
+                "displayName": "3"
+              }
+            ]
+          }
+        },
         "dateFormat": {
           "displayName": "Date format",
           "description": "Granularity for a time axis. Auto follows the tick spacing; month names always come from the report locale.",
@@ -1692,6 +1813,22 @@
           "description": "Fixed spacing of a time axis's labels, ggplot2 date_breaks: \"6 months\", \"1 year\", \"3 months\", \"2 weeks\". Empty = automatic.",
           "type": {
             "text": true
+          }
+        },
+        "dateLabelPosition": {
+          "displayName": "Date label position",
+          "description": "Where a time axis puts its labels. On the break: like ggplot2, 2025 under 1 January. Centred on the period: in the middle of the data between two breaks, the way a Power BI hierarchy axis centres its years; a partial first year gets its own label, and tapping a label selects all rows of that period.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "break",
+                "displayName": "On the break"
+              },
+              {
+                "value": "period",
+                "displayName": "Centred on the period"
+              }
+            ]
           }
         },
         "labelColor": {
@@ -1835,6 +1972,34 @@
               {
                 "value": "locale",
                 "displayName": "Report language (7,6 Mio.)"
+              }
+            ]
+          }
+        },
+        "labelDecimals": {
+          "displayName": "Decimal places",
+          "description": "A fixed number of decimals on every tick label, like Power BI value decimal places (ggplot2 label_number(accuracy = 0.1)): 7.0M, 8.0M. End labels use the same decimals. Auto = as many as the breaks need.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "0",
+                "displayName": "0"
+              },
+              {
+                "value": "1",
+                "displayName": "1"
+              },
+              {
+                "value": "2",
+                "displayName": "2"
+              },
+              {
+                "value": "3",
+                "displayName": "3"
               }
             ]
           }
@@ -2459,6 +2624,34 @@
                 "color": true
               }
             }
+          }
+        }
+      }
+    },
+    "selection": {
+      "displayName": "Selection",
+      "properties": {
+        "style": {
+          "displayName": "Style",
+          "description": "How a click shows what is selected: Fade dims everything else, Grey turns everything else grey. Nothing is added to the chart.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "fade",
+                "displayName": "Fade"
+              },
+              {
+                "value": "grey",
+                "displayName": "Grey"
+              }
+            ]
+          }
+        },
+        "alpha": {
+          "displayName": "Fade to",
+          "description": "Opacity of unselected marks in the Fade style, 0 to 1 (multiplied with their own transparency).",
+          "type": {
+            "numeric": true
           }
         }
       }
