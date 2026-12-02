@@ -39036,12 +39036,12 @@ function boundFields(aes) {
   }
   return out;
 }
-function shouldWarnAggregated(layers, aes, data) {
-  const counts = layers.some(
+function shouldWarnAggregated(layers, aes, data, source) {
+  const counts = source?.counted === true || layers.some(
     (l) => ROW_COUNTING_STATS.has(l.stat) || ROW_COUNTING_GEOMS.has(l.geom)
   );
   if (!counts) return false;
-  return !hasRowIdentity(data, boundFields(aes));
+  return !(source ? source.identified : hasRowIdentity(data, boundFields(aes)));
 }
 var AGGREGATION_NOTE = "rows may be aggregated \u2014 add a unique field to Detail to count rows";
 
@@ -39726,7 +39726,7 @@ function resolveSubtitle(spec, inputSpec, preStatSpec, rawData) {
       geom: layer2.geom.type,
       stat: resolveLayerStat(layer2, preStatSpec.aes, rawData, preStatSpec.facet)
     }));
-    if (shouldWarnAggregated(descriptions2, preStatSpec.aes, rawData)) {
+    if (shouldWarnAggregated(descriptions2, preStatSpec.aes, rawData, spec.sourceRows)) {
       notes.push(AGGREGATION_NOTE);
     }
   }
@@ -39903,7 +39903,7 @@ function buildPlot(inputSpec, externalMargin) {
 function wireGroupToggles(svg, spec, data, selection2) {
   const wire = (sel, rowsFor) => {
     sel.style("pointer-events", "all").style("cursor", "pointer").on("click.ggpbi-group", function(event) {
-      const rows = rowsFor(this);
+      const rows = rowsFor(this).flatMap((r) => sourceRowsOf(r) ?? [r]);
       if (rows.length === 0) return;
       event.stopPropagation();
       selection2.toggleValueGroup(rows, event.shiftKey);

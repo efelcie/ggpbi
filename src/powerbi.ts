@@ -4,6 +4,7 @@
  */
 
 import type { DataPoint } from './types';
+import { SOURCE_ROWS } from './mark-rows';
 
 /**
  * Minimal Power BI DataView types (subset needed for ggpbi)
@@ -410,6 +411,37 @@ export function resolveSoloMeasureMode(opts: {
 }): 'x-only' | 'y-only' | null {
   if (opts.hasCategories || !opts.hasValues) return null;
   return opts.xMeasures > 0 && opts.yFields === 0 ? 'x-only' : 'y-only';
+}
+
+/**
+ * Count rows per combination of the given fields — the counted bars of a
+ * chart with a category in X and no measure (ggplot2's `geom_bar()`).
+ *
+ * Each result row carries the group fields and the count in `__count`,
+ * nothing else: a counted bar stands for many rows, so no single row's
+ * other values (Detail, tooltips, selection id) belong on it. The rows it
+ * counted sit under `SOURCE_ROWS`, so a click selects all of them, as on a
+ * bar `stat_count` computed. Groups keep the order in which they first
+ * appear.
+ */
+export function countRows(data: DataPoint[], fields: string[]): DataPoint[] {
+  const groups = new Map<string, { counted: DataPoint; rows: DataPoint[] }>();
+  for (const row of data) {
+    const key = fields.map(f => String(row[f])).join('\u0000');
+    const group = groups.get(key);
+    if (group) {
+      group.rows.push(row);
+    } else {
+      const counted: DataPoint = {};
+      for (const f of fields) counted[f] = row[f];
+      groups.set(key, { counted, rows: [row] });
+    }
+  }
+  return [...groups.values()].map(({ counted, rows }) => ({
+    ...counted,
+    __count: rows.length,
+    [SOURCE_ROWS]: rows,
+  }));
 }
 
 /**

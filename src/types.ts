@@ -809,6 +809,14 @@ export interface PlotOptions {
    */
   warnAggregated?: boolean;
   /**
+   * What the caller knows about the rows that the spec cannot show, for
+   * the `warnAggregated` check: whether the delivered rows carried a row
+   * identity, and whether the caller counted them itself. The Power BI
+   * visual sets it (Detail is not an aesthetic; counted bars arrive as
+   * counts). Without it the check looks at the bound fields.
+   */
+  sourceRows?: import('./row-identity').SourceRows;
+  /**
    * Locale and currency for axis labels. In Power BI these come from the
    * host (`host.locale`), so a German report reads "1.234,5" and "Mär"
    * instead of the JavaScript defaults.

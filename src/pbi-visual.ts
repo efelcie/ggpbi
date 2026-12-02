@@ -26,11 +26,12 @@ import { parseR } from './r-parse';
 import { computePaneWriteback } from './pane-writeback';
 import { specToCode } from './codegen';
 import { ggpbirText, parseGgpbir, ggpbirReadOnlyMatches, type GgpbirContext } from './ggpbir-codegen';
-import { fromDataView, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, resolveReferencePositions, isDataTruncated, resolveColor } from './powerbi';
+import { fromDataView, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, resolveReferencePositions, isDataTruncated, resolveColor, countRows } from './powerbi';
 import { inferGeom } from './auto-geom';
 import { parseHeights, parseRowAxesText } from './facet-layout';
 import { themeDark, themeMinimal, GREY_DEFAULTS } from './theme';
 import { explainError } from './friendly-errors';
+import { hasHostRowIdentity } from './row-identity';
 import type { Selection } from './selection';
 import type { GeomType, GeomConfig, Layer, ScaleType, PositionType, LinetypeType, ShapeType, DataPoint, PlotSpec } from './types';
 
@@ -450,6 +451,22 @@ export class Visual implements IVisual {
       const hasSizeField = mappedValues.some(v => v.source.roles?.['size']) || sizeCatIdx >= 0;
       const hasLabelField = !!labelFieldName || mappedValues.some(v => v.source.roles?.['label']);
 
+      // Did a column keep the delivered rows apart? Judged here, on the
+      // rows as Power BI sent them, before counted bars replace them by
+      // counts. The chart's own columns do not count: Power BI groups by
+      // them, so each is unique whenever it is bound alone.
+      const sourceRowsIdentified = hasHostRowIdentity(
+        data,
+        (categorical.categories ?? []).map(c =>
+          catFieldMapping[c.source.displayName] ?? c.source.displayName),
+        [
+          xFieldName,
+          colorFieldName,
+          facetFieldName,
+          ...yCatFieldNames.map((_, i) => `yRaw${i + 1}`),
+        ].filter((f): f is string => !!f),
+      );
+
       // Detect if X values are numeric (scatter mode) by checking actual data
       const hasAnyCategory = (categorical.categories?.length ?? 0) > 0;
       const hasAnyValues = (categorical.values?.length ?? 0) > 0;
@@ -464,9 +481,9 @@ export class Visual implements IVisual {
 
       // --- Single-variable support (ggplot2-like stats) ---
       // If the user only assigns a categorical field (no measures) and Y is NOT
-      // in categories (via "Don't summarize"), use stat transforms.
-      // Numeric x → histogram (stat_bin in pipeline), categorical x → bar (stat_count in pipeline).
-      // No manual aggregation needed — the pipeline handles it via stat_bin/stat_count.
+      // in categories (via "Don't summarize"), draw what ggplot2 draws for a
+      // lone variable: numeric x → histogram (stat_bin in the pipeline),
+      // categorical x → counted bars (geom_bar).
       let singleVarNumeric = false;
       if (hasAnyCategory && !hasAnyValues && !yInCategories) {
         const xs = data
@@ -476,18 +493,16 @@ export class Visual implements IVisual {
         singleVarNumeric = xs.length > 0 && uniqueX.size >= Math.min(20, Math.floor(xs.length * 0.8));
 
         if (!singleVarNumeric) {
-          // Categorical: stat_count aggregation (bar pipeline handles this)
-          const COUNT_FIELD = '__count';
-          const counts = new Map<any, number>();
-          for (const row of data) {
-            const key = (row as any)[xFieldName];
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-          }
-          const aggregated: any[] = [];
-          for (const [key, n] of counts.entries()) {
-            aggregated.push({ [xFieldName]: key, [COUNT_FIELD]: n });
-          }
-          data.splice(0, data.length, ...aggregated);
+          // Categorical: count rows here, so every layer type (bars, a
+          // line or points of the counts) and the reference lines read
+          // the same __count. One count per x × colour × facet panel, the
+          // groups ggplot2's stat_count counts in: bars stack per colour
+          // and each panel counts its own rows. Detail only keeps rows
+          // apart (it is the row identity) and is not a group.
+          const groupFields = [...new Set(
+            [xFieldName, colorFieldName, facetFieldName].filter((f): f is string => !!f),
+          )];
+          data.splice(0, data.length, ...countRows(data, groupFields));
         }
         // Numeric: leave data as-is; stat_bin in the pipeline will bin it
       }
@@ -633,9 +648,14 @@ export class Visual implements IVisual {
         // 'col' → 'bar' (unified: bar auto-detects stat_identity when y is mapped)
         const resolvedType = rawLayerType === 'col' ? 'bar' : rawLayerType;
         const isAutoType = !resolvedType || resolvedType === 'auto';
+        // Rows counted above are counted bars, whatever X holds: asking
+        // inferGeom about the counts would read a numeric X (mtcars cyl)
+        // against a numeric count as a scatter.
         const layerType: GeomType = !isAutoType
           ? resolvedType as GeomType
-          : inferGeom(data, aesMapping).type;
+          : yFieldName === '__count'
+            ? 'bar'
+            : inferGeom(data, aesMapping).type;
         resolvedInfo[li] = { type: layerType, auto: isAutoType };
         const layerFill = extractFill(layerSettings.fill.value, `layer${li + 1}`, 'fill');
         const layerLinetype = extractEnum((layerSettings as any).lineStyle?.value) as LinetypeType || undefined;
@@ -971,6 +991,10 @@ export class Visual implements IVisual {
           ...(subtitleMode !== 'off' && { subtitle: subtitleMode as 'auto' | 'always' }),
           ...(isTruncated && { truncation: { shown: data.length } }),
           ...(s.theme.warnAggregated.value && { warnAggregated: true }),
+          sourceRows: {
+            identified: sourceRowsIdentified,
+            ...(yFieldName === '__count' && { counted: true }),
+          },
           ...(s.theme.showCode.value && { showCode: true }),
           ...((): { codeSyntax?: 'ggplot2' | 'ggpbir' } => {
             const syntax = extractEnum(s.theme.codeSyntax.value);

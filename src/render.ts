@@ -11,7 +11,7 @@ import { inferScaleLevel } from './auto-geom';
 import { renderLegend } from './legend';
 import { renderPanel } from './panel';
 import { renderCodeView } from './code-view';
-import { markRows, RowIndex, type SelectBy, type SeriesAes } from './mark-rows';
+import { markRows, RowIndex, sourceRowsOf, type SelectBy, type SeriesAes } from './mark-rows';
 import {
   buildPlot,
   mergeAes,
@@ -59,7 +59,9 @@ function wireGroupToggles(
       .style('pointer-events', 'all')
       .style('cursor', 'pointer')
       .on('click.ggpbi-group', function (event: MouseEvent) {
-        const rows = rowsFor(this as Element);
+        // Rows counted before the pipeline (counted bars in Power BI)
+        // stand for the source rows they recorded.
+        const rows = rowsFor(this as Element).flatMap(r => sourceRowsOf(r) ?? [r]);
         if (rows.length === 0) return;
         event.stopPropagation();
         selection.toggleValueGroup(rows, event.shiftKey);
