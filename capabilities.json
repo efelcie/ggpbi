@@ -2550,6 +2550,13 @@
             ]
           }
         },
+        "tooltips": {
+          "displayName": "Tooltips",
+          "description": "Show the Power BI tooltip when pointing at or tapping a mark. Off keeps clicks and taps selecting without opening a tooltip — on phones a tap otherwise opens one every time.",
+          "type": {
+            "bool": true
+          }
+        },
         "warnAggregated": {
           "displayName": "Warn about aggregated rows",
           "description": "Say so when a row-counting chart (histogram, count bars, boxplot, density, violin) runs on data where no field identifies a row — Power BI may have collapsed duplicates before the visual saw them.",
