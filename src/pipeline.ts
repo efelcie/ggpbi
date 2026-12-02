@@ -1241,7 +1241,7 @@ function resolveSubtitle(
       geom: layer.geom.type,
       stat: resolveLayerStat(layer, preStatSpec.aes, rawData, preStatSpec.facet),
     }));
-    if (shouldWarnAggregated(descriptions, preStatSpec.aes, rawData)) {
+    if (shouldWarnAggregated(descriptions, preStatSpec.aes, rawData, spec.sourceRows)) {
       notes.push(AGGREGATION_NOTE);
     }
   }

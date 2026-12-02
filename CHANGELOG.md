@@ -1,5 +1,33 @@
 # ggpbi Development Log
 
+## 2026-12-02 - v0.8.1
+
+- Counted bars (a category in X, no measure) now count per X value, colour
+  and facet panel, like ggplot2's `geom_bar()`. Before, a field in
+  **Color** left the bars whole and the legend read "undefined". A field
+  in **Facet** drew a single panel with an "undefined" strip. Now each bar
+  stacks one segment per colour, and each panel counts only its own rows.
+  **Detail** still only tells rows apart: it does not split the bars.
+- A click on a counted bar, a legend entry or an X label now selects every
+  row the bar counts, as the Cross-Filtering table in the guide says. In
+  Power BI it used to select nothing.
+- The notice "rows may be aggregated" now appears in Power BI when it
+  should. Before, it missed the case it was made for. Power BI sends each
+  combination of the bound fields once, so a column bound on its own
+  always looked unique, and a histogram of that column alone showed no
+  notice. Counted bars never showed it at all. A unique field in Detail
+  did not silence it, and a measure that happened to differ in every row
+  did. Now only a column outside X, Y, Color and Facet can identify rows,
+  such as Detail or a Label column, and counted bars are checked too.
+  Charts with a unique Detail field, like those in the demo report, look
+  the same as before.
+- A numeric column with few values alone in X, such as mtcars `cyl`,
+  draws counted bars, like ggplot2's `geom_bar()`. Before, Auto showed
+  three points: it chose the layer type from the counts and read a
+  numeric X against a numeric count as a scatter. Bars sit on a
+  continuous axis at 4, 6 and 8. An explicit Point or Line layer still
+  draws the counts that way.
+
 ## 2026-12-02 - v0.8.0
 
 - A selection shows only through transparency or colour. Selected marks

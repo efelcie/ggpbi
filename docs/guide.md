@@ -285,7 +285,10 @@ ggpbi()
 In the Format Pane, the layer type is set to **Auto** by default.
 ggpbi detects the best chart type based on the assigned fields:
 
-- Only category field → bar chart (stat_count)
+- Only category field → bar chart (stat_count), split by Color and Facet
+  (see [Counted bars](#counted-bars-colour-facet-and-detail))
+- Only a numeric field with few values → counted bars as well; with many
+  values → histogram (see [A numeric column alone](#a-numeric-column-alone-counted-bars-or-histogram))
 - Category + values → bar chart (stat_identity)
 - Only a measure in Y (no category field) → boxplot against a single "All" group
 - Only a measure in X (no category field) → a single horizontal value bar against an "All" group
@@ -309,6 +312,52 @@ override).
 
 The automatic selection can be overridden at any time via the type dropdown
 in the Format Pane.
+
+#### Counted bars: colour, facet and Detail
+
+With a category in **X** and no measure, each bar counts rows, like
+`geom_bar()`. **Color** and **Facet** split the count the way ggplot2
+does: there is one count per X value, colour and facet panel.
+
+- **Color** stacks each bar into one segment per colour, like
+  `geom_bar(aes(fill = …))`.
+- **Facet** gives every panel its own counts, like `facet_wrap()`.
+- **Detail** only tells rows apart, so that each one is counted. It does
+  not split the bars.
+- A click on a bar, a stacked segment, a legend entry or an X label
+  selects every row it counts, so the other visuals on the page filter to
+  those rows (see [Cross-Filtering](#cross-filtering-selectionmanager)).
+
+**Try it** with the `toothGrowth` table in the demo report (60 guinea
+pigs, 10 per supplement and dose):
+
+1. X = `supp`, Detail = `row` → two bars of 30. Click the OJ bar: the VC
+   bar fades, and the selection holds OJ's 30 rows.
+2. Add `dose` to **Color** → each bar stacks 10 + 10 + 10, and the legend
+   lists 0.5, 1 and 2. In R:
+   `ggplot(ToothGrowth, aes(supp, fill = factor(dose))) + geom_bar()`.
+3. Move `dose` from Color to **Facet** → three panels, each with two bars
+   of 10. In R: `ggplot(ToothGrowth, aes(supp)) + geom_bar() + facet_wrap(~dose)`.
+4. Take `row` out of Detail → every bar or segment drops to 1. Power BI
+   now sends each supp and dose pair only once (see
+   [When Power BI has already collapsed your rows](#when-power-bi-has-already-collapsed-your-rows)).
+
+#### A numeric column alone: counted bars or histogram
+
+With only a numeric column in X, ggpbi looks at how many distinct values
+arrive. A handful, such as the 4, 6 and 8 of mtcars `cyl`, gets one
+counted bar per value. Many, such as `mpg`, gets a histogram.
+
+Counted bars of a number sit on a continuous axis at their values, like
+`ggplot(mtcars, aes(cyl)) + geom_bar()` in R. **Auto** picks the same
+bars as the **Bar** layer type. An explicit **Point** or **Line** layer
+draws the counts as points or a line instead.
+
+**Try it** with the `mtcars` table in the demo report:
+
+1. X = `cyl`, Detail = `name` → three bars at 4, 6 and 8, with 11, 7 and
+   14 cars.
+2. Replace `cyl` with `mpg` → a histogram.
 
 #### How much data the visual sees
 
@@ -350,16 +399,32 @@ those per bin of width 1, which produced eight bars all ending at exactly
 a document number — into the **Detail** well. It changes nothing visually
 and keeps every row separate.
 
-**The visual now says so.** When a row-counting chart (histogram, count
-bars, boxplot, violin, density) runs on data where no bound field is
-unique, a notice appears above the panel:
+**The visual now says so.** A row-counting chart (histogram, count bars,
+boxplot, violin, density) shows a notice above the panel unless a column
+**outside the chart's own fields** is unique per row:
 
 > *rows may be aggregated — add a unique field to Detail to count rows*
+
+The chart's own fields are X, Y, Color and Facet: the fields it bins,
+counts or groups by. They cannot prove anything, because Power BI groups
+by them. A column bound on its own always arrives with every value once,
+so on its own it always looks unique. A unique column in **Detail** (or
+in **Label**) shows that rows were kept apart, and the notice goes away.
+A measure does not: it is a total per combination, and totals are often
+all different by chance.
 
 It says *may* on purpose: the collapsed rows never reach the visual, so
 what is detectable is the condition that permits the collapse, not the
 collapse itself. Working deliberately on aggregated data is legitimate —
 switch the notice off under **Theme → Warn about aggregated rows**.
+
+**Try it** with the iris table in the demo report:
+
+1. X = `Species` and nothing else → three bars of 1 and the notice.
+   Power BI sends each species once.
+2. Add `row` to **Detail** → three bars of 50, no notice.
+3. The same works for a histogram: X = `SepalLength` alone shows the
+   notice; with `row` in Detail it goes away.
 
 Scatter plots, lines and trend fits are exempt: they draw one mark per
 returned row, so what the reader sees is exactly what arrived.

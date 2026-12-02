@@ -6,7 +6,7 @@
  * wells identifies a row. Reproduces the demo report's histogram trap.
  */
 import { describe, it, expect } from 'vitest';
-import { hasRowIdentity, boundFields, shouldWarnAggregated, AGGREGATION_NOTE } from '../src/row-identity';
+import { hasRowIdentity, hasHostRowIdentity, boundFields, shouldWarnAggregated, AGGREGATION_NOTE } from '../src/row-identity';
 import { buildPlot } from '../src/pipeline';
 
 /** The real economics savings rate: many months share a one-decimal value. */
@@ -86,6 +86,53 @@ describe('shouldWarnAggregated', () => {
     expect(shouldWarnAggregated(
       [{ geom: 'bar', stat: 'count' }], { x: 'cyl' } as any, cyl,
     )).toBe(true);
+  });
+});
+
+describe('hasHostRowIdentity (rows Power BI has grouped)', () => {
+  it('does not take the binned column itself as identity', () => {
+    // Power BI sends the distinct rates: unique by construction.
+    expect(hasHostRowIdentity(collapsed, ['psavert'], ['psavert'])).toBe(false);
+  });
+
+  it('takes a unique grouped column outside the chart’s own fields', () => {
+    const rows = withDate.map(r => ({ ...r, detail: r.date }));
+    expect(hasHostRowIdentity(rows, ['psavert', 'detail'], ['psavert'])).toBe(true);
+  });
+
+  it('does not take a measure: a total per combination is unique by chance', () => {
+    const rows = collapsed.map((r, i) => ({ ...r, size: i * 1.5 }));
+    expect(hasHostRowIdentity(rows, ['psavert'], ['psavert'])).toBe(false);
+  });
+});
+
+describe('shouldWarnAggregated with the caller’s facts', () => {
+  const counted = [{ cyl: 4, __count: 11 }, { cyl: 6, __count: 7 }];
+
+  it('warns for rows the caller counted without a row identity', () => {
+    // The spec only sees counts under an identity stat.
+    expect(shouldWarnAggregated(
+      [{ geom: 'bar', stat: 'identity' }], { x: 'cyl', y: '__count' } as any, counted,
+      { identified: false, counted: true },
+    )).toBe(true);
+  });
+
+  it('trusts the caller’s identity over the bound fields', () => {
+    expect(shouldWarnAggregated(
+      [{ geom: 'histogram', stat: 'bin' }], { x: 'psavert' } as any, collapsed,
+      { identified: false },
+    )).toBe(true);
+    expect(shouldWarnAggregated(
+      [{ geom: 'histogram', stat: 'bin' }], { x: 'psavert' } as any, psavert.map(v => ({ psavert: v })),
+      { identified: true },
+    )).toBe(false);
+  });
+
+  it('still needs a row-counting chart', () => {
+    expect(shouldWarnAggregated(
+      [{ geom: 'point', stat: 'identity' }], { x: 'psavert' } as any, collapsed,
+      { identified: false },
+    )).toBe(false);
   });
 });
 
