@@ -577,6 +577,15 @@ class ThemeCard extends formattingSettings.SimpleCard {
     value: 'auto',
   });
 
+  // Defaults to on, as before. Off for charts meant to be tapped on a
+  // phone, where every tap opened the Power BI tooltip; selection works
+  // either way.
+  tooltips = new formattingSettings.ToggleSwitch({
+    name: 'tooltips',
+    displayName: 'Tooltips',
+    value: true,
+  });
+
   // Defaults to on: a silently miscounted chart is worse than a notice
   // someone has to switch off once. Deliberately aggregated data is a
   // legitimate case, hence the switch.
@@ -700,6 +709,7 @@ class ThemeCard extends formattingSettings.SimpleCard {
   displayName = 'Theme';
   slices: formattingSettings.Slice[] = [
     this.subtitle,
+    this.tooltips,
     this.warnAggregated,
     this.showCode,
     this.vimMode,

@@ -1,5 +1,13 @@
 # ggpbi Development Log
 
+## 2026-12-02 - v0.8.2
+
+- New switch **Theme › Tooltips** (on by default). Off, pointing at or
+  tapping a mark no longer opens the Power BI tooltip; clicks and taps
+  still select. On a phone every tap on a bar opened a tooltip with the
+  raw field values (a long date, `y1 null`), which nobody needs on a chart
+  that is tapped to filter.
+
 ## 2026-12-02 - v0.8.1
 
 - Counted bars (a category in X, no measure) now count per X value, colour

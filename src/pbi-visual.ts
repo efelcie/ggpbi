@@ -1051,6 +1051,7 @@ export class Visual implements IVisual {
           showLegend,
           legendPosition: legendPosition as any,
           tooltipService: this.host.tooltipService,
+          ...(!s.theme.tooltips.value && { tooltip: { enabled: false } }),
           ...(s.highlight.enabled.value && String(s.highlight.values.value ?? '').trim() !== '' && colorFieldName ? (() => {
             const wanted = String(s.highlight.values.value ?? '')
               .split(',').map(v => v.trim()).filter(Boolean);

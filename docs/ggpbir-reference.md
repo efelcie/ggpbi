@@ -463,6 +463,7 @@ The legend appears automatically when `color` aesthetic is mapped.
 | `showCode` | bool | `false` | true/false | Debug view: overlay the ggpbi code that would produce this chart (field names as bound in the wells, pre-stat mapping, non-defaults only) |
 | `vimMode` | bool | `false` | true/false | Modal (vim-style) editing in the code overlay's editor. A default — `Ctrl+M` in the editor overrides it for the session; set it in a report theme's `visualStyles` to hold for every ggpbi visual in the report |
 | `codeSyntax` | enum | `ggpbi` | `ggpbi`, `ggplot2`, `ggpbir` | Which language the code overlay speaks: the fluent ggpbi chain, ggplot2 (R), or ggpbir — this document's own visual.json shape, objects editable and persisted, wells greyed read-only |
+| `tooltips` | bool | `true` | true/false | Show the Power BI tooltip when pointing at or tapping a mark. Off: clicks and taps still select, no tooltip opens (useful on phones) |
 | `warnAggregated` | bool | `true` | true/false | Warn above the panel when a row-counting chart runs on data where no bound field is unique per row — Power BI may have collapsed duplicates first. Data notices appear regardless of `subtitle` |
 | `preset` | enum | `grey` | `grey`, `minimal`, `dark` | Base theme (see below). The colour properties override individual parts of it — but only when they differ from the grey defaults, so untouched pickers never cancel a preset |
 | `panelFill` | color | `#EBEBEB` | any color | Plot area background |

@@ -39,10 +39,12 @@ export interface HarnessUpdate {
   allowInteractions?: boolean;
   /** Color field name when measures carry `group` (Power BI series grouping). */
   seriesField?: string;
+  /** Collects every tooltipService.show call, when given. */
+  tooltips?: unknown[];
 }
 
 /** Build the host stub. Selection ids are plain objects with a key. */
-export function createHost(locale = 'en-US', selected: string[] = [], allowInteractions = true) {
+export function createHost(locale = 'en-US', selected: string[] = [], allowInteractions = true, tooltips?: unknown[]) {
   let idCounter = 0;
   // Ids record the series they were built with, so tests can tell a
   // category-only id from a category × series one.
@@ -80,7 +82,7 @@ export function createHost(locale = 'en-US', selected: string[] = [], allowInter
     },
     tooltipService: {
       enabled: () => false,
-      show() {},
+      show(options: unknown) { tooltips?.push(options); },
       move() {},
       hide() {},
     },
@@ -92,7 +94,7 @@ export function createHost(locale = 'en-US', selected: string[] = [], allowInter
 export function renderVisual(update: HarnessUpdate): { container: HTMLElement; visual: Visual } {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const host = createHost(update.locale, update.selected, update.allowInteractions ?? true);
+  const host = createHost(update.locale, update.selected, update.allowInteractions ?? true, update.tooltips);
   const visual = new Visual({ element: container, host } as any);
   const columns = [
     ...update.categories.map(c => ({ displayName: c.name, queryName: c.name, roles: { [c.role]: true } })),
