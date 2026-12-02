@@ -3,6 +3,7 @@ import { AreaGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle } from '../scene-types';
 import { sortByX, groupByColor, bandOffset, filterNA, GEOM_DEFAULT_COLOR, linetypeToDasharray } from './util';
+import { HIT_WIDTH } from '../scene-types';
 
 // ---------------------------------------------------------------------------
 // Area Scene Builder — pure geometry computation, no DOM
@@ -59,6 +60,7 @@ export function areaToScene(
     const nodes: PathNode[] = [{
       type: 'path',
       class: 'ggpbi-area',
+      select: 'group',
       d: pathD,
       style,
       data: sorted[0], // first point as representative
@@ -67,6 +69,8 @@ export function areaToScene(
       nodes.push({
         type: 'path',
         class: 'ggpbi-area-outline',
+        select: 'group',
+        hitWidth: HIT_WIDTH,
         d: upper(sorted) ?? '',
         style: {
           fill: 'none',

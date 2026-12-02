@@ -26,6 +26,18 @@ export interface FormatOptions {
    * takes the report language's own word ("7,6 Mio.").
    */
   unitSuffix?: UnitSuffix;
+  /**
+   * A fixed number of decimals for every label — Power BI's "Value
+   * decimal places", ggplot2's `label_number(accuracy = 0.1)`. Unset: the
+   * breaks decide (`scales::precision()`).
+   */
+  decimals?: number;
+}
+
+/** The fixed decimals when set, else what the values need. */
+function decimalsOr(opts: FormatOptions, computed: number): number {
+  const d = opts.decimals;
+  return typeof d === 'number' && Number.isFinite(d) && d >= 0 ? Math.min(Math.floor(d), 10) : computed;
 }
 
 /** Unit naming for `compact` and display units. */
@@ -85,7 +97,7 @@ function intl(locale: string | undefined, opts: Intl.NumberFormatOptions): Intl.
  * but with the locale's decimal mark so German axes read "12,5".
  */
 export function formatPlain(breaks: number[], opts: FormatOptions = {}): string[] {
-  const decimals = breakDecimals(breaks);
+  const decimals = decimalsOr(opts, breakDecimals(breaks));
   const nf = intl(opts.locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -96,7 +108,7 @@ export function formatPlain(breaks: number[], opts: FormatOptions = {}): string[
 
 /** Group separators: 1,200,000 — or 1.200.000, depending on the locale. */
 export function formatThousands(breaks: number[], opts: FormatOptions = {}): string[] {
-  const decimals = breakDecimals(breaks);
+  const decimals = decimalsOr(opts, breakDecimals(breaks));
   const nf = intl(opts.locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -168,7 +180,7 @@ export function formatCompact(breaks: number[], opts: FormatOptions = {}): strin
   // the decimals its values need (up to three).
   const decimalsOf = new Map<number, number>();
   for (const [scale, values] of groups) {
-    decimalsOf.set(scale, Math.max(breakDecimals(values), ...values.map(exactDecimals)));
+    decimalsOf.set(scale, decimalsOr(opts, Math.max(breakDecimals(values), ...values.map(exactDecimals))));
   }
 
   const formatters = new Map<number, Intl.NumberFormat>();
@@ -228,7 +240,7 @@ function formatShortScale(breaks: number[], opts: FormatOptions): string[] {
   });
   const decimalsOf = new Map<number, number>();
   for (const [scale, values] of groups) {
-    decimalsOf.set(scale, Math.max(breakDecimals(values), ...values.map(exactDecimals)));
+    decimalsOf.set(scale, decimalsOr(opts, Math.max(breakDecimals(values), ...values.map(exactDecimals))));
   }
 
   const space = opts.unitSuffix === 'shortSpace' ? ' ' : '';
@@ -292,7 +304,7 @@ export function formatInUnit(
 ): string[] {
   const scale = UNIT_SCALE[unit];
   const scaled = breaks.map(v => v / scale);
-  const decimals = breakDecimals(scaled);
+  const decimals = decimalsOr(opts, breakDecimals(scaled));
   const nf = intl(opts.locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -307,7 +319,7 @@ export function formatInUnit(
 
 /** Currency with the locale's own symbol placement and spacing. */
 export function formatCurrency(breaks: number[], opts: FormatOptions = {}): string[] {
-  const decimals = Math.min(breakDecimals(breaks), 2);
+  const decimals = decimalsOr(opts, Math.min(breakDecimals(breaks), 2));
   const nf = intl(opts.locale, {
     style: 'currency',
     currency: opts.currency || 'EUR',
@@ -320,7 +332,7 @@ export function formatCurrency(breaks: number[], opts: FormatOptions = {}): stri
 /** Percent: the value is a fraction, so 0.05 becomes 5 %. */
 export function formatPercent(breaks: number[], opts: FormatOptions = {}): string[] {
   const scaled = breaks.map(v => v * 100);
-  const decimals = breakDecimals(scaled);
+  const decimals = decimalsOr(opts, breakDecimals(scaled));
   const nf = intl(opts.locale, {
     style: 'percent',
     minimumFractionDigits: decimals,

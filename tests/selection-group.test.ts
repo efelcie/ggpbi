@@ -69,15 +69,15 @@ describe('selection toggle stability (manager-authoritative)', () => {
     click(mark);
     await flush();
     expect(manager.state).toEqual(['sid-0']);
-    expect((mark as SVGElement).style.opacity).toBe('1');
+    expect((mark as SVGElement).style.opacity).toBe('');
 
     click(mark);
     await flush();
     expect(manager.clear).toHaveBeenCalled();
     expect(manager.state).toEqual([]);
-    // No stuck dimming: every mark back at full opacity.
+    // No stuck dimming: every mark back to its own look (no inline override).
     for (const m of svg.querySelectorAll('.ggpbi-point')) {
-      expect((m as SVGElement).style.opacity).toBe('1');
+      expect((m as SVGElement).style.opacity).toBe('');
     }
   });
 
@@ -94,7 +94,7 @@ describe('selection toggle stability (manager-authoritative)', () => {
     await flush();
     expect(manager.state).toEqual([]);
     for (const m of svg.querySelectorAll('.ggpbi-point')) {
-      expect((m as SVGElement).style.opacity).toBe('1');
+      expect((m as SVGElement).style.opacity).toBe('');
     }
   });
 });
@@ -115,7 +115,7 @@ describe('clickable legend entries', () => {
     await flush();
     expect(manager.state).toEqual([]);
     for (const m of svg.querySelectorAll('.ggpbi-point')) {
-      expect((m as SVGElement).style.opacity).toBe('1');
+      expect((m as SVGElement).style.opacity).toBe('');
     }
   });
 

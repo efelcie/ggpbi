@@ -346,9 +346,18 @@ export function boxplotToScene(
       },
     });
 
+    // A click anywhere on the box (outliers included) selects its x
+    // category within its colour: the group's first point carries the
+    // field values that mark-rows matches on.
+    const representative = points.find(
+      p => String(p.x) === String(stat.x) && String(p.color ?? '') === String(stat.color ?? ''),
+    );
+
     result.push({
       type: 'group',
       class: 'ggpbi-boxplot',
+      select: 'group-x',
+      data: representative,
       children,
       style: {},
       aria: {

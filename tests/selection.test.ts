@@ -158,7 +158,17 @@ describe('Selection click interaction', () => {
     renderChart(container);
     const style = document.getElementById('ggpbi-focus-style');
     expect(style).not.toBeNull();
-    expect(style?.textContent).toContain('.ggpbi-point:focus');
+    expect(style?.textContent).toContain('.ggpbi-point:focus-visible');
+  });
+
+  it('a tap leaves no frame and no flash — the ring is for the keyboard only', () => {
+    // A tapped mark takes focus; a plain :focus ring drew a blue frame
+    // around every tapped bar or label, and mobile webviews flash a grey
+    // box over anything tappable.
+    renderChart(container);
+    const css = document.getElementById('ggpbi-focus-style')?.textContent ?? '';
+    expect(css).not.toMatch(/:focus\s*[,{]/);
+    expect(css).toMatch(/-webkit-tap-highlight-color:\s*transparent/);
   });
 });
 
@@ -303,21 +313,21 @@ describe('Selection visual styles', () => {
 
     const sel = new Selection({
       key: (d) => d.id,
-      unselectedStyle: { opacity: 0.2 },
+      alpha: 0.2,
     });
     sel.attach(circles as any);
 
     // Select first item
     sel.select([{ id: 'a', x: 1, y: 10 }]);
 
-    // First circle should be fully opaque (selected)
-    expect(d3.select(circles.nodes()[0]).style('opacity')).toBe('1');
+    // First circle keeps its own look (selected): no inline override
+    expect((circles.nodes()[0] as SVGElement).style.opacity).toBe('');
     // Other circles should be dimmed (unselected)
     expect(d3.select(circles.nodes()[1]).style('opacity')).toBe('0.2');
     expect(d3.select(circles.nodes()[2]).style('opacity')).toBe('0.2');
   });
 
-  it('clear() resets all elements to default opacity', () => {
+  it('clear() gives every element its own opacity back', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
 
@@ -337,9 +347,9 @@ describe('Selection visual styles', () => {
     sel.select([{ id: 'a', x: 1, y: 10 }]);
     sel.clear();
 
-    // All circles should be back to opacity 1
+    // No inline override left: each circle shows its own opacity again
     for (const node of circles.nodes()) {
-      expect(d3.select(node).style('opacity')).toBe('1');
+      expect((node as SVGElement).style.opacity).toBe('');
     }
   });
 });

@@ -4,6 +4,7 @@ import type { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle, SceneNode } from '../scene-types';
 import { sortByX, groupByColor, bandOffset, linetypeToDasharray, filterNA } from './util';
 import { STAT_SMOOTH_YMIN, STAT_SMOOTH_YMAX } from '../stats';
+import { HIT_WIDTH } from '../scene-types';
 
 // ---------------------------------------------------------------------------
 // Smooth Scene Builder — line + confidence ribbon, no DOM
@@ -84,6 +85,7 @@ export function smoothToScene(
           nodes.push({
             type: 'path',
             class: 'ggpbi-smooth-ribbon',
+            select: 'group',
             d: ribbonD,
             style: ribbonStyle,
             data: sorted[0],
@@ -110,6 +112,8 @@ export function smoothToScene(
       nodes.push({
         type: 'path',
         class: 'ggpbi-smooth-line',
+        select: 'group',
+        hitWidth: HIT_WIDTH,
         d: lineD,
         style: lineStyle,
         data: sorted[0],

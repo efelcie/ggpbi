@@ -21,6 +21,8 @@ export interface HarnessMeasure {
   name: string;
   role?: string;
   values: Array<number | null>;
+  /** Series group (a value of the Color field) when Color arrives as grouped series. */
+  group?: string;
 }
 
 export interface HarnessUpdate {
@@ -31,22 +33,33 @@ export interface HarnessUpdate {
   width?: number;
   height?: number;
   locale?: string;
+  /** Selection-id keys the host reports as already selected (a bookmark, a re-render). */
+  selected?: string[];
+  /** hostCapabilities.allowInteractions — false on dashboards. Default: true. */
+  allowInteractions?: boolean;
+  /** Color field name when measures carry `group` (Power BI series grouping). */
+  seriesField?: string;
 }
 
 /** Build the host stub. Selection ids are plain objects with a key. */
-export function createHost(locale = 'en-US') {
+export function createHost(locale = 'en-US', selected: string[] = [], allowInteractions = true) {
   let idCounter = 0;
+  // Ids record the series they were built with, so tests can tell a
+  // category-only id from a category × series one.
+  let series: unknown;
   const builder = {
     withCategory() { return builder; },
     withMeasure() { return builder; },
-    withSeries() { return builder; },
+    withSeries(_values: unknown, group: { name?: unknown }) { series = group?.name; return builder; },
     createSelectionId() {
-      const key = `id-${idCounter++}`;
+      const key = `id-${idCounter++}` + (series !== undefined ? `|${String(series)}` : '');
+      series = undefined;
       return { getKey: () => key, equals: (o: { getKey(): string }) => o?.getKey?.() === key };
     },
   };
   return {
     locale,
+    hostCapabilities: { allowInteractions },
     eventService: {
       renderingStarted() {},
       renderingFinished() {},
@@ -54,8 +67,8 @@ export function createHost(locale = 'en-US') {
     },
     createSelectionManager: () => ({
       registerOnSelectCallback() {},
-      hasSelection: () => false,
-      getSelectionIds: () => [],
+      hasSelection: () => selected.length > 0,
+      getSelectionIds: () => selected.map(key => ({ getKey: () => key })),
       select: () => Promise.resolve([]),
       clear: () => Promise.resolve(),
       showContextMenu: () => Promise.resolve(),
@@ -79,7 +92,7 @@ export function createHost(locale = 'en-US') {
 export function renderVisual(update: HarnessUpdate): { container: HTMLElement; visual: Visual } {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const host = createHost(update.locale);
+  const host = createHost(update.locale, update.selected, update.allowInteractions ?? true);
   const visual = new Visual({ element: container, host } as any);
   const columns = [
     ...update.categories.map(c => ({ displayName: c.name, queryName: c.name, roles: { [c.role]: true } })),
@@ -94,13 +107,7 @@ export function renderVisual(update: HarnessUpdate): { container: HTMLElement; v
         source: { displayName: c.name, queryName: c.name, roles: { [c.role]: true } },
         values: c.values,
       })),
-      values: Object.assign(
-        update.measures.map(m => ({
-          source: { displayName: m.name, queryName: m.name, roles: { [m.role ?? 'y']: true } },
-          values: m.values,
-        })),
-        {},
-      ),
+      values: groupedValues(update),
     },
   };
   visual.update({
@@ -113,3 +120,20 @@ export function renderVisual(update: HarnessUpdate): { container: HTMLElement; v
 
 /** PBIR literal encodings, as Power BI resolves them into dataView objects. */
 export const solid = (color: unknown) => ({ solid: { color } });
+
+/** categorical.values, with Power BI's series grouping when measures carry a group. */
+function groupedValues(update: HarnessUpdate) {
+  const cols = update.measures.map(m => ({
+    source: {
+      displayName: m.name, queryName: m.name, roles: { [m.role ?? 'y']: true },
+      ...(m.group !== undefined && { groupName: m.group }),
+    },
+    values: m.values,
+  }));
+  if (!update.seriesField) return Object.assign(cols, {});
+  const names = [...new Set(update.measures.map(m => m.group))];
+  return Object.assign(cols, {
+    source: { displayName: update.seriesField, queryName: update.seriesField, roles: { color: true } },
+    grouped: () => names.map(name => ({ name, values: cols.filter(c => c.source.groupName === name) })),
+  });
+}

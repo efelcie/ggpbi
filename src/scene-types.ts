@@ -11,6 +11,14 @@
  */
 
 import type { BoundPoint } from './bind-data';
+import type { SelectBy, SeriesAes } from './mark-rows';
+
+/**
+ * Width of the invisible hit path drawn along thin series lines, in px:
+ * the WCAG 2.2 minimum target size (SC 2.5.8, 24 × 24 CSS px), so a
+ * 1 px line can be tapped on a phone.
+ */
+export const HIT_WIDTH = 24;
 
 // ---------------------------------------------------------------------------
 // Style — shared visual properties for all nodes
@@ -48,6 +56,13 @@ interface BaseNode {
   style: NodeStyle;
   /** Original data point (for tooltips, selection, cross-filtering). */
   data?: BoundPoint;
+  /**
+   * What a click on this mark selects (see mark-rows.ts). Unset: the
+   * mark is not clickable (reference lines, label connectors).
+   */
+  select?: SelectBy;
+  /** The aesthetics a `group` mark's geom splits series by (default: colour). */
+  selectAes?: SeriesAes[];
   /** Accessibility attributes. */
   aria?: AriaAttrs;
 }
@@ -86,6 +101,8 @@ export interface PathNode extends BaseNode {
   markerEnd?: MarkerSpec;
   /** Marker at the start of the path. */
   markerStart?: MarkerSpec;
+  /** Draw an invisible hit path this wide along the stroke (thin lines). */
+  hitWidth?: number;
 }
 
 export interface LineNode extends BaseNode {

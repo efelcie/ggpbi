@@ -75,6 +75,7 @@ export function pointrangeToScene(
       nodes.push({
         type: 'line',
         class: 'ggpbi-pointrange-line',
+        select: 'row',
         x1, y1, x2, y2,
         style: lineStyle,
         data: d,
@@ -98,6 +99,7 @@ export function pointrangeToScene(
     nodes.push({
       type: 'path',
       class: 'ggpbi-pointrange-dot',
+      select: 'row',
       d: symbolGen(d) ?? '',
       transform: `translate(${cx},${cy})`,
       style: dotStyle,

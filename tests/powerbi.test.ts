@@ -119,15 +119,17 @@ describe('fromDataView', () => {
       },
     };
 
+    // Each row's id names its category AND its series: a click on the
+    // Nord line must not select Süd's rows of the same years.
     const data = fromDataView(dv, {
-      createSelectionId: (index) => `sel-${index}`,
+      createSelectionId: (index, series) => `sel-${index}|${String(series)}`,
     });
 
     expect(data).toHaveLength(4);
-    expect(data[0].__selectionId).toBe('sel-0');
-    expect(data[1].__selectionId).toBe('sel-0');
-    expect(data[2].__selectionId).toBe('sel-1');
-    expect(data[3].__selectionId).toBe('sel-1');
+    expect(data[0].__selectionId).toBe('sel-0|Nord');
+    expect(data[1].__selectionId).toBe('sel-0|Süd');
+    expect(data[2].__selectionId).toBe('sel-1|Nord');
+    expect(data[3].__selectionId).toBe('sel-1|Süd');
   });
 
   it('does not attach __selectionId when createSelectionId is not provided', () => {

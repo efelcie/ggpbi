@@ -92,6 +92,14 @@ export interface AxisScaleConfig {
    */
   dateBreaks?: string;
   /**
+   * Where a time axis puts its labels. 'break' (default): on the break,
+   * like ggplot2 — "2025" under 1 January. 'period': in the middle of the
+   * data between two breaks, the way a Power BI hierarchy axis centres its
+   * years — "2025" over the months of 2025, and a partial first year gets
+   * its own label. Tapping a period label selects all rows of that period.
+   */
+  dateLabelPosition?: 'break' | 'period';
+  /**
    * A fixed display unit for every label — Power BI's "display units",
    * R's `label_number(scale = 1e-6, suffix = "M")`: 0, 500, 1,000 million
    * read "0M", "500M", "1,000M". Applies to the `auto` and `thousands`
@@ -106,6 +114,12 @@ export interface AxisScaleConfig {
    * own word, "7,6 Mio.". Decimal and group marks always follow the locale.
    */
   unitSuffix?: 'short' | 'shortSpace' | 'locale';
+  /**
+   * A fixed number of decimals on every tick label — Power BI's "Value
+   * decimal places", ggplot2's `label_number(accuracy = 0.1)`: "7.0M,
+   * 8.0M". End labels use the same decimals. Unset: the breaks decide.
+   */
+  labelDecimals?: number;
   /** Tick label colour (ggplot2 `axis.text.x/y = element_text(colour =)`). */
   labelColor?: string;
   /**
@@ -215,6 +229,14 @@ export interface BaseGeomConfig {
    * value formatted like the y axis. Default: false.
    */
   endLabel?: boolean;
+  /**
+   * Line and area layers: where `endPoint` and `endLabel` mark the line.
+   * 'last' (default): the last point. 'yearEnds': the last point of every
+   * completed calendar year on a time axis — the December values of a
+   * monthly line, each value centred above its dot; the running year gets
+   * none. 'both': the year ends and the last point.
+   */
+  endMarksAt?: 'last' | 'yearEnds' | 'both';
   /** Label template for text layers and end labels: '{label} {x:.1%}'. */
   labelTemplate?: string;
   /**
@@ -223,6 +245,13 @@ export interface BaseGeomConfig {
    * `aes(fill = month == max(month))` with a manual scale.
    */
   lastFill?: string;
+  /**
+   * Bar layers: show a selection by colour. Selected bars take this
+   * colour, the others keep theirs at full strength — instead of the
+   * default, which fades everything unselected. The grey month strip
+   * whose tapped year turns blue.
+   */
+  selectedFill?: string;
 }
 
 /** Point-specific options. */
@@ -709,21 +738,22 @@ export interface SelectionConfig {
   selectionManager?: any;
 
   /**
-   * Visual styling for selected points
+   * How a selection shows. Selected marks always keep their own look;
+   * only the unselected ones change, and nothing is added to the chart.
+   * - fade: unselected marks fade to `alpha` × their own opacity
+   * - grey: unselected marks turn grey (`SELECTION_GREY`)
+   * Default: fade
    */
-  selectedStyle?: {
-    strokeWidth?: number;
-    stroke?: string;
-    opacity?: number;
-  };
+  style?: SelectionStyle;
 
   /**
-   * Visual styling for unselected points (when some are selected)
+   * Opacity factor for unselected marks in the fade style, 0–1.
+   * Default: 0.3
    */
-  unselectedStyle?: {
-    opacity?: number;
-  };
+  alpha?: number;
 }
+
+export type SelectionStyle = 'fade' | 'grey';
 
 /**
  * Data-driven highlighting, like R's gghighlight package.

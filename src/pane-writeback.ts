@@ -82,7 +82,9 @@ const LAYER_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   labelTemplate: { prop: 'labelTemplate', map: (v) => (typeof v === 'string' ? v : undefined) },
   endPoint: { prop: 'endPoint', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   endLabel: { prop: 'endLabel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
+  endMarksAt: { prop: 'endMarksAt', map: (v) => (v === 'last' || v === 'yearEnds' || v === 'both' ? v : undefined) },
   lastFill: { prop: 'lastFill', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
+  selectedFill: { prop: 'selectedFill', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
 };
 
 /** Theme option → theme-card property. */
@@ -213,6 +215,7 @@ export function computePaneWriteback(
   const SCALE_PROP: Record<string, string> = {
     type: 'type', labels: 'labelFormat', dateLabels: 'dateFormat',
     labelUnit: 'labelUnit', unitSuffix: 'unitSuffix', labelColor: 'labelColor', dateBreaks: 'dateBreaks', position: 'position',
+    dateLabelPosition: 'dateLabelPosition', labelDecimals: 'labelDecimals',
   };
   const scalePatch = (axis: 'x' | 'y', objectName: string): void => {
     const cfg = patch.scales?.[axis];
@@ -228,6 +231,8 @@ export function computePaneWriteback(
       else if (key === 'unitSuffix' && UNIT_SUFFIXES.has(value as string)) properties.unitSuffix = value;
       else if (key === 'labelColor' && typeof value === 'string') properties.labelColor = fill(value);
       else if (key === 'dateBreaks' && typeof value === 'string') properties.dateBreaks = value;
+      else if (key === 'labelDecimals' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
+      else if (key === 'dateLabelPosition' && axis === 'x' && (value === 'break' || value === 'period')) properties.dateLabelPosition = value;
       else if (key === 'position' && axis === 'y' && (value === 'left' || value === 'right')) properties.position = value;
       else residual = true; // min, max, breaks … have no pane slice yet
     }

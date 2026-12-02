@@ -22,7 +22,7 @@ describe('gghighlight: data-driven highlighting', () => {
       .size(500, 350)
       .renderTo(container);
 
-    const paths = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path'));
+    const paths = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path:not(.ggpbi-hit)'));
     expect(paths.length).toBe(3);
     const strokes = paths.map(p => p.getAttribute('stroke'));
     expect(strokes.filter(c => c === '#BEBEBE').length).toBe(2);
@@ -39,7 +39,7 @@ describe('gghighlight: data-driven highlighting', () => {
         .geom('line');
       if (highlight) b.highlight({ filter: d => d.g === 'b' });
       const svg = b.size(500, 350).renderTo(el);
-      const paths = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path'));
+      const paths = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path:not(.ggpbi-hit)'));
       return paths.map(p => p.getAttribute('stroke'));
     };
     const plain = render(false);
@@ -71,7 +71,7 @@ describe('gghighlight: data-driven highlighting', () => {
       .size(500, 350)
       .renderTo(container);
 
-    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path'))
+    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path:not(.ggpbi-hit)'))
       .map(p => p.getAttribute('stroke'));
     // DOM order = painting order: the non-grey path must come last.
     expect(strokes[strokes.length - 1]).not.toBe('#BEBEBE');
@@ -104,7 +104,7 @@ describe('gghighlight: data-driven highlighting', () => {
       .size(500, 350)
       .renderTo(container);
 
-    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path'))
+    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path:not(.ggpbi-hit)'))
       .map(p => p.getAttribute('stroke'));
     expect(strokes.filter(c => c === '#EEEEEE').length).toBe(2);
   });
@@ -118,7 +118,7 @@ describe('gghighlight: data-driven highlighting', () => {
       .size(500, 350)
       .renderTo(container);
 
-    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path'))
+    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path:not(.ggpbi-hit)'))
       .map(p => p.getAttribute('stroke'));
     expect(strokes.every(c => c === '#BEBEBE')).toBe(true);
     expect(svg.querySelectorAll('.ggpbi-legend-entry').length).toBe(0);
@@ -187,7 +187,7 @@ describe('gghighlight × labels and per-layer control', () => {
       .renderTo(container);
 
     // Lines: one grey, one coloured.
-    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path'))
+    const strokes = Array.from(svg.querySelectorAll('.ggpbi-geom-clip path:not(.ggpbi-hit)'))
       .map(p => p.getAttribute('stroke'));
     expect(strokes.filter(c => c === '#BEBEBE').length).toBe(1);
     // Points (exempt): none grey.

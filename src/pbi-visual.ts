@@ -343,11 +343,21 @@ export class Visual implements IVisual {
         (detailCatIdx >= 0 ? categorical.categories?.[detailCatIdx] : undefined)
         ?? (xCatIdx >= 0 ? categorical.categories?.[xCatIdx] : undefined)
         ?? categorical.categories?.[0];
+      // Color as grouped series: each row's id names its category AND its
+      // series (withSeries), as Power BI's own visuals do. Without the
+      // series, a click on one colour's line selected every colour at
+      // those categories, and the report filtered by X alone.
+      const seriesGroups = (categorical.values as { grouped?: () => Array<{ name?: unknown }> } | undefined)
+        ?.grouped?.();
       const createSelectionId = pbiCategory
-        ? (index: number) =>
-            this.host.createSelectionIdBuilder()
-              .withCategory(pbiCategory as any, index)
-              .createSelectionId()
+        ? (index: number, seriesGroup?: string | number | boolean | null) => {
+            let builder = this.host.createSelectionIdBuilder().withCategory(pbiCategory as any, index);
+            if (seriesGroup !== undefined && seriesGroups && categorical.values) {
+              const group = seriesGroups.find(g => g.name === seriesGroup || String(g.name) === String(seriesGroup));
+              if (group) builder = builder.withSeries(categorical.values, group as any);
+            }
+            return builder.createSelectionId();
+          }
         : undefined;
 
       // When Y is in categories, map its displayName(s) → yRaw1, yRaw2, ...
@@ -705,9 +715,17 @@ export class Visual implements IVisual {
             // Direct labels and the highlighted last bar (only when set).
             ...(layerSettings.endPoint.value && { endPoint: true }),
             ...(layerSettings.endLabel.value && { endLabel: true }),
+            ...((): { endMarksAt?: 'yearEnds' | 'both' } => {
+              const at = extractEnum(layerSettings.endMarksAt.value);
+              return at === 'yearEnds' || at === 'both' ? { endMarksAt: at } : {};
+            })(),
             ...((): { lastFill?: string } => {
               const last = extractFill(layerSettings.lastFill.value, `layer${li + 1}`, 'lastFill');
               return last ? { lastFill: last } : {};
+            })(),
+            ...((): { selectedFill?: string } => {
+              const sel = extractFill(layerSettings.selectedFill.value, `layer${li + 1}`, 'selectedFill');
+              return sel ? { selectedFill: sel } : {};
             })(),
           } as GeomConfig,
           aes: layerAes,
@@ -980,6 +998,8 @@ export class Visual implements IVisual {
                 ...((suffix === 'shortSpace' || suffix === 'locale') && { unitSuffix: suffix as 'shortSpace' | 'locale' }),
                 ...(color && { labelColor: color }),
                 ...(breaks && { dateBreaks: breaks }),
+                // Auto (the breaks decide) stays out of the spec.
+                ...(/^\d$/.test(extractDropdown(card.labelDecimals.value)) && { labelDecimals: Number(extractDropdown(card.labelDecimals.value)) }),
               };
             };
             const x = {
@@ -987,6 +1007,7 @@ export class Visual implements IVisual {
               ...(labelFormatX && { labels: labelFormatX }),
               ...(dateFormatX && { dateLabels: dateFormatX }),
               ...axisExtras(s.scaleX, 'scaleX'),
+              ...(extractDropdown(s.scaleX.dateLabelPosition.value) === 'period' && { dateLabelPosition: 'period' as const }),
             };
             const y = {
               ...(scaleY && { type: scaleY }),
@@ -1017,7 +1038,14 @@ export class Visual implements IVisual {
               },
             };
           })() : {}),
-          selection: { selectionManager: this.selectionManager },
+          selection: {
+            // Dashboards (and other hosts) may forbid interaction: then a
+            // click must not select, dim or open menus.
+            enabled: this.host.hostCapabilities?.allowInteractions !== false,
+            selectionManager: this.selectionManager,
+            style: extractEnum(s.selection.style.value) === 'grey' ? 'grey' : 'fade',
+            alpha: s.selection.alpha.value,
+          },
           theme: themeConfig,
           // Power BI has ONE facet well, so the faithful translation is
           // facet_wrap (roughly square grid) — facet_col would line every

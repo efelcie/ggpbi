@@ -118,6 +118,9 @@
             "highlight": {
               "$ref": "#/$defs/objects/highlight"
             },
+            "selection": {
+              "$ref": "#/$defs/objects/selection"
+            },
             "distribution": {
               "$ref": "#/$defs/objects/distribution"
             },
@@ -1111,6 +1114,116 @@
                     }
                   }
                 },
+                "selectedFill": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "solid"
+                  ],
+                  "properties": {
+                    "solid": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "color"
+                      ],
+                      "properties": {
+                        "color": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "expr"
+                              ],
+                              "properties": {
+                                "expr": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "Literal"
+                                  ],
+                                  "properties": {
+                                    "Literal": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "Value"
+                                      ],
+                                      "properties": {
+                                        "Value": {
+                                          "type": "string",
+                                          "pattern": "^'#[0-9A-Fa-f]{3,8}'$"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "expr"
+                              ],
+                              "properties": {
+                                "expr": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "ThemeDataColor"
+                                  ],
+                                  "properties": {
+                                    "ThemeDataColor": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "ColorId"
+                                      ],
+                                      "properties": {
+                                        "ColorId": {
+                                          "type": "integer"
+                                        },
+                                        "Percent": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "ThemeDataColor"
+                              ],
+                              "properties": {
+                                "ThemeDataColor": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "ColorId"
+                                  ],
+                                  "properties": {
+                                    "ColorId": {
+                                      "type": "integer"
+                                    },
+                                    "Percent": {
+                                      "type": "number"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "strokeWidth": {
                   "type": "object",
                   "additionalProperties": false,
@@ -1499,6 +1612,41 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "endMarksAt": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'last'",
+                                "'yearEnds'",
+                                "'both'"
                               ]
                             }
                           }
@@ -2358,6 +2506,116 @@
                     }
                   }
                 },
+                "selectedFill": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "solid"
+                  ],
+                  "properties": {
+                    "solid": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "color"
+                      ],
+                      "properties": {
+                        "color": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "expr"
+                              ],
+                              "properties": {
+                                "expr": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "Literal"
+                                  ],
+                                  "properties": {
+                                    "Literal": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "Value"
+                                      ],
+                                      "properties": {
+                                        "Value": {
+                                          "type": "string",
+                                          "pattern": "^'#[0-9A-Fa-f]{3,8}'$"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "expr"
+                              ],
+                              "properties": {
+                                "expr": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "ThemeDataColor"
+                                  ],
+                                  "properties": {
+                                    "ThemeDataColor": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "ColorId"
+                                      ],
+                                      "properties": {
+                                        "ColorId": {
+                                          "type": "integer"
+                                        },
+                                        "Percent": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "ThemeDataColor"
+                              ],
+                              "properties": {
+                                "ThemeDataColor": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "ColorId"
+                                  ],
+                                  "properties": {
+                                    "ColorId": {
+                                      "type": "integer"
+                                    },
+                                    "Percent": {
+                                      "type": "number"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "strokeWidth": {
                   "type": "object",
                   "additionalProperties": false,
@@ -2746,6 +3004,41 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "endMarksAt": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'last'",
+                                "'yearEnds'",
+                                "'both'"
                               ]
                             }
                           }
@@ -3605,6 +3898,116 @@
                     }
                   }
                 },
+                "selectedFill": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "solid"
+                  ],
+                  "properties": {
+                    "solid": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "color"
+                      ],
+                      "properties": {
+                        "color": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "expr"
+                              ],
+                              "properties": {
+                                "expr": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "Literal"
+                                  ],
+                                  "properties": {
+                                    "Literal": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "Value"
+                                      ],
+                                      "properties": {
+                                        "Value": {
+                                          "type": "string",
+                                          "pattern": "^'#[0-9A-Fa-f]{3,8}'$"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "expr"
+                              ],
+                              "properties": {
+                                "expr": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "ThemeDataColor"
+                                  ],
+                                  "properties": {
+                                    "ThemeDataColor": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "ColorId"
+                                      ],
+                                      "properties": {
+                                        "ColorId": {
+                                          "type": "integer"
+                                        },
+                                        "Percent": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "ThemeDataColor"
+                              ],
+                              "properties": {
+                                "ThemeDataColor": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "ColorId"
+                                  ],
+                                  "properties": {
+                                    "ColorId": {
+                                      "type": "integer"
+                                    },
+                                    "Percent": {
+                                      "type": "number"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "strokeWidth": {
                   "type": "object",
                   "additionalProperties": false,
@@ -4001,6 +4404,41 @@
                     }
                   }
                 },
+                "endMarksAt": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'last'",
+                                "'yearEnds'",
+                                "'both'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -4334,6 +4772,43 @@
                     }
                   }
                 },
+                "labelDecimals": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'0'",
+                                "'1'",
+                                "'2'",
+                                "'3'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "dateFormat": {
                   "type": "object",
                   "additionalProperties": false,
@@ -4396,6 +4871,40 @@
                             "Value": {
                               "type": "string",
                               "pattern": "^'[\\s\\S]*'$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "dateLabelPosition": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'break'",
+                                "'period'"
+                              ]
                             }
                           }
                         }
@@ -4737,6 +5246,43 @@
                                 "'short'",
                                 "'shortSpace'",
                                 "'locale'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "labelDecimals": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'0'",
+                                "'1'",
+                                "'2'",
+                                "'3'"
                               ]
                             }
                           }
@@ -7548,6 +8094,91 @@
                               }
                             }
                           ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "selection": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "properties"
+          ],
+          "properties": {
+            "properties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "style": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'fade'",
+                                "'grey'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "alpha": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
                         }
                       }
                     }
