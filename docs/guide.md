@@ -2553,7 +2553,8 @@ label stays only for the parts the pane cannot hold —
 
 - **field bindings** (`.aes(…)`, the facet field): wells are filled by
   drag and drop, no visual can write them;
-- a **fourth layer** and beyond — there are three layer cards;
+- a **seventh layer** and beyond — a report holds six layers (the pane
+  shows the cards of layers 4 to 6 only while they are on);
 - **scale limits** (`min`/`max`) and free-text subtitles — no slice yet;
 - geom-card details (histogram `bins`, smooth `method`, …) — v1 keeps
   them overlay.

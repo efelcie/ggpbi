@@ -1,5 +1,16 @@
 # ggpbi Development Log
 
+## 2026-12-03 - v0.9.0
+
+- A visual now holds up to **six layers** instead of three, and the **Y**
+  well takes six fields. Layers 4 to 6 are for report files and the code
+  editor: set `layer4` (to `layer6`) with `enabled: true` in the report
+  file, or write a fourth `.geom(…)` in the editor, which is now saved to
+  the report like the first three. The Format Pane still shows three
+  layer cards; the card of a later layer appears only while that layer is
+  on. This makes charts possible that needed one layer too many, such as
+  two lines, a dotted baseline and bars per month in a second panel.
+
 ## 2026-12-02 - v0.8.2
 
 - New switch **Theme › Tooltips** (on by default). Off, pointing at or

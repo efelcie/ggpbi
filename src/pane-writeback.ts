@@ -9,7 +9,7 @@
  * spec matches the edit, and the overlay dissolves.
  *
  * The pane cannot hold everything the code can say. Field bindings
- * (`.aes(…)`) are well state, not properties; a fourth layer has no
+ * (`.aes(…)`) are well state, not properties; a seventh layer has no
  * card; `min`/`max` on scales and free-text subtitles have no slice yet.
  * Whatever finds no pane home sets `residual` — the caller keeps the
  * session overlay (and its "(edited)" label) for exactly those parts.
@@ -20,6 +20,7 @@
 import type { PlotSpec } from './types';
 import { FUNC, type CodePatch } from './code-parse';
 import { parseRowAxes } from './facet-layout';
+import { LAYER_COUNT } from './formatting-settings';
 
 export interface PersistInstance {
   objectName: string;
@@ -170,9 +171,9 @@ export function computePaneWriteback(
     }
   }
 
-  // --- layers: the three cards ---
-  const cardLayers = patch.layers.slice(0, 3);
-  if (patch.layers.length > 3) residual = true;
+  // --- layers: one card each, up to LAYER_COUNT ---
+  const cardLayers = patch.layers.slice(0, LAYER_COUNT);
+  if (patch.layers.length > LAYER_COUNT) residual = true;
   cardLayers.forEach((layer, i) => {
     const properties: Record<string, unknown> = { enabled: true };
     // The pane spells col as bar; the visual resolves bar back to col
@@ -206,7 +207,7 @@ export function computePaneWriteback(
     add(`layer${i + 1}`, properties);
   });
   // Layers the edit removed: switch their cards off.
-  const liveCardLayers = Math.min(live.layers.length, 3);
+  const liveCardLayers = Math.min(live.layers.length, LAYER_COUNT);
   for (let i = cardLayers.length; i < liveCardLayers; i++) {
     add(`layer${i + 1}`, { enabled: false });
   }

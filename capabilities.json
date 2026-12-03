@@ -12,7 +12,7 @@
       "kind": "GroupingOrMeasure",
       "displayName": "Y",
       "displayNameKey": "Visual_Y",
-      "description": "Y axis values. Each field maps to a layer (up to 3). Use 'Don't summarize' for raw values."
+      "description": "Y axis values. Each field maps to a layer (up to 6; layers 4 to 6 are set in the report file). Use 'Don't summarize' for raw values."
     },
     {
       "name": "color",
@@ -65,7 +65,7 @@
             "max": 3
           },
           "y": {
-            "max": 3
+            "max": 6
           },
           "color": {
             "max": 1
@@ -253,6 +253,18 @@
               {
                 "value": "y3",
                 "displayName": "3. Y field"
+              },
+              {
+                "value": "y4",
+                "displayName": "4. Y field"
+              },
+              {
+                "value": "y5",
+                "displayName": "5. Y field"
+              },
+              {
+                "value": "y6",
+                "displayName": "6. Y field"
               }
             ]
           }
@@ -742,6 +754,18 @@
               {
                 "value": "y3",
                 "displayName": "3. Y field"
+              },
+              {
+                "value": "y4",
+                "displayName": "4. Y field"
+              },
+              {
+                "value": "y5",
+                "displayName": "5. Y field"
+              },
+              {
+                "value": "y6",
+                "displayName": "6. Y field"
               }
             ]
           }
@@ -1231,6 +1255,1521 @@
               {
                 "value": "y3",
                 "displayName": "3. Y field"
+              },
+              {
+                "value": "y4",
+                "displayName": "4. Y field"
+              },
+              {
+                "value": "y5",
+                "displayName": "5. Y field"
+              },
+              {
+                "value": "y6",
+                "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "alpha": {
+          "displayName": "Transparency",
+          "type": {
+            "numeric": true
+          }
+        },
+        "size": {
+          "displayName": "Size",
+          "type": {
+            "numeric": true
+          }
+        },
+        "fill": {
+          "displayName": "Color",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lineStyle": {
+          "displayName": "Line type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "solid",
+                "displayName": "Solid"
+              },
+              {
+                "value": "dashed",
+                "displayName": "Dashed"
+              },
+              {
+                "value": "dotted",
+                "displayName": "Dotted"
+              },
+              {
+                "value": "dashdot",
+                "displayName": "Dash-dot"
+              },
+              {
+                "value": "longdash",
+                "displayName": "Long dashed"
+              },
+              {
+                "value": "twodash",
+                "displayName": "Two-dash"
+              }
+            ]
+          }
+        },
+        "position": {
+          "displayName": "Position",
+          "type": {
+            "enumeration": [
+              {
+                "value": "identity",
+                "displayName": "Identity"
+              },
+              {
+                "value": "stack",
+                "displayName": "Stacked"
+              },
+              {
+                "value": "dodge",
+                "displayName": "Dodge"
+              },
+              {
+                "value": "dodge2",
+                "displayName": "Dodge (padded)"
+              },
+              {
+                "value": "fill",
+                "displayName": "Fill (100%)"
+              },
+              {
+                "value": "jitter",
+                "displayName": "Jitter"
+              }
+            ]
+          }
+        },
+        "just": {
+          "displayName": "Bar alignment",
+          "type": {
+            "numeric": true
+          }
+        },
+        "orientation": {
+          "displayName": "Orientation",
+          "type": {
+            "enumeration": [
+              {
+                "value": "x",
+                "displayName": "Vertical"
+              },
+              {
+                "value": "y",
+                "displayName": "Horizontal"
+              }
+            ]
+          }
+        },
+        "shape": {
+          "displayName": "Shape",
+          "type": {
+            "enumeration": [
+              {
+                "value": "circle",
+                "displayName": "Circle"
+              },
+              {
+                "value": "square",
+                "displayName": "Square"
+              },
+              {
+                "value": "triangle",
+                "displayName": "Triangle"
+              },
+              {
+                "value": "diamond",
+                "displayName": "Diamond"
+              },
+              {
+                "value": "circleOpen",
+                "displayName": "Circle (open)"
+              },
+              {
+                "value": "squareOpen",
+                "displayName": "Square (open)"
+              },
+              {
+                "value": "triangleOpen",
+                "displayName": "Triangle (open)"
+              },
+              {
+                "value": "diamondOpen",
+                "displayName": "Diamond (open)"
+              },
+              {
+                "value": "circleFilled",
+                "displayName": "Circle (border)"
+              },
+              {
+                "value": "squareFilled",
+                "displayName": "Square (border)"
+              },
+              {
+                "value": "triangleFilled",
+                "displayName": "Triangle (border)"
+              },
+              {
+                "value": "diamondFilled",
+                "displayName": "Diamond (border)"
+              },
+              {
+                "value": "plus",
+                "displayName": "Plus"
+              },
+              {
+                "value": "cross",
+                "displayName": "Cross"
+              },
+              {
+                "value": "asterisk",
+                "displayName": "Asterisk"
+              },
+              {
+                "value": "star",
+                "displayName": "Star"
+              }
+            ]
+          }
+        },
+        "pointFill": {
+          "displayName": "Point fill",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lastFill": {
+          "displayName": "Last bar color",
+          "description": "Bar layers: colour of the last bar along the axis — the reporting month on a time axis (ggplot2 aes(fill = month == max(month))). Empty = like the others.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "selectedFill": {
+          "displayName": "Selected bar color",
+          "description": "Bar layers: show a selection by colour. Selected bars take this colour and the others keep their own look at full strength, instead of fading or turning grey. A grey month strip whose tapped year turns blue. Empty = the Selection card's style.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "strokeWidth": {
+          "displayName": "Stroke width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "jitterWidth": {
+          "displayName": "Jitter width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "jitterHeight": {
+          "displayName": "Jitter height",
+          "type": {
+            "numeric": true
+          }
+        },
+        "lineEnd": {
+          "displayName": "Line cap",
+          "type": {
+            "enumeration": [
+              {
+                "value": "butt",
+                "displayName": "Butt"
+              },
+              {
+                "value": "round",
+                "displayName": "Round"
+              },
+              {
+                "value": "square",
+                "displayName": "Square"
+              }
+            ]
+          }
+        },
+        "lineJoin": {
+          "displayName": "Line join",
+          "type": {
+            "enumeration": [
+              {
+                "value": "round",
+                "displayName": "Round"
+              },
+              {
+                "value": "miter",
+                "displayName": "Miter"
+              },
+              {
+                "value": "bevel",
+                "displayName": "Bevel"
+              }
+            ]
+          }
+        },
+        "arrowShow": {
+          "displayName": "Show arrow",
+          "type": {
+            "bool": true
+          }
+        },
+        "arrowEnds": {
+          "displayName": "Arrow position",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "End"
+              },
+              {
+                "value": "first",
+                "displayName": "Start"
+              },
+              {
+                "value": "both",
+                "displayName": "Both"
+              }
+            ]
+          }
+        },
+        "arrowType": {
+          "displayName": "Arrow type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "open",
+                "displayName": "Open"
+              },
+              {
+                "value": "closed",
+                "displayName": "Closed"
+              }
+            ]
+          }
+        },
+        "arrowLength": {
+          "displayName": "Arrow length",
+          "type": {
+            "numeric": true
+          }
+        },
+        "arrowAngle": {
+          "displayName": "Arrow angle",
+          "type": {
+            "numeric": true
+          }
+        },
+        "endPoint": {
+          "displayName": "End point",
+          "description": "Line and area layers: a dot at the last point.",
+          "type": {
+            "bool": true
+          }
+        },
+        "endLabel": {
+          "displayName": "End label",
+          "description": "Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or the Label template text (\"Prior year\").",
+          "type": {
+            "bool": true
+          }
+        },
+        "endMarksAt": {
+          "displayName": "Mark at",
+          "description": "Line and area layers: where End point and End label mark the line. Last point (default); Each year end = the last point of every completed calendar year on a time axis, each value centred above its dot, none for the running year; Year ends and last point = both.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "Last point"
+              },
+              {
+                "value": "yearEnds",
+                "displayName": "Each year end"
+              },
+              {
+                "value": "both",
+                "displayName": "Year ends and last point"
+              }
+            ]
+          }
+        },
+        "filter": {
+          "displayName": "Filter rows",
+          "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
+          "type": {
+            "enumeration": [
+              {
+                "displayName": "All rows",
+                "value": "none"
+              },
+              {
+                "displayName": "Min",
+                "value": "min"
+              },
+              {
+                "displayName": "Max",
+                "value": "max"
+              },
+              {
+                "displayName": "Extremes (min + max)",
+                "value": "extremes"
+              }
+            ]
+          }
+        },
+        "labelTemplate": {
+          "displayName": "Label template",
+          "description": "Template for label text, e.g. '{label} {x:.1%}'. Placeholders {label}, {x}, {y}; optional d3-format spec after the colon.",
+          "type": {
+            "text": true
+          }
+        },
+        "repel": {
+          "displayName": "Repel labels",
+          "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
+          "type": {
+            "bool": true
+          }
+        },
+        "applyHighlight": {
+          "displayName": "Apply highlight",
+          "description": "Whether the Highlight card affects this layer. Off = the layer keeps full colours (text layers: all labels).",
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "layer4": {
+      "displayName": "Layer 4",
+      "properties": {
+        "enabled": {
+          "displayName": "Active",
+          "type": {
+            "bool": true
+          }
+        },
+        "type": {
+          "displayName": "Type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "bar",
+                "displayName": "Bar"
+              },
+              {
+                "value": "point",
+                "displayName": "Point"
+              },
+              {
+                "value": "line",
+                "displayName": "Line"
+              },
+              {
+                "value": "area",
+                "displayName": "Area"
+              },
+              {
+                "value": "text",
+                "displayName": "Text"
+              },
+              {
+                "value": "boxplot",
+                "displayName": "Boxplot"
+              },
+              {
+                "value": "histogram",
+                "displayName": "Histogram"
+              },
+              {
+                "value": "smooth",
+                "displayName": "Smooth"
+              },
+              {
+                "value": "segment",
+                "displayName": "Segment"
+              },
+              {
+                "value": "pointrange",
+                "displayName": "Point range"
+              },
+              {
+                "value": "density",
+                "displayName": "Density"
+              },
+              {
+                "value": "violin",
+                "displayName": "Violin"
+              }
+            ]
+          }
+        },
+        "yField": {
+          "displayName": "Y field",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "y1",
+                "displayName": "1. Y field"
+              },
+              {
+                "value": "y2",
+                "displayName": "2. Y field"
+              },
+              {
+                "value": "y3",
+                "displayName": "3. Y field"
+              },
+              {
+                "value": "y4",
+                "displayName": "4. Y field"
+              },
+              {
+                "value": "y5",
+                "displayName": "5. Y field"
+              },
+              {
+                "value": "y6",
+                "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "alpha": {
+          "displayName": "Transparency",
+          "type": {
+            "numeric": true
+          }
+        },
+        "size": {
+          "displayName": "Size",
+          "type": {
+            "numeric": true
+          }
+        },
+        "fill": {
+          "displayName": "Color",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lineStyle": {
+          "displayName": "Line type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "solid",
+                "displayName": "Solid"
+              },
+              {
+                "value": "dashed",
+                "displayName": "Dashed"
+              },
+              {
+                "value": "dotted",
+                "displayName": "Dotted"
+              },
+              {
+                "value": "dashdot",
+                "displayName": "Dash-dot"
+              },
+              {
+                "value": "longdash",
+                "displayName": "Long dashed"
+              },
+              {
+                "value": "twodash",
+                "displayName": "Two-dash"
+              }
+            ]
+          }
+        },
+        "position": {
+          "displayName": "Position",
+          "type": {
+            "enumeration": [
+              {
+                "value": "identity",
+                "displayName": "Identity"
+              },
+              {
+                "value": "stack",
+                "displayName": "Stacked"
+              },
+              {
+                "value": "dodge",
+                "displayName": "Dodge"
+              },
+              {
+                "value": "dodge2",
+                "displayName": "Dodge (padded)"
+              },
+              {
+                "value": "fill",
+                "displayName": "Fill (100%)"
+              },
+              {
+                "value": "jitter",
+                "displayName": "Jitter"
+              }
+            ]
+          }
+        },
+        "just": {
+          "displayName": "Bar alignment",
+          "type": {
+            "numeric": true
+          }
+        },
+        "orientation": {
+          "displayName": "Orientation",
+          "type": {
+            "enumeration": [
+              {
+                "value": "x",
+                "displayName": "Vertical"
+              },
+              {
+                "value": "y",
+                "displayName": "Horizontal"
+              }
+            ]
+          }
+        },
+        "shape": {
+          "displayName": "Shape",
+          "type": {
+            "enumeration": [
+              {
+                "value": "circle",
+                "displayName": "Circle"
+              },
+              {
+                "value": "square",
+                "displayName": "Square"
+              },
+              {
+                "value": "triangle",
+                "displayName": "Triangle"
+              },
+              {
+                "value": "diamond",
+                "displayName": "Diamond"
+              },
+              {
+                "value": "circleOpen",
+                "displayName": "Circle (open)"
+              },
+              {
+                "value": "squareOpen",
+                "displayName": "Square (open)"
+              },
+              {
+                "value": "triangleOpen",
+                "displayName": "Triangle (open)"
+              },
+              {
+                "value": "diamondOpen",
+                "displayName": "Diamond (open)"
+              },
+              {
+                "value": "circleFilled",
+                "displayName": "Circle (border)"
+              },
+              {
+                "value": "squareFilled",
+                "displayName": "Square (border)"
+              },
+              {
+                "value": "triangleFilled",
+                "displayName": "Triangle (border)"
+              },
+              {
+                "value": "diamondFilled",
+                "displayName": "Diamond (border)"
+              },
+              {
+                "value": "plus",
+                "displayName": "Plus"
+              },
+              {
+                "value": "cross",
+                "displayName": "Cross"
+              },
+              {
+                "value": "asterisk",
+                "displayName": "Asterisk"
+              },
+              {
+                "value": "star",
+                "displayName": "Star"
+              }
+            ]
+          }
+        },
+        "pointFill": {
+          "displayName": "Point fill",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lastFill": {
+          "displayName": "Last bar color",
+          "description": "Bar layers: colour of the last bar along the axis — the reporting month on a time axis (ggplot2 aes(fill = month == max(month))). Empty = like the others.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "selectedFill": {
+          "displayName": "Selected bar color",
+          "description": "Bar layers: show a selection by colour. Selected bars take this colour and the others keep their own look at full strength, instead of fading or turning grey. A grey month strip whose tapped year turns blue. Empty = the Selection card's style.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "strokeWidth": {
+          "displayName": "Stroke width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "jitterWidth": {
+          "displayName": "Jitter width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "jitterHeight": {
+          "displayName": "Jitter height",
+          "type": {
+            "numeric": true
+          }
+        },
+        "lineEnd": {
+          "displayName": "Line cap",
+          "type": {
+            "enumeration": [
+              {
+                "value": "butt",
+                "displayName": "Butt"
+              },
+              {
+                "value": "round",
+                "displayName": "Round"
+              },
+              {
+                "value": "square",
+                "displayName": "Square"
+              }
+            ]
+          }
+        },
+        "lineJoin": {
+          "displayName": "Line join",
+          "type": {
+            "enumeration": [
+              {
+                "value": "round",
+                "displayName": "Round"
+              },
+              {
+                "value": "miter",
+                "displayName": "Miter"
+              },
+              {
+                "value": "bevel",
+                "displayName": "Bevel"
+              }
+            ]
+          }
+        },
+        "arrowShow": {
+          "displayName": "Show arrow",
+          "type": {
+            "bool": true
+          }
+        },
+        "arrowEnds": {
+          "displayName": "Arrow position",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "End"
+              },
+              {
+                "value": "first",
+                "displayName": "Start"
+              },
+              {
+                "value": "both",
+                "displayName": "Both"
+              }
+            ]
+          }
+        },
+        "arrowType": {
+          "displayName": "Arrow type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "open",
+                "displayName": "Open"
+              },
+              {
+                "value": "closed",
+                "displayName": "Closed"
+              }
+            ]
+          }
+        },
+        "arrowLength": {
+          "displayName": "Arrow length",
+          "type": {
+            "numeric": true
+          }
+        },
+        "arrowAngle": {
+          "displayName": "Arrow angle",
+          "type": {
+            "numeric": true
+          }
+        },
+        "endPoint": {
+          "displayName": "End point",
+          "description": "Line and area layers: a dot at the last point.",
+          "type": {
+            "bool": true
+          }
+        },
+        "endLabel": {
+          "displayName": "End label",
+          "description": "Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or the Label template text (\"Prior year\").",
+          "type": {
+            "bool": true
+          }
+        },
+        "endMarksAt": {
+          "displayName": "Mark at",
+          "description": "Line and area layers: where End point and End label mark the line. Last point (default); Each year end = the last point of every completed calendar year on a time axis, each value centred above its dot, none for the running year; Year ends and last point = both.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "Last point"
+              },
+              {
+                "value": "yearEnds",
+                "displayName": "Each year end"
+              },
+              {
+                "value": "both",
+                "displayName": "Year ends and last point"
+              }
+            ]
+          }
+        },
+        "filter": {
+          "displayName": "Filter rows",
+          "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
+          "type": {
+            "enumeration": [
+              {
+                "displayName": "All rows",
+                "value": "none"
+              },
+              {
+                "displayName": "Min",
+                "value": "min"
+              },
+              {
+                "displayName": "Max",
+                "value": "max"
+              },
+              {
+                "displayName": "Extremes (min + max)",
+                "value": "extremes"
+              }
+            ]
+          }
+        },
+        "labelTemplate": {
+          "displayName": "Label template",
+          "description": "Template for label text, e.g. '{label} {x:.1%}'. Placeholders {label}, {x}, {y}; optional d3-format spec after the colon.",
+          "type": {
+            "text": true
+          }
+        },
+        "repel": {
+          "displayName": "Repel labels",
+          "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
+          "type": {
+            "bool": true
+          }
+        },
+        "applyHighlight": {
+          "displayName": "Apply highlight",
+          "description": "Whether the Highlight card affects this layer. Off = the layer keeps full colours (text layers: all labels).",
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "layer5": {
+      "displayName": "Layer 5",
+      "properties": {
+        "enabled": {
+          "displayName": "Active",
+          "type": {
+            "bool": true
+          }
+        },
+        "type": {
+          "displayName": "Type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "bar",
+                "displayName": "Bar"
+              },
+              {
+                "value": "point",
+                "displayName": "Point"
+              },
+              {
+                "value": "line",
+                "displayName": "Line"
+              },
+              {
+                "value": "area",
+                "displayName": "Area"
+              },
+              {
+                "value": "text",
+                "displayName": "Text"
+              },
+              {
+                "value": "boxplot",
+                "displayName": "Boxplot"
+              },
+              {
+                "value": "histogram",
+                "displayName": "Histogram"
+              },
+              {
+                "value": "smooth",
+                "displayName": "Smooth"
+              },
+              {
+                "value": "segment",
+                "displayName": "Segment"
+              },
+              {
+                "value": "pointrange",
+                "displayName": "Point range"
+              },
+              {
+                "value": "density",
+                "displayName": "Density"
+              },
+              {
+                "value": "violin",
+                "displayName": "Violin"
+              }
+            ]
+          }
+        },
+        "yField": {
+          "displayName": "Y field",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "y1",
+                "displayName": "1. Y field"
+              },
+              {
+                "value": "y2",
+                "displayName": "2. Y field"
+              },
+              {
+                "value": "y3",
+                "displayName": "3. Y field"
+              },
+              {
+                "value": "y4",
+                "displayName": "4. Y field"
+              },
+              {
+                "value": "y5",
+                "displayName": "5. Y field"
+              },
+              {
+                "value": "y6",
+                "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "alpha": {
+          "displayName": "Transparency",
+          "type": {
+            "numeric": true
+          }
+        },
+        "size": {
+          "displayName": "Size",
+          "type": {
+            "numeric": true
+          }
+        },
+        "fill": {
+          "displayName": "Color",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lineStyle": {
+          "displayName": "Line type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "solid",
+                "displayName": "Solid"
+              },
+              {
+                "value": "dashed",
+                "displayName": "Dashed"
+              },
+              {
+                "value": "dotted",
+                "displayName": "Dotted"
+              },
+              {
+                "value": "dashdot",
+                "displayName": "Dash-dot"
+              },
+              {
+                "value": "longdash",
+                "displayName": "Long dashed"
+              },
+              {
+                "value": "twodash",
+                "displayName": "Two-dash"
+              }
+            ]
+          }
+        },
+        "position": {
+          "displayName": "Position",
+          "type": {
+            "enumeration": [
+              {
+                "value": "identity",
+                "displayName": "Identity"
+              },
+              {
+                "value": "stack",
+                "displayName": "Stacked"
+              },
+              {
+                "value": "dodge",
+                "displayName": "Dodge"
+              },
+              {
+                "value": "dodge2",
+                "displayName": "Dodge (padded)"
+              },
+              {
+                "value": "fill",
+                "displayName": "Fill (100%)"
+              },
+              {
+                "value": "jitter",
+                "displayName": "Jitter"
+              }
+            ]
+          }
+        },
+        "just": {
+          "displayName": "Bar alignment",
+          "type": {
+            "numeric": true
+          }
+        },
+        "orientation": {
+          "displayName": "Orientation",
+          "type": {
+            "enumeration": [
+              {
+                "value": "x",
+                "displayName": "Vertical"
+              },
+              {
+                "value": "y",
+                "displayName": "Horizontal"
+              }
+            ]
+          }
+        },
+        "shape": {
+          "displayName": "Shape",
+          "type": {
+            "enumeration": [
+              {
+                "value": "circle",
+                "displayName": "Circle"
+              },
+              {
+                "value": "square",
+                "displayName": "Square"
+              },
+              {
+                "value": "triangle",
+                "displayName": "Triangle"
+              },
+              {
+                "value": "diamond",
+                "displayName": "Diamond"
+              },
+              {
+                "value": "circleOpen",
+                "displayName": "Circle (open)"
+              },
+              {
+                "value": "squareOpen",
+                "displayName": "Square (open)"
+              },
+              {
+                "value": "triangleOpen",
+                "displayName": "Triangle (open)"
+              },
+              {
+                "value": "diamondOpen",
+                "displayName": "Diamond (open)"
+              },
+              {
+                "value": "circleFilled",
+                "displayName": "Circle (border)"
+              },
+              {
+                "value": "squareFilled",
+                "displayName": "Square (border)"
+              },
+              {
+                "value": "triangleFilled",
+                "displayName": "Triangle (border)"
+              },
+              {
+                "value": "diamondFilled",
+                "displayName": "Diamond (border)"
+              },
+              {
+                "value": "plus",
+                "displayName": "Plus"
+              },
+              {
+                "value": "cross",
+                "displayName": "Cross"
+              },
+              {
+                "value": "asterisk",
+                "displayName": "Asterisk"
+              },
+              {
+                "value": "star",
+                "displayName": "Star"
+              }
+            ]
+          }
+        },
+        "pointFill": {
+          "displayName": "Point fill",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lastFill": {
+          "displayName": "Last bar color",
+          "description": "Bar layers: colour of the last bar along the axis — the reporting month on a time axis (ggplot2 aes(fill = month == max(month))). Empty = like the others.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "selectedFill": {
+          "displayName": "Selected bar color",
+          "description": "Bar layers: show a selection by colour. Selected bars take this colour and the others keep their own look at full strength, instead of fading or turning grey. A grey month strip whose tapped year turns blue. Empty = the Selection card's style.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "strokeWidth": {
+          "displayName": "Stroke width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "jitterWidth": {
+          "displayName": "Jitter width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "jitterHeight": {
+          "displayName": "Jitter height",
+          "type": {
+            "numeric": true
+          }
+        },
+        "lineEnd": {
+          "displayName": "Line cap",
+          "type": {
+            "enumeration": [
+              {
+                "value": "butt",
+                "displayName": "Butt"
+              },
+              {
+                "value": "round",
+                "displayName": "Round"
+              },
+              {
+                "value": "square",
+                "displayName": "Square"
+              }
+            ]
+          }
+        },
+        "lineJoin": {
+          "displayName": "Line join",
+          "type": {
+            "enumeration": [
+              {
+                "value": "round",
+                "displayName": "Round"
+              },
+              {
+                "value": "miter",
+                "displayName": "Miter"
+              },
+              {
+                "value": "bevel",
+                "displayName": "Bevel"
+              }
+            ]
+          }
+        },
+        "arrowShow": {
+          "displayName": "Show arrow",
+          "type": {
+            "bool": true
+          }
+        },
+        "arrowEnds": {
+          "displayName": "Arrow position",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "End"
+              },
+              {
+                "value": "first",
+                "displayName": "Start"
+              },
+              {
+                "value": "both",
+                "displayName": "Both"
+              }
+            ]
+          }
+        },
+        "arrowType": {
+          "displayName": "Arrow type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "open",
+                "displayName": "Open"
+              },
+              {
+                "value": "closed",
+                "displayName": "Closed"
+              }
+            ]
+          }
+        },
+        "arrowLength": {
+          "displayName": "Arrow length",
+          "type": {
+            "numeric": true
+          }
+        },
+        "arrowAngle": {
+          "displayName": "Arrow angle",
+          "type": {
+            "numeric": true
+          }
+        },
+        "endPoint": {
+          "displayName": "End point",
+          "description": "Line and area layers: a dot at the last point.",
+          "type": {
+            "bool": true
+          }
+        },
+        "endLabel": {
+          "displayName": "End label",
+          "description": "Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or the Label template text (\"Prior year\").",
+          "type": {
+            "bool": true
+          }
+        },
+        "endMarksAt": {
+          "displayName": "Mark at",
+          "description": "Line and area layers: where End point and End label mark the line. Last point (default); Each year end = the last point of every completed calendar year on a time axis, each value centred above its dot, none for the running year; Year ends and last point = both.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "last",
+                "displayName": "Last point"
+              },
+              {
+                "value": "yearEnds",
+                "displayName": "Each year end"
+              },
+              {
+                "value": "both",
+                "displayName": "Year ends and last point"
+              }
+            ]
+          }
+        },
+        "filter": {
+          "displayName": "Filter rows",
+          "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
+          "type": {
+            "enumeration": [
+              {
+                "displayName": "All rows",
+                "value": "none"
+              },
+              {
+                "displayName": "Min",
+                "value": "min"
+              },
+              {
+                "displayName": "Max",
+                "value": "max"
+              },
+              {
+                "displayName": "Extremes (min + max)",
+                "value": "extremes"
+              }
+            ]
+          }
+        },
+        "labelTemplate": {
+          "displayName": "Label template",
+          "description": "Template for label text, e.g. '{label} {x:.1%}'. Placeholders {label}, {x}, {y}; optional d3-format spec after the colon.",
+          "type": {
+            "text": true
+          }
+        },
+        "repel": {
+          "displayName": "Repel labels",
+          "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
+          "type": {
+            "bool": true
+          }
+        },
+        "applyHighlight": {
+          "displayName": "Apply highlight",
+          "description": "Whether the Highlight card affects this layer. Off = the layer keeps full colours (text layers: all labels).",
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "layer6": {
+      "displayName": "Layer 6",
+      "properties": {
+        "enabled": {
+          "displayName": "Active",
+          "type": {
+            "bool": true
+          }
+        },
+        "type": {
+          "displayName": "Type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "bar",
+                "displayName": "Bar"
+              },
+              {
+                "value": "point",
+                "displayName": "Point"
+              },
+              {
+                "value": "line",
+                "displayName": "Line"
+              },
+              {
+                "value": "area",
+                "displayName": "Area"
+              },
+              {
+                "value": "text",
+                "displayName": "Text"
+              },
+              {
+                "value": "boxplot",
+                "displayName": "Boxplot"
+              },
+              {
+                "value": "histogram",
+                "displayName": "Histogram"
+              },
+              {
+                "value": "smooth",
+                "displayName": "Smooth"
+              },
+              {
+                "value": "segment",
+                "displayName": "Segment"
+              },
+              {
+                "value": "pointrange",
+                "displayName": "Point range"
+              },
+              {
+                "value": "density",
+                "displayName": "Density"
+              },
+              {
+                "value": "violin",
+                "displayName": "Violin"
+              }
+            ]
+          }
+        },
+        "yField": {
+          "displayName": "Y field",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "y1",
+                "displayName": "1. Y field"
+              },
+              {
+                "value": "y2",
+                "displayName": "2. Y field"
+              },
+              {
+                "value": "y3",
+                "displayName": "3. Y field"
+              },
+              {
+                "value": "y4",
+                "displayName": "4. Y field"
+              },
+              {
+                "value": "y5",
+                "displayName": "5. Y field"
+              },
+              {
+                "value": "y6",
+                "displayName": "6. Y field"
               }
             ]
           }

@@ -24,7 +24,16 @@ const LAYER_DEFAULTS: { type: string; enabled: boolean }[] = [
   { type: 'auto', enabled: true },
   { type: 'line', enabled: false },
   { type: 'point', enabled: false },
+  // Layers 4 to 6 have no card until a report file switches them on.
+  { type: 'line', enabled: false },
+  { type: 'line', enabled: false },
+  { type: 'line', enabled: false },
 ];
+
+/** Layers a report can hold (capabilities.json: layer1 … layer6). */
+export const LAYER_COUNT = LAYER_DEFAULTS.length;
+/** Layers the Format Pane always offers; the rest appear once enabled. */
+export const PANE_LAYER_COUNT = 3;
 
 function createLayerCard(index: number) {
   const def = LAYER_DEFAULTS[index];
@@ -1331,6 +1340,9 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
   layer1 = createLayerCard(0);
   layer2 = createLayerCard(1);
   layer3 = createLayerCard(2);
+  layer4 = createLayerCard(3);
+  layer5 = createLayerCard(4);
+  layer6 = createLayerCard(5);
 
   scaleX = new ScaleXCard();
   scaleY = new ScaleYCard();
@@ -1349,6 +1361,9 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
     this.layer1,
     this.layer2,
     this.layer3,
+    this.layer4,
+    this.layer5,
+    this.layer6,
     this.scaleX,
     this.scaleY,
     this.legend,
@@ -1365,7 +1380,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
 
   /** Helper: iterate over all layer cards. */
   get layers(): LayerCardInstance[] {
-    return [this.layer1, this.layer2, this.layer3];
+    return [this.layer1, this.layer2, this.layer3, this.layer4, this.layer5, this.layer6];
   }
 
   /**
@@ -1374,6 +1389,12 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
    */
   updateCardVisibility(): void {
     const activeGeoms = new Set<string>();
+    // Layers 4 to 6 come from the report file (or the code editor): the
+    // pane shows their card only while they are on, so three cards stay
+    // the everyday surface.
+    this.layers.forEach((layer, i) => {
+      layer.visible = i < PANE_LAYER_COUNT || layer.enabled.value;
+    });
     for (const layer of this.layers) {
       if (layer.enabled.value) {
         activeGeoms.add(extractEnumValue(layer.type.value));

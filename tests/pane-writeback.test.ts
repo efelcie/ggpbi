@@ -4,7 +4,7 @@
  *
  * computePaneWriteback maps an applied patch to persistProperties
  * instances and flags as `residual` whatever has no pane home (wells,
- * fourth layers, scale limits, free-text subtitles). The vocabulary it
+ * seventh layers, scale limits, free-text subtitles). The vocabulary it
  * writes must match capabilities.json exactly — an unknown enum value
  * persisted into the report would corrupt it silently.
  */
@@ -239,10 +239,16 @@ describe('what stays overlay (residual)', () => {
     expect(result.residual).toBe(true);
   });
 
-  it('a fourth layer has no card', () => {
+  it('a fourth layer is written to its own card (layer4)', () => {
     const result = writebackOf(
       "ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n  .geom('point')\n  .geom('line')\n  .geom('area')\n  .geom('smooth')\n  .renderTo(element);",
     );
+    expect(propsOf(result, 'layer4')).toMatchObject({ enabled: true, type: 'smooth' });
+  });
+
+  it('a seventh layer has no card', () => {
+    const geoms = Array.from({ length: 7 }, () => "  .geom('line')").join('\n');
+    const result = writebackOf(`ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n${geoms}\n  .renderTo(element);`);
     expect(result.residual).toBe(true);
   });
 

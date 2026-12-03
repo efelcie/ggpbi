@@ -612,7 +612,7 @@ export class Visual implements IVisual {
         (objectName && property ? resolveColor(rawObjects[objectName]?.[property]) : undefined)
         ?? resolveColor(val);
 
-      // Y field names for each layer (up to 3).
+      // Y field names for each layer (up to LAYER_COUNT).
       // We support a mix of:
       // - raw Y fields in categories (Don't summarize) → yRaw1, yRaw2, yRaw3
       // - Y measures in values → y1/y2/y3 (numbered even when only one is present)
@@ -639,7 +639,7 @@ export class Visual implements IVisual {
       const layers: Layer[] = [];
       // Per-layer resolution info for the Format Pane (layer card titles
       // show the resolved auto choice); null = layer disabled.
-      const resolvedInfo: Array<{ type: string; auto: boolean } | null> = [null, null, null];
+      const resolvedInfo: Array<{ type: string; auto: boolean } | null> = s.layers.map(() => null);
       for (let li = 0; li < s.layers.length; li++) {
         const layerSettings = s.layers[li];
         if (!layerSettings.enabled.value) continue;

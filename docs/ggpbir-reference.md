@@ -29,7 +29,7 @@ example in this document and every visual in the demo report against it.
 5. [Field Wells — query.queryState](#field-wells--queryquerystate)
 6. [Objects (ggpbir)](#objects-ggpbir)
    - [Value Encoding](#value-encoding)
-   - [Layer Objects](#layer-objects-layer1-layer2-layer3)
+   - [Layer Objects](#layer-objects-layer1--layer6)
    - [Scale Objects](#scale-objects-scalex-scaley)
    - [Legend Object](#legend-object)
    - [Theme Object](#theme-object)
@@ -379,18 +379,25 @@ ggpbi resolves theme colors automatically via `host.colorPalette`.
 
 ---
 
-### Layer Objects (`layer1`, `layer2`, `layer3`)
+### Layer Objects (`layer1` … `layer6`)
 
 Each layer is an independent geom with its own type and style.
-Up to **3 layers** can be composed. `layer1` is enabled by default.
+Up to **6 layers** can be composed. `layer1` is enabled by default.
+
+`layer4`, `layer5` and `layer6` are meant for report files: the Format
+Pane always offers the cards of layers 1 to 3, and shows the card of a
+later layer only while that layer is enabled. Set `enabled: true` in the
+report file (or add a fourth `.geom(…)` in the code editor) and the card
+appears with every setting; switch the layer off and it is gone again.
+All six layers take the same properties.
 
 #### All Layer Properties
 
 | Property | Type | Default | Values | Format Pane | Description |
 |----------|------|---------|--------|:-----------:|-------------|
-| `enabled` | bool | L1: `true`, L2/L3: `false` | `true` / `false` | yes | Activate/deactivate layer |
+| `enabled` | bool | L1: `true`, L2–L6: `false` | `true` / `false` | yes | Activate/deactivate layer |
 | `type` | enum | `auto` | see [Geom Types](#geom-types) | yes | Geom type |
-| `yField` | enum | `auto` | `auto`, `y1`, `y2`, `y3` | yes | Which Y field this layer uses |
+| `yField` | enum | `auto` | `auto`, `y1` … `y6` | yes | Which Y field this layer uses |
 | `alpha` | number | `0.85` | 0–1 | yes | Transparency |
 | `size` | number | `4` | 1–40 | yes | Point size / line width / font size. The default `4` means "auto": each geom keeps its own default (point 4, line 2, text 12, pointrange 1) — any other value overrides it. On an **area** layer it draws the upper edge as a line of that width in the layer colour (ggplot2 `geom_area(colour =, linewidth =)`); `alpha` then thins only the fill |
 | `fill` | color | `""` (auto) | any color | yes | Override color (ignores aes.color) |
@@ -804,11 +811,11 @@ the service drops it, see [Value Encoding](#value-encoding).
 ### Layers and wells together
 
 - `layerN.yField: 'yN'` refers to the **position** of a projection in the
-  `y` well (first = `y1`, second = `y2`, third = `y3`) — not to a field
+  `y` well (first = `y1`, second = `y2`, … sixth = `y6`) — not to a field
   name. Removing the second y projection makes a `yField: 'y2'` layer dangle;
   it falls back to auto. Keep layer `yField`s and the y projection list in
   sync.
-- `layer1` is enabled by default; `layer2`/`layer3` must set
+- `layer1` is enabled by default; `layer2` to `layer6` must set
   `enabled: true` to render. A disabled layer keeps its settings.
 - Distribution options live in `distribution`, smooth options in `smooth`,
   boxplot options in `boxplot`, histogram options in `histogram` — the layer
