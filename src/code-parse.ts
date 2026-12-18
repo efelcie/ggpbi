@@ -42,6 +42,8 @@ export interface CodePatch {
   theme?: Record<string, unknown> | typeof FUNC;
   subtitle?: string;
   format?: Record<string, unknown>;
+  /** `.legend(false)` or `.legend({ position, positionInside, justification, nrow, ncol, byrow, reverse })`. */
+  legend?: boolean | Record<string, unknown>;
   /** `.size(w, h)` — kept for library callers; the visual follows its viewport. */
   size?: { width: number; height: number };
 }
@@ -159,7 +161,7 @@ function tokenize(code: string): Tok[] {
 
 export const KNOWN_METHODS = new Set([
   'data', 'aes', 'geom', 'scale', 'facet', 'highlight',
-  'theme', 'subtitle', 'format', 'size', 'renderTo',
+  'theme', 'subtitle', 'format', 'size', 'renderTo', 'legend',
 ]);
 
 const ELIDED_COMMENT = /^\/\*\s*[\d,.]+\s+values\s*\*\/$/;
@@ -278,6 +280,9 @@ class Parser {
         }
         case 'format':
           patch.format = this.wantObject(args, name);
+          break;
+        case 'legend':
+          patch.legend = typeof args[0] === 'boolean' ? args[0] : this.wantObject(args, name);
           break;
         case 'size': {
           const [w, h] = args;
@@ -556,6 +561,9 @@ export function applyCodeEdit(
   }
   spec.highlight = mergeHighlight(live.highlight, patch.highlight, spec.aes);
 
+  // The legend: a deleted .legend(…) is a legend shown right of the panel.
+  Object.assign(spec, legendFromPatch(patch.legend));
+
   // `subtitle: 'auto'` is never printed, so its absence from the code is not
   // a deletion — only an explicit subtitle can be deleted by removing it.
   spec.subtitle = patch.subtitle !== undefined
@@ -578,4 +586,38 @@ export function applyCodeEdit(
   if (spec.aes.y !== live.aes.y) delete spec.yLabel;
 
   return spec;
+}
+
+/** The spec's legend fields from a `.legend(…)` / `theme(legend.*)` patch value. */
+type LegendFields = 'showLegend' | 'legendPosition' | 'legendPositionInside' | 'legendJustification'
+  | 'legendNrow' | 'legendNcol' | 'legendByrow' | 'legendReverse';
+
+export function legendFromPatch(value: CodePatch['legend']): Pick<PlotSpec, LegendFields> {
+  const out: Pick<PlotSpec, LegendFields> = {
+    showLegend: undefined, legendPosition: undefined, legendPositionInside: undefined, legendJustification: undefined,
+    legendNrow: undefined, legendNcol: undefined, legendByrow: undefined, legendReverse: undefined,
+  };
+  if (value === false) return { ...out, showLegend: false };
+  if (!value || value === true) return out;
+  const position = value.position;
+  if (position === 'none') return { ...out, showLegend: false };
+  if (value.show === false) out.showLegend = false;
+  if (position === 'right' || position === 'left' || position === 'top' || position === 'bottom' || position === 'inside') {
+    out.legendPosition = position;
+  }
+  const inside = value.positionInside;
+  if (Array.isArray(inside) && inside.length === 2 && inside.every(v => typeof v === 'number')) {
+    out.legendPositionInside = [inside[0] as number, inside[1] as number];
+  }
+  const just = value.justification;
+  if (typeof just === 'string') out.legendJustification = just;
+  else if (Array.isArray(just) && just.length === 2 && just.every(v => typeof v === 'number')) {
+    out.legendJustification = [just[0] as number, just[1] as number];
+  }
+  // guide_legend(nrow, ncol, byrow, reverse).
+  if (typeof value.nrow === 'number' && value.nrow >= 1) out.legendNrow = Math.floor(value.nrow);
+  if (typeof value.ncol === 'number' && value.ncol >= 1) out.legendNcol = Math.floor(value.ncol);
+  if (value.byrow === true) out.legendByrow = true;
+  if (value.reverse === true) out.legendReverse = true;
+  return out;
 }

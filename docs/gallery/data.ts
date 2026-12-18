@@ -21,6 +21,15 @@ import type { DataPoint } from '../../src/types';
 // permissively licensed libraries (scikit-learn, seaborn, plotly). They are
 // reproduced here as data, not as a derivative of any particular packaging of
 // it — in particular not of R's `datasets` package, which is GPL like R.
+//
+//   sales        Invented: twelve months of a fictional business — actual
+//                (ac), previous year (py) and plan (pl), in thousands. Made
+//                up for the business-chart samples (actual vs previous
+//                year, variances, waterfalls); no real company's figures.
+//   bridge       Invented: a profit bridge from previous year to actual in
+//                six steps, with the running start and end of each bar.
+//   units        Invented: monthly actuals of two business units, a big
+//                one (north) and a small one (south), in thousands.
 
 /** Motor Trend car road tests, 1974 (32 cars). */
 export const mtcars: DataPoint[] = [
@@ -853,3 +862,50 @@ export const economics: DataPoint[] = [
   { date: new Date('2015-03-01'), psavert: 7.4, uempmed: 12, unemploy: 8504 },
   { date: new Date('2015-04-01'), psavert: 7.6, uempmed: 11.5, unemploy: 8526 },
 ];
+
+/**
+ * Invented monthly figures for the business-chart samples: actual (ac),
+ * previous year (py) and plan (pl) in thousands. `monthNo` orders the
+ * months (Power BI sorts `month` by it).
+ */
+export const sales: DataPoint[] = [
+  ['Jan', 86, 82, 85], ['Feb', 75, 78, 80], ['Mar', 97, 91, 95], ['Apr', 92, 88, 92],
+  ['May', 93, 95, 98], ['Jun', 110, 102, 105], ['Jul', 104, 98, 100], ['Aug', 85, 87, 90],
+  ['Sep', 99, 93, 96], ['Oct', 106, 99, 102], ['Nov', 101, 104, 108], ['Dec', 125, 118, 120],
+].map(([month, ac, py, pl], i) => ({ month, monthNo: i + 1, ac, py, pl }));
+
+/**
+ * Invented profit bridge, previous year (PY) to actual (AC), in thousands.
+ * `delta` is each step's change; `start` and `end` are the running total
+ * before and after it (the totals stand on zero) — the cumulation a
+ * waterfall needs, ggplot2's `mutate(end = cumsum(delta), start = lag(end, default = 0))`.
+ * `kind` names the colour: total, up or down.
+ */
+export const bridge: DataPoint[] = (() => {
+  const steps: Array<[string, number, 'total' | 'delta']> = [
+    ['PY', 96, 'total'], ['Volume', 14, 'delta'], ['Price', 5, 'delta'],
+    ['Material', -9, 'delta'], ['Staff', -4, 'delta'], ['FX', -2, 'delta'], ['AC', 100, 'total'],
+  ];
+  let running = 0;
+  return steps.map(([step, delta, type], i) => {
+    const start = type === 'total' ? 0 : running;
+    const end = type === 'total' ? delta : running + delta;
+    running = end;
+    const kind = type === 'total' ? 'total' : delta >= 0 ? 'up' : 'down';
+    return { step, order: i + 1, delta, start, end, kind };
+  });
+})();
+
+/**
+ * Invented monthly actuals of two business units in thousands: north is
+ * about four times south. `scaleMax` is the largest month of either unit
+ * — the shared top of both charts in the "same scale" samples (in Power BI
+ * the DAX measure `Stats[Scale max]`).
+ */
+export const units: DataPoint[] = (() => {
+  const north = [96, 88, 104, 99, 101, 118, 112, 93, 107, 115, 109, 131];
+  const south = [22, 25, 21, 27, 30, 26, 24, 29, 33, 31, 28, 35];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const scaleMax = Math.max(...north, ...south);
+  return months.map((month, i) => ({ month, monthNo: i + 1, north: north[i], south: south[i], scaleMax }));
+})();

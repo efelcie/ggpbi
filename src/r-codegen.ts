@@ -12,6 +12,7 @@
  * ggpbi-flavoured arguments where ggplot2 has no direct slice
  * (`labels = "compact"`). r-parse.ts reads exactly this dialect back.
  */
+import { legendSettingsOf } from './legend';
 import type { PlotSpec, GeomConfig, AesMapping, AxisScaleConfig, ScaleType } from './types';
 import type { CodeFieldLabels, CodeToken, TokenKind } from './codegen';
 
@@ -30,6 +31,8 @@ export const GEOM_TO_R: Record<string, string> = {
   histogram: 'geom_histogram', smooth: 'geom_smooth', density: 'geom_density',
   violin: 'geom_violin', hline: 'geom_hline', vline: 'geom_vline',
   abline: 'geom_abline', segment: 'geom_segment', pointrange: 'geom_pointrange',
+  linerange: 'geom_linerange', errorbar: 'geom_errorbar', crossbar: 'geom_crossbar',
+  blank: 'geom_blank',
 };
 
 /** Geom option name → ggplot2 argument name (only where they differ). */
@@ -68,10 +71,29 @@ function fieldName(aes: AesMapping, key: keyof AesMapping, labels: CodeFieldLabe
   return (labels as Record<string, string | undefined>)[key] ?? bound;
 }
 
-function geomArgs(geom: GeomConfig): string {
+function geomArgs(geom: GeomConfig, layerLegend = false): string {
   const parts: string[] = [];
+  // A legend label is a constant mapped to colour, aes(colour = "Plan");
+  // its colour then lives in scale_colour_manual(), not on the layer.
+  const label = layerLegend ? geom.legendLabel?.trim() : undefined;
+  if (label) parts.push(`aes(colour = ${rString(label)})`);
   for (const [key, value] of Object.entries(geom as unknown as Record<string, unknown>)) {
     if (SKIP_OPT.has(key)) continue;
+    // With a Color field the label makes no legend; it rides along as a
+    // ggpbi argument so an edit in this view keeps it.
+    if (key === 'legendLabel' && label) continue;
+    if (label && key === 'color') continue;
+    // position_nudge(x =, y =) carries the nudge distances; ggplot2 has
+    // no separate nudgeX / nudgeY arguments on a geom.
+    if (key === 'nudgeX' || key === 'nudgeY') continue;
+    if (key === 'position' && value === 'nudge') {
+      const xy = [
+        geom.nudgeX ? `x = ${rValue(geom.nudgeX)}` : '',
+        geom.nudgeY ? `y = ${rValue(geom.nudgeY)}` : '',
+      ].filter(Boolean).join(', ');
+      parts.push(`position = position_nudge(${xy})`);
+      continue;
+    }
     if (value === undefined || value === null || value === '') continue;
     if (key in GEOM_DEFAULTS && GEOM_DEFAULTS[key] === value) continue;
     if (typeof value === 'function') continue;
@@ -137,6 +159,44 @@ function scaleLine(axis: 'x' | 'y', cfg: ScaleType | AxisScaleConfig | undefined
   return `scale_${axis}_continuous(${args.join(', ')})`;
 }
 
+/**
+ * The colours of labelled layers as ggplot2 writes them:
+ * `scale_colour_manual(values = c(Actual = "#416B84", Plan = "#5B8DB8"))`.
+ * ggplot2 sorts constant levels alphabetically; ggpbi keeps layer order,
+ * so `breaks =` spells it out when the two differ.
+ */
+function layerLegendValues(spec: PlotSpec): string | undefined {
+  const values: Record<string, string> = {};
+  for (const layer of spec.layers) {
+    const label = layer.geom.legendLabel?.trim();
+    if (!label || label in values || !layer.geom.color) continue;
+    values[label] = layer.geom.color;
+  }
+  const labels = Object.keys(values);
+  if (labels.length === 0) return undefined;
+  const sorted = [...labels].sort((a, b) => a.localeCompare(b));
+  const breaks = labels.some((l, i) => l !== sorted[i])
+    ? `, breaks = c(${labels.map(rString).join(', ')})`
+    : '';
+  return `scale_colour_manual(values = ${manualValuesR(values)}${breaks})`;
+}
+
+/** `c(pos = "#2E7D32", neg = "#C62828")` or `c("#2E7D32", "#C62828")`. */
+function manualValuesR(values: Record<string, string> | string[]): string {
+  if (Array.isArray(values)) return `c(${values.map(rString).join(', ')})`;
+  return `c(${Object.entries(values).map(([k, v]) => `${rArgName(k)} = ${rString(v)}`).join(', ')})`;
+}
+
+/** R's reserved words: never a bare name (`c(TRUE = …)` does not parse). */
+const R_RESERVED = new Set([
+  'if', 'else', 'repeat', 'while', 'function', 'for', 'next', 'break', 'in',
+  'TRUE', 'FALSE', 'NULL', 'Inf', 'NaN', 'NA', 'NA_integer_', 'NA_real_', 'NA_character_',
+]);
+
+/** A name on the left of `=` inside c(): bare when R allows it, quoted otherwise. */
+const rArgName = (name: string): string =>
+  /^([a-zA-Z]|\.(?!\d))[\w.]*$/.test(name) && !R_RESERVED.has(name) ? name : rString(name);
+
 function limitsArg(conf: AxisScaleConfig): string | undefined {
   const { min, max } = conf as { min?: unknown; max?: unknown };
   if (min === undefined && max === undefined) return undefined;
@@ -157,15 +217,28 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
 
   const lines: string[] = [`ggplot(data, aes(${aesParts.join(', ')}))`];
 
+  // Layer labels make the legend only without a Color or Fill field.
+  const layerLegend = !spec.aes.color && !spec.aes.fill;
   for (const layer of spec.layers) {
     const fn = GEOM_TO_R[layer.geom.type];
     if (!fn) continue;
-    lines.push(`  ${fn}(${geomArgs(layer.geom)})`);
+    lines.push(`  ${fn}(${geomArgs(layer.geom, layerLegend)})`);
   }
 
   for (const axis of ['x', 'y'] as const) {
     const line = scaleLine(axis, spec.scales?.[axis]);
     if (line) lines.push(`  ${line}`);
+  }
+  // scale_colour_manual() / scale_fill_manual(values = c(pos = "#…")).
+  const layerColours = layerLegend ? layerLegendValues(spec) : undefined;
+  for (const [key, rName] of [['color', 'colour'], ['fill', 'fill']] as const) {
+    if (key === 'color' && layerColours) {
+      lines.push(`  ${layerColours}`);
+      continue;
+    }
+    const cfg = spec.scales?.[key];
+    if (!cfg || typeof cfg !== 'object' || !cfg.values) continue;
+    lines.push(`  scale_${rName}_manual(values = ${manualValuesR(cfg.values)})`);
   }
 
   if (spec.facet) {
@@ -211,6 +284,38 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
       lines.push(`  theme_ggpbi(\n${inner.join(',\n')}\n  )`);
     } else if (own.length > 0) {
       lines.push(`  theme_ggpbi(${own.map(([k, v]) => `${k} = ${rValue(v)}`).join(', ')})`);
+    }
+  }
+
+  // Legend placement: ggplot2's own theme() settings.
+  const legendSettings = legendSettingsOf(spec);
+  if (legendSettings === false) {
+    lines.push('  theme(legend.position = "none")');
+  } else if (legendSettings) {
+    if (legendSettings.position) {
+      const args = [`legend.position = ${rString(legendSettings.position)}`];
+      if (legendSettings.positionInside) args.push(`legend.position.inside = ${rValue(legendSettings.positionInside)}`);
+      if (legendSettings.justification !== undefined) {
+        args.push(`legend.justification = ${rValue(legendSettings.justification)}`);
+      }
+      lines.push(`  theme(${args.join(', ')})`);
+    }
+    // The key layout: guides(colour = guide_legend(nrow = 2, reverse = TRUE)).
+    const guide: string[] = [];
+    if (legendSettings.nrow) guide.push(`nrow = ${legendSettings.nrow}`);
+    if (legendSettings.ncol) guide.push(`ncol = ${legendSettings.ncol}`);
+    if (legendSettings.byrow) guide.push('byrow = TRUE');
+    if (legendSettings.reverse) guide.push('reverse = TRUE');
+    if (guide.length > 0) {
+      // Every guide the plot has: colour (a Color field or layer labels)
+      // and a fill guide of its own.
+      const { color, fill } = spec.aes;
+      const aesNames = [
+        ...(color || !fill ? ['colour'] : []),
+        ...(fill && fill !== color ? ['fill'] : []),
+      ];
+      const call = `guide_legend(${guide.join(', ')})`;
+      lines.push(`  guides(${aesNames.map(a => `${a} = ${call}`).join(', ')})`);
     }
   }
 

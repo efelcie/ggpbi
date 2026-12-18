@@ -29,8 +29,9 @@ example in this document and every visual in the demo report against it.
 5. [Field Wells — query.queryState](#field-wells--queryquerystate)
 6. [Objects (ggpbir)](#objects-ggpbir)
    - [Value Encoding](#value-encoding)
-   - [Layer Objects](#layer-objects-layer1-layer2-layer3)
+   - [Layer Objects](#layer-objects-layer1--layer6)
    - [Scale Objects](#scale-objects-scalex-scaley)
+   - [Discrete Colour Scale Objects](#discrete-colour-scale-objects-scalecolor-scalefill)
    - [Legend Object](#legend-object)
    - [Theme Object](#theme-object)
    - [Highlight Object](#highlight-object-gghighlight)
@@ -285,6 +286,7 @@ is a plain **Column** expression — no wrapper.
 | `x` | GroupingOrMeasure | 3 | `aes(x=)` | X axis — category or measure; extra measures become `x2`/`x3` for segment ends and point ranges |
 | `y` | GroupingOrMeasure | 3 | `aes(y=)` | Y axis — multiple fields → one per layer |
 | `color` | Grouping | 1 | `aes(color=)` | Color grouping (creates legend) |
+| `fill` | GroupingOrMeasure | 1 | `aes(fill=)` | Bar fill by level (creates a fill legend). A column, or a measure that returns a text such as `"pos"` / `"neg"`; colours per level from `scaleFill.values`. With Color also bound, Color draws the bar outline |
 | `size` | GroupingOrMeasure | 1 | `aes(size=)` | Point size (bubble charts). Binds as a measure or as a raw column — area-proportional, like ggplot2 `scale_size()` |
 | `tooltip` | GroupingOrMeasure | ∞ | tooltip | Extra tooltip fields |
 | `detail` | Grouping | 1 | detail identity | Row/item identity for one point per entity |
@@ -325,8 +327,13 @@ layers, scales, legend, theme, boxplot parameters.
     "layer1": [{ "properties": { ... } }],
     "layer2": [{ "properties": { ... } }],
     "layer3": [{ "properties": { ... } }],
+    "layer4": [{ "properties": { ... } }],
+    "layer5": [{ "properties": { ... } }],
+    "layer6": [{ "properties": { ... } }],
     "scaleX": [{ "properties": { ... } }],
     "scaleY": [{ "properties": { ... } }],
+    "scaleColor": [{ "properties": { ... } }],
+    "scaleFill": [{ "properties": { ... } }],
     "legend": [{ "properties": { ... } }],
     "theme":  [{ "properties": { ... } }],
     "highlight": [{ "properties": { ... } }],
@@ -341,7 +348,7 @@ layers, scales, legend, theme, boxplot parameters.
 }
 ```
 
-These 15 names are the complete set — anything else under `objects` is
+These 20 names are the complete set — anything else under `objects` is
 rejected by the schema. Each object is an **array of one element** containing
 a `properties` map. Every property has a working default: an empty `objects`
 (or none at all) renders the auto-detected chart.
@@ -379,18 +386,26 @@ ggpbi resolves theme colors automatically via `host.colorPalette`.
 
 ---
 
-### Layer Objects (`layer1`, `layer2`, `layer3`)
+### Layer Objects (`layer1` … `layer6`)
 
 Each layer is an independent geom with its own type and style.
-Up to **3 layers** can be composed. `layer1` is enabled by default.
+Up to **6 layers** can be composed. `layer1` is enabled by default.
+
+`layer4`, `layer5` and `layer6` are meant for report files: the Format
+Pane always offers the cards of layers 1 to 3, and shows the card of a
+later layer only while that layer is enabled. Set `enabled: true` in the
+report file (or add a fourth `.geom(…)` in the code editor) and the card
+appears with every setting; switch the layer off and it is gone again.
+All six layers take the same properties.
 
 #### All Layer Properties
 
 | Property | Type | Default | Values | Format Pane | Description |
 |----------|------|---------|--------|:-----------:|-------------|
-| `enabled` | bool | L1: `true`, L2/L3: `false` | `true` / `false` | yes | Activate/deactivate layer |
+| `enabled` | bool | L1: `true`, L2–L6: `false` | `true` / `false` | yes | Activate/deactivate layer |
 | `type` | enum | `auto` | see [Geom Types](#geom-types) | yes | Geom type |
-| `yField` | enum | `auto` | `auto`, `y1`, `y2`, `y3` | yes | Which Y field this layer uses |
+| `yField` | enum | `auto` | `auto`, `y1` … `y6` | yes | Which Y field this layer uses |
+| `legendLabel` | text | `""` | any text, `{Field}` | yes | The layer's own legend key, ggplot2 `aes(colour = "Plan")`: with no Color or Fill field, every labelled layer gets a key in its colour (`fill`), with its key shape (line → line, bar → square, point → circle) and `lineStyle`. In layer order; the same label on two layers is one key; a layer with no data has no key. `{Field}` takes the label from a field in the Tooltips well (blank → no key). See [Legend from layer labels](#legend-from-layer-labels) |
 | `alpha` | number | `0.85` | 0–1 | yes | Transparency |
 | `size` | number | `4` | 1–40 | yes | Point size / line width / font size. The default `4` means "auto": each geom keeps its own default (point 4, line 2, text 12, pointrange 1) — any other value overrides it. On an **area** layer it draws the upper edge as a line of that width in the layer colour (ggplot2 `geom_area(colour =, linewidth =)`); `alpha` then thins only the fill |
 | `fill` | color | `""` (auto) | any color | yes | Override color (ignores aes.color) |
@@ -401,6 +416,9 @@ Up to **3 layers** can be composed. `layer1` is enabled by default.
 | `pointFill` | color | `""` | any color | no | Fill for border shapes (21–25) |
 | `strokeWidth` | number | `0.5` | 0–10 | no | Stroke width |
 | `just` | number | `0.5` | 0–1 | no | Bar alignment (0=left, 0.5=center, 1=right) |
+| `width` | number | `0.9` | 0.01–1 | no | Bar layers: bar width as a fraction of the band (ggplot2 `width`). With `position: 'nudge'`, narrower bars let one bar stand in front of a shifted one |
+| `nudgeX` | number | `0` | any | no | `position: 'nudge'` only: shift along x, ggplot2 `position_nudge(x =)`. Category axis: share of the distance between two categories (`0.08` = 8 %); numeric axis: data units; time axis: days; log/sqrt axes: transformed units |
+| `nudgeY` | number | `0` | any | no | `position: 'nudge'` only: shift along y in the same units; positive = up |
 | `jitterWidth` | number | `0.4` | 0–2 | no | Jitter width (fraction of bandwidth) |
 | `jitterHeight` | number | `0` | 0–2 | no | Jitter height; fraction of bandwidth when Y is categorical |
 | `lineEnd` | enum | `butt` | `butt`, `round`, `square` | no | SVG line cap |
@@ -427,6 +445,8 @@ Up to **3 layers** can be composed. `layer1` is enabled by default.
 | Property | Type | Default | Values | Description |
 |----------|------|---------|--------|-------------|
 | `type` | enum | `auto` | see [Scale Types](#scale-types) | Scale transformation. `category` / `ordinal` force a discrete axis (like R's `factor()`) — needed for bars and boxplots over numeric group codes |
+| `min` | text | `""` (automatic) | a number, e.g. `'0'`, `'1.5'` or `'1,5'` | Lower axis limit, ggplot2 `limits = c(min, NA)`. Exact, not expanded. Empty or not a number = automatic. Ignored on date axes and when not below `max` |
+| `max` | text | `""` (automatic) | a number | Upper axis limit, ggplot2 `limits = c(NA, max)`. The same `max` in several visuals gives them the same scale; for a limit from a measure use a `blank` layer |
 | `label` | text | `""` (field name) | any string | Axis title |
 | `labelFormat` | enum | `auto` | `auto`, `thousands`, `compact`, `currency`, `percent` | Number format for the tick labels. `auto` is ggplot2’s plain look (no group separators), `thousands` groups digits. Separators, symbols and compact suffixes follow the report locale — `1200000` renders as `1.2M` (en) or `1,2 Mio.` (de). Decimals come from the breaks (`scales::precision()`), the same for every label of a unit: `7.0M`, `7.5M` |
 | `dateFormat` | enum | `auto` | `auto`, `year`, `monthYear`, `monthDay`, `date`, `dateTime` | Granularity of a time axis. `auto` follows the tick spacing; month names always come from the report locale |
@@ -449,14 +469,73 @@ charts must line up.
 
 ---
 
+### Discrete Colour Scale Objects (`scaleColor`, `scaleFill`)
+
+ggplot2's `scale_colour_manual(values =)` and `scale_fill_manual(values =)`
+for the field in the Color or Fill well.
+
+| Property | Type | Default | Values | Description |
+|----------|------|---------|--------|-------------|
+| `values` | text | `""` | `pos = #2E7D32, neg = #C62828`, or `#2E7D32, #C62828` | Colour per level. Named entries pick by level name, unnamed ones by level order (the order the data delivers the levels, which is also the legend order). Levels without a colour are drawn grey50 (`#7F7F7F`, ggplot2's `na.value`). Entries are separated by commas, semicolons or line breaks; quotes around a name are dropped (`'AC < PY' = #C62828`). A logical field's levels match `TRUE` / `FALSE`. Empty = the report palette |
+
+```json
+"scaleFill": [{ "properties": {
+  "values": { "expr": { "Literal": { "Value": "'pos = #8CB400, neg = #E0301E'" } } }
+} }]
+```
+
+Bars take the Fill colour inside; with a Color field as well, the Color
+scale draws the outline, as in ggplot2 where `colour` is always the
+outline. Without a Fill field, Color fills the bars as before. The Fill
+field wins over the layer's own `fill` colour, as the Color field does
+on bars. `lastFill` still recolours the last bar afterwards.
+
+---
+
 ### Legend Object
 
 | Property | Type | Default | Values | Description |
 |----------|------|---------|--------|-------------|
 | `show` | bool | `true` | `true` / `false` | Show/hide legend |
-| `position` | enum | `right` | `right`, `bottom`, `top`, `left` | Legend placement |
+| `position` | enum | `right` | `right`, `bottom`, `top`, `left`, `inside` | Legend placement, ggplot2 `legend.position`. `right`/`left`: a column of keys beside the panel; `top`/`bottom`: a row of keys (or `nrow` rows) above the panel or below the x title; `inside`: in the panel, which keeps its full size |
+| `justification` | enum | `topRight` | `topRight`, `topLeft`, `bottomRight`, `bottomLeft`, `top`, `bottom`, `left`, `right`, `center` | **Inside only.** The corner of the panel the legend sits in. With `positionInside`, the point of the legend box placed on that position. ggplot2 `legend.justification` (`"top right"`) |
+| `positionInside` | text | `""` | `x, y` in 0–1, e.g. `0.95, 0.9` | **Inside only.** Anchor point in the panel, relative from the left and from the bottom, ggplot2 `legend.position.inside = c(0.95, 0.9)`. Empty = the corner itself |
+| `nrow` | numeric | `0` | `0`, `1`, `2`, … | Rows of keys, ggplot2 `guide_legend(nrow =)`. `0` = automatic: one row at the top or bottom, elsewhere as many as `ncol` needs. The room above or below the panel grows with the rows |
+| `ncol` | numeric | `0` | `0`, `1`, `2`, … | Columns of keys, ggplot2 `guide_legend(ncol =)`. `0` = automatic: one column right, left or inside; at the top or bottom as many as `nrow` needs |
+| `byrow` | bool | `false` | `true` / `false` | Fill the grid row by row, ggplot2 `guide_legend(byrow = TRUE)`. Off, as in ggplot2: column by column — with `nrow: 2`, keys 1 and 2 stand one above the other |
+| `reverse` | bool | `false` | `true` / `false` | Keys in reverse order, ggplot2 `guide_legend(reverse = TRUE)` — the layer drawn last (on top) listed first |
 
-The legend appears automatically when `color` aesthetic is mapped.
+The legend appears automatically when the `color` or `fill` aesthetic is
+mapped. A Fill field other than the Color field gets its own guide below
+the Color guide; the same field in both shares one guide.
+
+Without a Color or Fill field, layers with a `legendLabel` make the
+legend instead — see [Legend from layer labels](#legend-from-layer-labels).
+
+An inside legend has a background in the paper colour (ggplot2
+`legend.background`), so marks pass behind it. The other way to name
+series is **direct labels** at the line ends, with no legend box: the
+layer properties `endLabel` and `labelTemplate`, with `legend.show: false`.
+
+```json
+"legend": [{ "properties": {
+  "position": { "expr": { "Literal": { "Value": "'inside'" } } },
+  "justification": { "expr": { "Literal": { "Value": "'top'" } } },
+  "positionInside": { "expr": { "Literal": { "Value": "'0.55, 1'" } } }
+} }]
+```
+
+Rows, columns and order apply to every guide (Color and Fill alike). A
+grid too small for its keys gets more rows; each column is as wide as
+its longest label. Below the panel in two rows, the last layer first:
+
+```json
+"legend": [{ "properties": {
+  "position": { "expr": { "Literal": { "Value": "'bottom'" } } },
+  "nrow":     { "expr": { "Literal": { "Value": "2D" } } },
+  "reverse":  { "expr": { "Literal": { "Value": "true" } } }
+} }]
+```
 
 ---
 
@@ -471,7 +550,7 @@ The legend appears automatically when `color` aesthetic is mapped.
 | `codeSyntax` | enum | `ggpbi` | `ggpbi`, `ggplot2`, `ggpbir` | Which language the code overlay speaks: the fluent ggpbi chain, ggplot2 (R), or ggpbir — this document's own visual.json shape, objects editable and persisted, wells greyed read-only |
 | `tooltips` | bool | `true` | true/false | Show the Power BI tooltip when pointing at or tapping a mark. Off: clicks and taps still select, no tooltip opens (useful on phones) |
 | `warnAggregated` | bool | `true` | true/false | Warn above the panel when a row-counting chart runs on data where no bound field is unique per row — Power BI may have collapsed duplicates first. Data notices appear regardless of `subtitle` |
-| `preset` | enum | `grey` | `grey`, `minimal`, `dark` | Base theme (see below). The colour properties override individual parts of it — but only when they differ from the grey defaults, so untouched pickers never cancel a preset |
+| `preset` | enum | `grey` | `grey`, `minimal`, `dark`, `business` | Base theme (see below). The colour properties override individual parts of it — but only when they differ from the grey defaults, so untouched pickers never cancel a preset |
 | `panelFill` | color | `#EBEBEB` | any color | Plot area background |
 | `gridlineColor` | color | `#FFFFFF` | any color | Grid line color |
 | `ink` | color | `#333333` | any color | Text color (axis labels, titles) |
@@ -482,6 +561,8 @@ The legend appears automatically when `color` aesthetic is mapped.
 | `gridY` | bool | `true` | true/false | Horizontal grid lines, major and minor (`panel.grid.major.y`) |
 | `gridMinor` | bool | `true` | true/false | Minor grid lines between the breaks (`panel.grid.minor`) |
 | `ticks` | bool | `true` | true/false | Axis tick marks (`axis.ticks`) |
+| `axisLineX` | bool | `false` | true/false | A line along the x axis in the ink colour (`axis.line.x = element_line()`). The `business` preset turns it on; this switch only adds it |
+| `axisLineY` | bool | `false` | true/false | A line along the y axis (`axis.line.y`) |
 
 #### Theme Presets
 
@@ -490,6 +571,22 @@ The legend appears automatically when `color` aesthetic is mapped.
 | **Grey** (default) | `#EBEBEB` | `#FFFFFF` | `#333333` | `#FFFFFF` |
 | **Minimal** | `#FFFFFF` | `#E0E0E0` | `#333333` | `#FFFFFF` |
 | **Dark** | `#2D2D2D` | `#444444` | `#E0E0E0` | `#1A1A1A` |
+| **Business charts** | `#FFFFFF` | — | `#000000` | `#FFFFFF` |
+
+**Business charts** (preset `business`, based on ISO 24896 and IBCS 2.0, see
+[Business charts](business-charts.md)) also switches off `gridX`, `gridY`,
+`gridMinor` and `ticks`, and turns on `axisLineX`. ggplot2 has no such
+theme; the equivalent is `theme_minimal() + theme(panel.grid =
+element_blank(), axis.ticks = element_blank(), axis.line.x =
+element_line())`. The rest of a business chart comes from the general
+pieces:
+- value labels from a `text` layer, with `scaleY.showLabels: false`
+- a zero line from `referenceLines` or an `hline`
+- the unit in the axis title or `labelUnit`
+- colours from the layer fills
+
+The report-theme style preset *Business charts* in
+`ggpbi-theme.json` sets the same values.
 
 #### Derived Values from `baseSize`
 
@@ -781,7 +878,7 @@ the service drops it, see [Value Encoding](#value-encoding).
 
 - Every object under `objects` is an **array of exactly one element** with a
   `properties` map inside. `"layer1": { … }` (no array) is invalid.
-- The 14 object names and their property names are a **closed set** — a typo
+- The 20 object names and their property names are a **closed set** — a typo
   like `layer1.colour` or `boxplott` is not an error Power BI reports; the
   property is simply ignored. This is why validating against
   [`ggpbir.schema.json`](ggpbir.schema.json) matters: the schema sets
@@ -810,11 +907,11 @@ the service drops it, see [Value Encoding](#value-encoding).
 ### Layers and wells together
 
 - `layerN.yField: 'yN'` refers to the **position** of a projection in the
-  `y` well (first = `y1`, second = `y2`, third = `y3`) — not to a field
+  `y` well (first = `y1`, second = `y2`, … sixth = `y6`) — not to a field
   name. Removing the second y projection makes a `yField: 'y2'` layer dangle;
   it falls back to auto. Keep layer `yField`s and the y projection list in
   sync.
-- `layer1` is enabled by default; `layer2`/`layer3` must set
+- `layer1` is enabled by default; `layer2` to `layer6` must set
   `enabled: true` to render. A disabled layer keeps its settings.
 - Distribution options live in `distribution`, smooth options in `smooth`,
   boxplot options in `boxplot`, histogram options in `histogram` — the layer
@@ -934,6 +1031,182 @@ A `layerN.fill` colour **overrides** the colour aesthetic for that layer;
 delete the `fill` property when introducing colour grouping, or the layer
 stays monochrome.
 
+### Colour bars by sign (green / red variances)
+
+The general pieces, no special switch: a field whose levels name the
+sign in the `fill` well, and a manual fill scale.
+
+1. Put the variance in `y` and a sign into `fill` — a column, or a
+   measure such as `IF([AC] - [PY] >= 0, "pos", "neg")`.
+2. Name a colour per level:
+
+```json
+"scaleFill": [{ "properties": {
+  "values": { "expr": { "Literal": { "Value": "'pos = #8CB400, neg = #E0301E'" } } }
+} }]
+```
+
+ggplot2: `aes(fill = sign) + scale_fill_manual(values = c(pos = "#8CB400", neg = "#E0301E"))`.
+A numeric measure in `fill` is read as discrete levels — one colour per
+distinct value — not as a gradient; return a text instead.
+
+### Waterfall from start and end (crossbar)
+
+No waterfall type: each step is a box floating from its running total
+before the step to the one after it. The cumulation comes from the data
+(columns or DAX measures for start and end; the totals start at zero).
+
+1. X: the step column (sorted by an order column). Y: **two** measures,
+   start then end. Fill: a column or measure naming `total` / `up` /
+   `down`.
+2. Layer type `crossbar`, `size: 0` for no outline; with two measures
+   there is no middle line.
+
+```json
+"layer1": [{ "properties": {
+  "enabled": { "expr": { "Literal": { "Value": "true" } } },
+  "type": { "expr": { "Literal": { "Value": "'crossbar'" } } },
+  "size": { "expr": { "Literal": { "Value": "0D" } } }
+} }],
+"scaleFill": [{ "properties": {
+  "values": { "expr": { "Literal": { "Value": "'total = #404040, up = #8CB400, down = #E0301E'" } } }
+} }]
+```
+
+ggplot2: `geom_crossbar(aes(ymin = start, ymax = end, y = end, fill = kind), fatten = 0, size = 0)`
+plus `scale_fill_manual()`. A third measure in Y puts a middle line at
+the first (y, min, max — as Point range); `errorbar` and `linerange`
+read the wells the same way.
+
+### Offset one bar behind another (width + nudge)
+
+Previous year behind the actual, both per category: two measures in
+`queryState.y` (`y1` = previous year, `y2` = actual) and two bar layers,
+each narrower than the band and nudged half the offset to its side. The
+later layer draws on top.
+
+```json
+"layer1": [{ "properties": {
+  "type":     { "expr": { "Literal": { "Value": "'bar'" } } },
+  "width":    { "expr": { "Literal": { "Value": "0.55D" } } },
+  "position": { "expr": { "Literal": { "Value": "'nudge'" } } },
+  "nudgeX":   { "expr": { "Literal": { "Value": "-0.08D" } } },
+  "fill":     { "solid": { "color": { "expr": { "Literal": { "Value": "'#A6A6A6'" } } } } }
+} }],
+"layer2": [{ "properties": {
+  "enabled":  { "expr": { "Literal": { "Value": "true" } } },
+  "type":     { "expr": { "Literal": { "Value": "'bar'" } } },
+  "yField":   { "expr": { "Literal": { "Value": "'y2'" } } },
+  "width":    { "expr": { "Literal": { "Value": "0.55D" } } },
+  "position": { "expr": { "Literal": { "Value": "'nudge'" } } },
+  "nudgeX":   { "expr": { "Literal": { "Value": "0.08D" } } },
+  "fill":     { "solid": { "color": { "expr": { "Literal": { "Value": "'#404040'" } } } } }
+} }]
+```
+
+`nudgeX` without `position: 'nudge'` does nothing. On a category axis
+`0.08` is 8 % of the distance between two categories; on a time axis it
+is days (`nudgeX: 3` for monthly bars).
+
+### Legend from layer labels
+
+Layers that each draw their own measure in a fixed colour — actual,
+previous year, a dashed plan — get a legend without a Color field: give
+each layer a `legendLabel`. This is ggplot2's constant mapped to colour:
+
+```r
+ggplot(df, aes(month)) +
+  geom_line(aes(y = ac, colour = "Actual")) +
+  geom_line(aes(y = pl, colour = "Plan"), linetype = "dashed") +
+  scale_colour_manual(values = c(Actual = "#416B84", Plan = "#5B8DB8"))
+```
+
+```json
+"layer1": [{ "properties": {
+  "type":        { "expr": { "Literal": { "Value": "'line'" } } },
+  "fill":        { "solid": { "color": { "expr": { "Literal": { "Value": "'#416B84'" } } } } },
+  "legendLabel": { "expr": { "Literal": { "Value": "'Actual'" } } }
+} }],
+"layer2": [{ "properties": {
+  "enabled":     { "expr": { "Literal": { "Value": "true" } } },
+  "type":        { "expr": { "Literal": { "Value": "'line'" } } },
+  "yField":      { "expr": { "Literal": { "Value": "'y2'" } } },
+  "fill":        { "solid": { "color": { "expr": { "Literal": { "Value": "'#5B8DB8'" } } } } },
+  "lineStyle":   { "expr": { "Literal": { "Value": "'dashed'" } } },
+  "legendLabel": { "expr": { "Literal": { "Value": "'Plan'" } } }
+} }],
+"legend": [{ "properties": {
+  "position":      { "expr": { "Literal": { "Value": "'inside'" } } },
+  "justification": { "expr": { "Literal": { "Value": "'topLeft'" } } }
+} }]
+```
+
+- One key per label, **in layer order** (ggplot2 sorts constant labels
+  alphabetically unless `scale_colour_manual(breaks =)` orders them; the
+  ggplot2 code view writes `breaks =` when the two differ).
+- The key takes the layer's colour (`fill`), its geom's key shape (line,
+  square for bars and areas, circle for points) and, for lines, its
+  `lineStyle` — a dashed layer has a dashed key.
+- The same label on two layers is one key (the first layer's look).
+- A layer whose values are all blank — a measure that is empty under the
+  current filter — has no key, so the legend never names a line that is
+  not drawn.
+- No title: there is no field to name.
+- A **Color or Fill field takes over** the legend: the field's values are
+  the keys, layer labels are ignored. The two never mix.
+- The keys select nothing on click — there is no field value behind them.
+- All `legend` positions apply, `inside` included; `nrow` / `ncol` /
+  `reverse` lay the keys out (ggplot2 `guide_legend()`).
+
+#### A legend label from the data
+
+`legendLabel` can name a field in braces: `'{Plan basis}'` is the value
+of the field *Plan basis*; text around it stays (`'Plan ({Share:.0%})'`,
+a d3-format spec for a number). The field goes in the **`tooltip`** role
+(the Tooltips well) — best a text measure that returns the label, so it
+changes with filters. ggplot2 equivalent: a constant mapped to colour,
+computed upstream from the data, `aes(colour = dplyr::first(basis))`.
+
+```json
+"tooltip": {
+  "projections": [
+    {
+      "field": {
+        "Measure": {
+          "Expression": { "SourceRef": { "Entity": "Sales" } },
+          "Property": "Plan basis"
+        }
+      },
+      "queryRef": "Sales.Plan basis",
+      "nativeQueryRef": "Plan basis"
+    }
+  ]
+}
+```
+
+```json
+"layer2": [{ "properties": {
+  "enabled":     { "expr": { "Literal": { "Value": "true" } } },
+  "type":        { "expr": { "Literal": { "Value": "'line'" } } },
+  "yField":      { "expr": { "Literal": { "Value": "'y2'" } } },
+  "legendLabel": { "expr": { "Literal": { "Value": "'{Plan basis}'" } } }
+} }]
+```
+
+- **The name in braces is the field's display name** — what the well
+  shows: the projection's `displayName` when it has one (*Rename for
+  this visual*), else the measure or column name, which is
+  `nativeQueryRef` (`"Sum of share"` for a summed column). Not the
+  `queryRef`. Case does not matter.
+- The value is the field's first non-blank one on the rows the layer
+  draws (with a value in its y), else on any row.
+- A placeholder that resolves blank leaves the layer **without a key**;
+  a name that is no field stays as typed, `{Plan basi}`, so a typo shows.
+- Let the measure return `BLANK()` where the layer has no value
+  (`IF(NOT ISBLANK([Plan]), "Plan 7%")`): Power BI drops rows where every
+  measure is blank, and a text that is never blank keeps x values the
+  chart would otherwise not have. The field also appears in the tooltip.
+
 ### Switch a column between raw and aggregated
 
 Replace the `field` expression **and both refs** in place:
@@ -960,6 +1233,7 @@ Theme, highlight, reference lines, scales and legend are pure `objects`
 edits — `queryState` never changes:
 
 - Dark mode: `theme.preset: 'dark'`.
+- Business-chart look (white, no grid, no ticks, x axis line): `theme.preset: 'business'`.
 - Log axis: `scaleY.type: 'log'`.
 - Mean line: `referenceLines.show: true`, `hlineAt: 'mean'`.
 - Highlight one group: `highlight.enabled: true`, `values: 'Europe'`.
@@ -970,7 +1244,7 @@ edits — `queryState` never changes:
 
 ### Geom Types
 
-The complete `layerN.type` enumeration — these 13 values and no others:
+The complete `layerN.type` enumeration — these 16 values and no others:
 
 | Value | DisplayName | ggplot2 | stat | Description |
 |-------|-------------|---------|------|-------------|
@@ -985,6 +1259,10 @@ The complete `layerN.type` enumeration — these 13 values and no others:
 | `smooth` | Smooth | `geom_smooth` | smooth | Trend line (lm/loess/moving average) with confidence band |
 | `segment` | Segment | `geom_segment` | identity | Segments x→x2 (or y1→y2); 2nd measure in the well = end |
 | `pointrange` | Point range | `geom_pointrange` | identity | Dot + range line; measures 2/3 in the well = min/max |
+| `linerange` | Line range | `geom_linerange` | identity | Range line from min to max. Three measures in the well: y, min, max; two: min, max |
+| `errorbar` | Error bar | `geom_errorbar` | identity | Range line with caps at both ends, the caps as wide as a bar. Measures as `linerange` |
+| `crossbar` | Crossbar | `geom_crossbar` | identity | Box from min to max, as wide as a bar, with a middle line at y. Two measures: a floating box without middle line — a waterfall step. Filled by the Fill field, or by the layer's `fill` colour |
+| `blank` | Blank (scale only) | `geom_blank` | identity | Draws nothing; the layer's Y field still trains the value scale. A "scale max" measure in its `yField` gives several visuals the same scale (ggplot2 `expand_limits()`) |
 | `density` | Density | `geom_density` | density | Kernel density curve over a numeric x |
 | `violin` | Violin | `geom_violin` | density | Violin plot per category |
 
@@ -998,6 +1276,7 @@ The complete `layerN.type` enumeration — these 13 values and no others:
 | `dodge2` | Dodge (padded) | `position_dodge2` | Side by side with padding |
 | `fill` | Fill (100%) | `position_fill` | Stack normalized to 100% |
 | `jitter` | Jitter | `position_jitter` | Random displacement (scatter) |
+| `nudge` | Nudge | `position_nudge` | Every mark of the layer shifted by `nudgeX` / `nudgeY` — the previous-year bar offset behind the actual bar, labels above bars |
 
 ### Line Types
 
@@ -2049,6 +2328,8 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `layer1.just` | `just` | Bar alignment |
 | `layer1.jitterWidth` | `width` (jitter) | Jitter width |
 | `layer1.jitterHeight` | `height` (jitter) | Jitter height |
+| `layer1.width` | `width` | Bar width |
+| `layer1.nudgeX` / `nudgeY` | `position_nudge(x =, y =)` | With `position: 'nudge'`; R code view: `position = position_nudge(x = -0.08)` |
 | `layer1.arrowShow` | `arrow` | Arrow on/off |
 | `scaleX.type` | `scale_x_*()` | Scale type |
 | `scaleX.label` | `xlab()` | Axis title |
@@ -2059,7 +2340,13 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `scaleY.labelFormat` | `scale_y_continuous(labels=)` | `scales::label_number()` / `label_percent()` / `label_currency()` |
 | `scaleY.dateFormat` | `scale_y_date(date_labels=)` | Date granularity |
 | `legend.show` | `theme(legend.position=)` | `FALSE` = `"none"` |
-| `legend.position` | `theme(legend.position=)` | `"right"`, `"bottom"`, etc. |
+| `legend.position` | `theme(legend.position=)` | `"right"`, `"bottom"`, `"top"`, `"left"`, `"inside"` |
+| `legend.justification` | `theme(legend.justification=)` | `topRight` = `"top right"`, … |
+| `legend.positionInside` | `theme(legend.position.inside=)` | `"0.95, 0.9"` = `c(0.95, 0.9)` |
+| `legend.nrow` | `guides(colour = guide_legend(nrow=))` | `0` = automatic |
+| `legend.ncol` | `guides(colour = guide_legend(ncol=))` | `0` = automatic |
+| `legend.byrow` | `guides(colour = guide_legend(byrow=))` | `true` = `TRUE` |
+| `legend.reverse` | `guides(colour = guide_legend(reverse=))` | `true` = `TRUE` |
 | `theme.panelFill` | `panel.background` | Plot area background |
 | `theme.gridlineColor` | `panel.grid` | Grid lines |
 | `theme.ink` | `axis.text`, `axis.title` | Text color |
@@ -2081,10 +2368,15 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `scaleX.expand` | `scale_x_*(expand=)` | `none` = `expansion(0)` (R code view: `expand = c(0, 0)`); `halfStep` = `expansion(add = resolution(x) / 2)` (R code view: `expand = "halfStep"`) |
 | `theme.gridX` / `theme.gridY` / `theme.gridMinor` | `panel.grid.major.x/y`, `panel.grid.minor` | Grid switches |
 | `theme.ticks` | `axis.ticks` | Tick marks |
+| `theme.axisLineX` / `theme.axisLineY` | `axis.line.x` / `axis.line.y` = `element_line()` | Axis lines |
+| `theme.preset: 'business'` | `theme_minimal() + theme(panel.grid = element_blank(), axis.ticks = element_blank(), axis.line.x = element_line())` | Business-chart theme |
 | `theme.fontFamily` | `base_family` | Font |
 | `layer1.endPoint` / `endLabel` | `geom_point()` / `geom_text()` on `slice_max(.x, x)` | Direct labels at the line end |
 | `layer1.endMarksAt` | `geom_point()` / `geom_text()` on `slice_max(.x, x, by = year(x))` | `yearEnds`: the same marks at every completed year |
-| `layer1.lastFill` | `aes(fill = x == max(x))` + `scale_fill_manual()` | The last bar's colour |
+| `layer1.lastFill` | `aes(fill = x == max(x))` + `scale_fill_manual()` | The last bar's colour. A shortcut: the general form is a Fill field plus `scaleFill.values`, which `lastFill` overrides for the last bar |
+| `fill` well | `aes(fill =)` | Bar fill by level |
+| `scaleColor.values` | `scale_colour_manual(values =)` | Named: `c(pos = "#2E7D32")`; by order: `c("#2E7D32", "#C62828")` |
+| `scaleFill.values` | `scale_fill_manual(values =)` | Same form; unnamed levels are grey50 (`na.value`) |
 | `layer1.selectedFill` | — (interactive; like `gghighlight()` on the selected rows) | The selected bars' colour, nothing fades |
 
 ---

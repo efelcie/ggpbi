@@ -20,6 +20,11 @@ export interface AesMapping {
   size?: string;
   shape?: string;
   alpha?: string;
+  /**
+   * Fill colour by a field (ggplot2 `aes(fill =)`). Bar and column
+   * layers fill by it; with Color also mapped, Color draws the outline,
+   * as in ggplot2. The scale is `scales.fill`.
+   */
   fill?: string;
   label?: string;
   /** Weight variable for stat_count (weighted sums instead of counts) */
@@ -158,21 +163,42 @@ export interface AxisScaleConfig {
  */
 export type AxisExpand = 'auto' | 'halfStep' | 'none';
 
+/**
+ * A discrete colour scale — ggplot2's `scale_colour_manual()` /
+ * `scale_fill_manual()`. Without `values` the scale takes the theme
+ * palette in level order (ggplot2's `scale_*_discrete()`).
+ */
+export interface DiscreteScaleConfig {
+  /**
+   * `values =`: a colour per level, by name (`{ pos: '#2E7D32', neg:
+   * '#C62828' }`) or in level order (`['#2E7D32', '#C62828']`). A level
+   * with no colour is drawn in ggplot2's `na.value`, grey50 (`#7F7F7F`).
+   */
+  values?: Record<string, string> | string[];
+}
+
 export interface ScaleConfig {
   /** Scale type or extended config with limits. E.g. 'log' or { type: 'log', min: 1 } */
   x?: ScaleType | AxisScaleConfig;
   /** Scale type or extended config with limits. E.g. 'linear' or { min: 0, max: 100 } */
   y?: ScaleType | AxisScaleConfig;
-  color?: string; // D3 color scheme name
+  /** Colour scale for `aes.color` (`scale_colour_manual()`). A plain string is ignored. */
+  color?: string | DiscreteScaleConfig;
+  /** Fill scale for `aes.fill` (`scale_fill_manual()`). */
+  fill?: DiscreteScaleConfig;
   size?: [number, number]; // [min, max]
 }
 
 /**
  * Geometry type - what visual marks to draw
  */
-export type GeomType = 'point' | 'line' | 'bar' | 'col' | 'area' | 'text' | 'boxplot' | 'histogram' | 'smooth' | 'density' | 'violin' | 'hline' | 'vline' | 'abline' | 'segment' | 'pointrange';
+export type GeomType = 'point' | 'line' | 'bar' | 'col' | 'area' | 'text' | 'boxplot' | 'histogram' | 'smooth' | 'density' | 'violin' | 'hline' | 'vline' | 'abline' | 'segment' | 'pointrange' | 'linerange' | 'errorbar' | 'crossbar' | 'blank';
 
-export type PositionType = 'identity' | 'stack' | 'dodge' | 'dodge2' | 'fill' | 'jitter';
+/**
+ * Position adjustment (ggplot2 `position_*()`). 'nudge' shifts every mark
+ * of the layer by `nudgeX` / `nudgeY` — `position_nudge(x =, y =)`.
+ */
+export type PositionType = 'identity' | 'stack' | 'dodge' | 'dodge2' | 'fill' | 'jitter' | 'nudge';
 
 /**
  * Statistical transformation type.
@@ -214,8 +240,23 @@ export interface BaseGeomConfig {
   position?: PositionType;
   /** Line/border dash style */
   linetype?: LinetypeType;
-  /** Bar/box width as fraction of bandwidth. */
+  /**
+   * Bar/box width as a fraction of the band (category axis) or of the
+   * smallest gap between x values (continuous axis), ggplot2 `width`.
+   * Default 0.9. Narrower bars plus `position: 'nudge'` draw a bar in
+   * front of a shifted one — actual in front of the previous year.
+   */
   width?: number;
+  /**
+   * `position: 'nudge'`: shift along x, ggplot2 `position_nudge(x =)`.
+   * In data units: on a category axis one unit is the distance between
+   * two categories (0.15 = 15 % of it), on a numeric axis a value, on a
+   * time axis a day; on log and sqrt axes, transformed units (ggplot2
+   * nudges after the transformation). Default 0.
+   */
+  nudgeX?: number;
+  /** `position: 'nudge'`: shift along y, in the same units as `nudgeX`. Default 0. */
+  nudgeY?: number;
   /** Outline/border colour (ggplot2 `colour`). */
   stroke?: string;
   /** Outline/border width in px (ggplot2 `linewidth`/`stroke`). */
@@ -274,6 +315,22 @@ export interface BaseGeomConfig {
    * `aes(fill = month == max(month))` with a manual scale.
    */
   lastFill?: string;
+  /**
+   * The layer's own legend entry — ggplot2's constant mapped to colour,
+   * `geom_line(aes(colour = "Plan"))`. Layers that each draw a different
+   * measure in a fixed colour get a legend this way, without a Color
+   * field: one key per label, in layer order, in the layer's colour, with
+   * the layer's key shape (line, square, circle) and line type. Two layers
+   * with the same label share one key; a layer without data has none.
+   * A Color or Fill field takes over the legend — then labels are ignored.
+   *
+   * The label can come from the data: `{field}` stands for the value of
+   * that field (key or display name, see `PlotSpec.dataFieldNames`), the
+   * first non-blank one on the layer's rows, else on any row; `{field:.0%}`
+   * formats a number with d3-format. A placeholder that resolves blank
+   * leaves the layer without a key; a name that is no field stays as typed.
+   */
+  legendLabel?: string;
   /**
    * Bar layers: show a selection by colour. Selected bars take this
    * colour, the others keep theirs at full strength — instead of the
@@ -593,6 +650,59 @@ export interface PointrangeGeomConfig extends BaseGeomConfig {
   fill?: string;
 }
 
+/** ggplot2 `legend.position` values ggpbi draws. */
+export type LegendPosition = 'right' | 'bottom' | 'top' | 'left' | 'inside';
+
+/** The builder's `.legend({ … })` — ggplot2's legend theme settings. */
+export interface LegendOptions {
+  show?: boolean;
+  /** `legend.position`. */
+  position?: LegendPosition;
+  /** `legend.position.inside`, `[x, y]` relative to the panel. */
+  positionInside?: [number, number];
+  /** `legend.justification`: words (`'top right'`) or `[x, y]`. */
+  justification?: string | [number, number];
+  /** `guide_legend(nrow =)`: rows of keys. Default: one row at top/bottom. */
+  nrow?: number;
+  /** `guide_legend(ncol =)`: columns of keys. Default: one column right/left/inside. */
+  ncol?: number;
+  /** `guide_legend(byrow = TRUE)`: fill the grid row by row (default: column by column). */
+  byrow?: boolean;
+  /** `guide_legend(reverse = TRUE)`: the keys in reverse order. */
+  reverse?: boolean;
+}
+
+/**
+ * A vertical (ymin/ymax) or horizontal (xmin/xmax) interval — ggplot2's
+ * geom_linerange(), geom_errorbar() and geom_crossbar().
+ *
+ * - `linerange`: a line from min to max.
+ * - `errorbar`: the same line with caps `width` wide at both ends.
+ * - `crossbar`: a box from min to max, `width` wide, filled by the fill
+ *   aesthetic (or `fill`), outlined in colour, with a middle line at y
+ *   (`size * fatten` thick). `fatten: 0` drops the middle line — a
+ *   floating bar, the building block of a waterfall.
+ *
+ * Width counts like a bar's: a fraction of the category band on a
+ * discrete axis, of ggplot2's resolution() on a continuous one.
+ */
+export interface RangeGeomConfig extends BaseGeomConfig {
+  type: 'linerange' | 'errorbar' | 'crossbar';
+  /** Crossbar middle line = size * fatten (ggplot2 fatten). Default: 2.5. 0 = none. */
+  fatten?: number;
+  /** Crossbar fill when no fill aesthetic is mapped. Default: none (ggplot2 fill = NA). */
+  fill?: string;
+}
+
+/**
+ * ggplot2 geom_blank(): draws nothing, but its aesthetics train the scales.
+ * The layer under ggplot2's expand_limits() — a layer whose y is a
+ * "scale max" measure makes several charts share one value scale.
+ */
+export interface BlankGeomConfig extends BaseGeomConfig {
+  type: 'blank';
+}
+
 /**
  * Discriminated union of all geom configs.
  * Discriminant: `type` field.
@@ -616,6 +726,8 @@ export type GeomConfig =
   | HlineGeomConfig
   | VlineGeomConfig
   | AblineGeomConfig
+  | RangeGeomConfig
+  | BlankGeomConfig
   | SegmentGeomConfig
   | PointrangeGeomConfig;
 
@@ -896,9 +1008,56 @@ export interface PlotOptions {
     onVimChange?: (on: boolean) => void;
   };
   /** Display names per aesthetic for the generated subtitle (Power BI field names). */
-  fieldLabels?: Partial<Record<'x' | 'y' | 'color' | 'size' | 'facetCol' | 'facetRow', string>>;
+  fieldLabels?: Partial<Record<'x' | 'y' | 'color' | 'fill' | 'size' | 'facetCol' | 'facetRow', string>>;
   showLegend?: boolean;
-  legendPosition?: 'right' | 'bottom' | 'top' | 'left';
+  /**
+   * Where the legend goes, ggplot2 `theme(legend.position =)`: outside the
+   * panel on one side (default right; top and bottom lay the keys out in a
+   * row), or `'inside'` the panel, placed by `legendPositionInside` and
+   * `legendJustification`.
+   */
+  legendPosition?: LegendPosition;
+  /**
+   * ggplot2 `legend.position.inside`: the anchor point inside the panel,
+   * `[x, y]` relative (0 = left/bottom, 1 = right/top). Default: the
+   * justification, so `'top right'` puts the legend in the top right corner.
+   */
+  legendPositionInside?: [number, number];
+  /**
+   * ggplot2 `legend.justification`: which point of the legend box sits on
+   * the anchor — words (`'top right'`, `'bottom left'`, `'center'`, …) or
+   * `[x, y]` relative to the box. Default `'center'`, as in ggplot2.
+   */
+  legendJustification?: string | [number, number];
+  /**
+   * ggplot2 `guide_legend(nrow =)`: lay the keys out in this many rows.
+   * Default: one row for a top or bottom legend, otherwise as many rows
+   * as `legendNcol` needs. Applies to every guide of the plot.
+   */
+  legendNrow?: number;
+  /**
+   * ggplot2 `guide_legend(ncol =)`: this many columns of keys. Default:
+   * one column for a right, left or inside legend.
+   */
+  legendNcol?: number;
+  /**
+   * ggplot2 `guide_legend(byrow =)`: fill the grid row by row. Default
+   * `false`, as in ggplot2 — column by column, so with `legendNrow: 2`
+   * the first two keys stand one above the other.
+   */
+  legendByrow?: boolean;
+  /**
+   * ggplot2 `guide_legend(reverse = TRUE)`: the keys in reverse order —
+   * with a legend from layer labels, the layer drawn last (on top) first.
+   */
+  legendReverse?: boolean;
+  /**
+   * Data key → the field's display name, where the two differ (Power BI
+   * keys rows by well: a Tooltips measure is `tooltip`, `tooltip1`, …).
+   * Lets a `legendLabel` template name a field by the name the author
+   * sees, `'{Plan basis}'`. Library data needs none: keys are the names.
+   */
+  dataFieldNames?: Record<string, string>;
   tooltip?: TooltipConfig;
   /**
    * Power BI TooltipService for native tooltips.

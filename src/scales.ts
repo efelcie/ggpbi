@@ -187,3 +187,26 @@ export function createSizeScale(
   scale.range = (() => range) as never;
   return scale;
 }
+
+/**
+ * The text of a Min / Max slice as a number (ggplot2 `limits = c(min, max)`).
+ * A dot or a comma separates decimals; empty, `NA` and anything else —
+ * thousands separators included, so "1.000" is never read as 1 — is
+ * automatic (undefined).
+ */
+export function parseScaleLimit(text: unknown): number | undefined {
+  if (typeof text !== 'string') return undefined;
+  const t = text.trim();
+  if (!/^[+-]?\d+([.,]\d+)?$/.test(t)) return undefined;
+  return Number(t.replace(',', '.'));
+}
+
+/**
+ * Pane limits as they reach the spec: a single end is fine (`c(0, NA)`);
+ * a min that is not below the max drops both, so a typo never inverts or
+ * collapses the axis.
+ */
+export function resolveLimits(min?: number, max?: number): { min?: number; max?: number } {
+  if (min !== undefined && max !== undefined && min >= max) return {};
+  return { ...(min !== undefined && { min }), ...(max !== undefined && { max }) };
+}

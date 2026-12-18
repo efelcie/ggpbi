@@ -24,7 +24,16 @@ const LAYER_DEFAULTS: { type: string; enabled: boolean }[] = [
   { type: 'auto', enabled: true },
   { type: 'line', enabled: false },
   { type: 'point', enabled: false },
+  // Layers 4 to 6 have no card until a report file switches them on.
+  { type: 'line', enabled: false },
+  { type: 'line', enabled: false },
+  { type: 'line', enabled: false },
 ];
+
+/** Layers a report can hold (capabilities.json: layer1 … layer6). */
+export const LAYER_COUNT = LAYER_DEFAULTS.length;
+/** Layers the Format Pane always offers; the rest appear once enabled. */
+export const PANE_LAYER_COUNT = 3;
 
 function createLayerCard(index: number) {
   const def = LAYER_DEFAULTS[index];
@@ -103,6 +112,18 @@ function createLayerCard(index: number) {
     },
   });
 
+  // Bar width, ggplot2 width: a fraction of the band. Narrower bars and a
+  // nudge put the actual in front of the shifted previous year.
+  const width = new formattingSettings.NumUpDown({
+    name: 'width',
+    displayName: 'Width',
+    value: 0.9,
+    options: {
+      minValue: { value: 0.01, type: 0 as const },
+      maxValue: { value: 1, type: 1 as const },
+    },
+  });
+
   // --- Point group slices ---
 
   const shape = new formattingSettings.AutoDropdown({
@@ -149,6 +170,22 @@ function createLayerCard(index: number) {
     },
   });
 
+  // --- Nudge slices (visible when position = nudge) ---
+  // ggplot2 position_nudge(x =, y =): category axis in category distances,
+  // numeric axis in data units, time axis in days — no fixed bounds.
+
+  const nudgeX = new formattingSettings.NumUpDown({
+    name: 'nudgeX',
+    displayName: 'Nudge X',
+    value: 0,
+  });
+
+  const nudgeY = new formattingSettings.NumUpDown({
+    name: 'nudgeY',
+    displayName: 'Nudge Y',
+    value: 0,
+  });
+
   // --- Line group slices ---
 
   const repel = new formattingSettings.ToggleSwitch({
@@ -174,6 +211,15 @@ function createLayerCard(index: number) {
     displayName: 'Label template',
     value: '',
     placeholder: 'e.g. {label} {x:.1%}',
+  });
+
+  // ggplot2's constant mapped to colour, aes(colour = "Plan"): the layer's
+  // own legend key, for layers that each draw a measure in a fixed colour.
+  const legendLabel = new formattingSettings.TextInput({
+    name: 'legendLabel',
+    displayName: 'Legend label',
+    value: '',
+    placeholder: 'e.g. Prior year, or {field} (empty = no key)',
   });
 
   const lineEnd = new formattingSettings.AutoDropdown({
@@ -267,7 +313,7 @@ function createLayerCard(index: number) {
   const generalGroup = new formattingSettings.Group({
     name: `general${suffix}`,
     displayName: 'General',
-    slices: [type, yField],
+    slices: [type, yField, legendLabel],
   });
 
   const appearanceGroup = new formattingSettings.Group({
@@ -288,7 +334,7 @@ function createLayerCard(index: number) {
     name: `positionSettings${suffix}`,
     displayName: 'Position & Layout',
     collapsible: true,
-    slices: [position, just, jitterWidth, jitterHeight, layerFilter, repel, labelTemplate, applyHighlight],
+    slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, layerFilter, repel, labelTemplate, applyHighlight],
   });
 
   const lineGroup = new formattingSettings.Group({
@@ -312,6 +358,9 @@ function createLayerCard(index: number) {
     position = position;
     orientation = orientation;
     just = just;
+    width = width;
+    nudgeX = nudgeX;
+    nudgeY = nudgeY;
     shape = shape;
     pointFill = pointFill;
     strokeWidth = strokeWidth;
@@ -321,6 +370,7 @@ function createLayerCard(index: number) {
     applyHighlight = applyHighlight;
     layerFilter = layerFilter;
     labelTemplate = labelTemplate;
+    legendLabel = legendLabel;
     lineEnd = lineEnd;
     lineJoin = lineJoin;
     arrowShow = arrowShow;
@@ -377,6 +427,11 @@ function createLayerCard(index: number) {
       const pos = extractEnumValue(this.position.value);
       jitterWidth.visible = pos === 'jitter';
       jitterHeight.visible = pos === 'jitter';
+      // Nudge slices: only when position = nudge
+      nudgeX.visible = pos === 'nudge';
+      nudgeY.visible = pos === 'nudge';
+      // Bar width: bar-like geoms
+      width.visible = BAR_GEOMS.has(geomType);
 
       // Repel labels: text geoms. The label template also names an end
       // label ("Prior year") on lines and areas.
@@ -410,6 +465,19 @@ export type LayerCardInstance = ReturnType<typeof createLayerCard>;
 // --- Axis slices shared by both scale cards ---
 
 /** Fixed display unit (Power BI display units; R label_number(scale =, suffix =)). */
+/**
+ * Min / Max of a continuous axis, ggplot2 `limits = c(min, max)`. Text so
+ * that empty means automatic; parsed by `parseScaleLimit`.
+ */
+const limitSlice = (name: 'min' | 'max') => new formattingSettings.TextInput({
+  name,
+  displayName: name === 'min' ? 'Min' : 'Max',
+  description: 'ggplot2 limits = c(min, max). Empty = automatic. A number; dot or comma as decimal separator. '
+    + 'The same Max in several visuals gives them the same scale. Ignored on date axes and when Min is not below Max.',
+  value: '',
+  placeholder: 'auto',
+});
+
 const labelUnitSlice = () => new formattingSettings.AutoDropdown({
   name: 'labelUnit',
   displayName: 'Display units',
@@ -486,6 +554,8 @@ class ScaleXCard extends formattingSettings.SimpleCard {
     value: 'auto',
   });
 
+  min = limitSlice('min');
+  max = limitSlice('max');
   labelUnit = labelUnitSlice();
   unitSuffix = unitSuffixSlice();
   labelDecimals = labelDecimalsSlice();
@@ -513,7 +583,7 @@ class ScaleXCard extends formattingSettings.SimpleCard {
   name = 'scaleX';
   displayName = 'X Axis';
   slices: formattingSettings.Slice[] = [
-    this.type, this.label, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
+    this.type, this.min, this.max, this.label, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
     this.dateLabelPosition, this.labelColor, this.showLabels, this.expand,
   ];
 }
@@ -547,6 +617,8 @@ class ScaleYCard extends formattingSettings.SimpleCard {
     value: 'auto',
   });
 
+  min = limitSlice('min');
+  max = limitSlice('max');
   labelUnit = labelUnitSlice();
   unitSuffix = unitSuffixSlice();
   labelDecimals = labelDecimalsSlice();
@@ -564,12 +636,35 @@ class ScaleYCard extends formattingSettings.SimpleCard {
   name = 'scaleY';
   displayName = 'Y Axis';
   slices: formattingSettings.Slice[] = [
-    this.type, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
+    this.type, this.min, this.max, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
     this.labelColor, this.showLabels,
   ];
 }
 
 // --- Legend Card ---
+
+// --- Discrete colour scales (scale_colour_manual / scale_fill_manual) ---
+
+/**
+ * A manual discrete colour scale: one colour per level of the mapped
+ * field, by name (`pos = #2E7D32, neg = #C62828`) or in level order.
+ * Empty = the report palette.
+ */
+class ManualScaleCard extends formattingSettings.SimpleCard {
+  values = new formattingSettings.TextInput({
+    name: 'values',
+    displayName: 'Values',
+    description: 'Colour per level, ggplot2 scale_*_manual(values =): "pos = #2E7D32, neg = #C62828", or colours in level order. Levels without a colour are grey. Empty = report palette.',
+    value: '',
+    placeholder: 'e.g. pos = #2E7D32, neg = #C62828',
+  });
+
+  slices: formattingSettings.Slice[] = [this.values];
+
+  constructor(public name: string, public displayName: string) {
+    super();
+  }
+}
 
 class LegendCard extends formattingSettings.SimpleCard {
   show = new formattingSettings.ToggleSwitch({
@@ -584,10 +679,73 @@ class LegendCard extends formattingSettings.SimpleCard {
     value: 'right',
   });
 
+  // ggplot2 legend.justification / legend.position.inside: only for a
+  // legend inside the panel.
+  justification = new formattingSettings.AutoDropdown({
+    name: 'justification',
+    displayName: 'Inside: corner',
+    value: 'topRight',
+  });
+
+  positionInside = new formattingSettings.TextInput({
+    name: 'positionInside',
+    displayName: 'Inside: x, y',
+    value: '',
+    placeholder: 'e.g. 0.95, 0.9 (empty = the corner)',
+  });
+
+  // ggplot2 guide_legend(nrow =, ncol =, byrow =, reverse =): the keys
+  // in a grid, and their order. 0 = automatic (a row at top/bottom, a
+  // column elsewhere).
+  nrow = new formattingSettings.NumUpDown({
+    name: 'nrow',
+    displayName: 'Rows',
+    value: 0,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 20, type: 1 as const },
+    },
+  });
+
+  ncol = new formattingSettings.NumUpDown({
+    name: 'ncol',
+    displayName: 'Columns',
+    value: 0,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 20, type: 1 as const },
+    },
+  });
+
+  byrow = new formattingSettings.ToggleSwitch({
+    name: 'byrow',
+    displayName: 'Fill by row',
+    value: false,
+  });
+
+  reverse = new formattingSettings.ToggleSwitch({
+    name: 'reverse',
+    displayName: 'Reverse order',
+    value: false,
+  });
+
   name = 'legend';
   displayName = 'Legend';
   topLevelSlice = this.show;
-  slices: formattingSettings.Slice[] = [this.position];
+  slices: formattingSettings.Slice[] = [
+    this.position, this.justification, this.positionInside,
+    this.nrow, this.ncol, this.byrow, this.reverse,
+  ];
+
+  /** The inside slices only matter for a legend inside the panel. */
+  updateVisibility(): void {
+    const pos = typeof this.position.value === 'object'
+      ? (this.position.value as { value?: string })?.value
+      : this.position.value;
+    const inside = pos === 'inside';
+    this.justification.visible = inside;
+    this.positionInside.visible = inside;
+  }
 }
 
 // --- Theme Card ---
@@ -719,6 +877,19 @@ class ThemeCard extends formattingSettings.SimpleCard {
     value: true,
   });
 
+  // ggplot2's axis.line.x / axis.line.y: off by default, as in theme_grey().
+  axisLineX = new formattingSettings.ToggleSwitch({
+    name: 'axisLineX',
+    displayName: 'X axis line',
+    value: false,
+  });
+
+  axisLineY = new formattingSettings.ToggleSwitch({
+    name: 'axisLineY',
+    displayName: 'Y axis line',
+    value: false,
+  });
+
   // ggplot2's base_family. Empty = Power BI's own Segoe UI stack.
   fontFamily = new formattingSettings.TextInput({
     name: 'fontFamily',
@@ -748,6 +919,8 @@ class ThemeCard extends formattingSettings.SimpleCard {
     this.gridY,
     this.gridMinor,
     this.ticks,
+    this.axisLineX,
+    this.axisLineY,
   ];
 }
 
@@ -1353,9 +1526,14 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
   layer1 = createLayerCard(0);
   layer2 = createLayerCard(1);
   layer3 = createLayerCard(2);
+  layer4 = createLayerCard(3);
+  layer5 = createLayerCard(4);
+  layer6 = createLayerCard(5);
 
   scaleX = new ScaleXCard();
   scaleY = new ScaleYCard();
+  scaleColor = new ManualScaleCard('scaleColor', 'Color scale');
+  scaleFill = new ManualScaleCard('scaleFill', 'Fill scale');
   legend = new LegendCard();
   theme = new ThemeCard();
   highlight = new HighlightCard();
@@ -1371,8 +1549,13 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
     this.layer1,
     this.layer2,
     this.layer3,
+    this.layer4,
+    this.layer5,
+    this.layer6,
     this.scaleX,
     this.scaleY,
+    this.scaleColor,
+    this.scaleFill,
     this.legend,
     this.theme,
     this.highlight,
@@ -1387,7 +1570,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
 
   /** Helper: iterate over all layer cards. */
   get layers(): LayerCardInstance[] {
-    return [this.layer1, this.layer2, this.layer3];
+    return [this.layer1, this.layer2, this.layer3, this.layer4, this.layer5, this.layer6];
   }
 
   /**
@@ -1396,6 +1579,12 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
    */
   updateCardVisibility(): void {
     const activeGeoms = new Set<string>();
+    // Layers 4 to 6 come from the report file (or the code editor): the
+    // pane shows their card only while they are on, so three cards stay
+    // the everyday surface.
+    this.layers.forEach((layer, i) => {
+      layer.visible = i < PANE_LAYER_COUNT || layer.enabled.value;
+    });
     for (const layer of this.layers) {
       if (layer.enabled.value) {
         activeGeoms.add(extractEnumValue(layer.type.value));
@@ -1410,6 +1599,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
     this.smooth.visible = hasAuto || activeGeoms.has('smooth');
     this.distribution.visible = hasAuto || activeGeoms.has('density') || activeGeoms.has('violin');
     this.selection.updateVisibility();
+    this.legend.updateVisibility();
   }
 
   /**
@@ -1464,6 +1654,10 @@ const GEOM_LABELS: Record<string, string> = {
   violin: 'Violin',
   segment: 'Segment',
   pointrange: 'Point range',
+  linerange: 'Line range',
+  errorbar: 'Error bar',
+  crossbar: 'Crossbar',
+  blank: 'Blank (scale only)',
   hline: 'Reference line',
   vline: 'Reference line',
   abline: 'Reference line',

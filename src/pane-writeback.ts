@@ -9,7 +9,7 @@
  * spec matches the edit, and the overlay dissolves.
  *
  * The pane cannot hold everything the code can say. Field bindings
- * (`.aes(…)`) are well state, not properties; a fourth layer has no
+ * (`.aes(…)`) are well state, not properties; a seventh layer has no
  * card; `min`/`max` on scales and free-text subtitles have no slice yet.
  * Whatever finds no pane home sets `residual` — the caller keeps the
  * session overlay (and its "(edited)" label) for exactly those parts.
@@ -17,9 +17,12 @@
  * Property names and enum values mirror capabilities.json;
  * tests/pane-writeback.test.ts asserts they stay in sync.
  */
+import { formatManualValues } from './discrete-scale';
+import type { DiscreteScaleConfig } from './types';
 import type { PlotSpec } from './types';
 import { FUNC, type CodePatch } from './code-parse';
 import { parseRowAxes } from './facet-layout';
+import { LAYER_COUNT } from './formatting-settings';
 
 export interface PersistInstance {
   objectName: string;
@@ -37,9 +40,9 @@ export interface WritebackResult {
 
 export const LAYER_TYPES = new Set([
   'auto', 'bar', 'point', 'line', 'area', 'text', 'boxplot', 'histogram',
-  'smooth', 'segment', 'pointrange', 'density', 'violin',
+  'smooth', 'segment', 'pointrange', 'linerange', 'errorbar', 'crossbar', 'blank', 'density', 'violin',
 ]);
-export const POSITIONS = new Set(['identity', 'stack', 'dodge', 'dodge2', 'fill', 'jitter']);
+export const POSITIONS = new Set(['identity', 'stack', 'dodge', 'dodge2', 'fill', 'jitter', 'nudge']);
 export const LINE_STYLES = new Set(['solid', 'dashed', 'dotted', 'dashdot', 'longdash', 'twodash']);
 export const SHAPES = new Set([
   'circle', 'square', 'triangle', 'diamond',
@@ -77,9 +80,13 @@ const LAYER_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   arrowLength: { prop: 'arrowLength', map: (v) => (typeof v === 'number' ? v : undefined) },
   arrowAngle: { prop: 'arrowAngle', map: (v) => (typeof v === 'number' ? v : undefined) },
   just: { prop: 'just', map: (v) => (typeof v === 'number' ? v : undefined) },
+  width: { prop: 'width', map: (v) => (typeof v === 'number' && v > 0 && v <= 1 ? v : undefined) },
+  nudgeX: { prop: 'nudgeX', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
+  nudgeY: { prop: 'nudgeY', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
   orientation: { prop: 'orientation', map: (v) => (v === 'x' || v === 'y' ? v : undefined) },
   repel: { prop: 'repel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   labelTemplate: { prop: 'labelTemplate', map: (v) => (typeof v === 'string' ? v : undefined) },
+  legendLabel: { prop: 'legendLabel', map: (v) => (typeof v === 'string' ? v : undefined) },
   endPoint: { prop: 'endPoint', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   endLabel: { prop: 'endLabel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   endMarksAt: { prop: 'endMarksAt', map: (v) => (v === 'last' || v === 'yearEnds' || v === 'both' ? v : undefined) },
@@ -98,6 +105,8 @@ const THEME_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   gridY: { prop: 'gridY', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   gridMinor: { prop: 'gridMinor', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   ticks: { prop: 'ticks', map: (v) => (typeof v === 'boolean' ? v : undefined) },
+  axisLineX: { prop: 'axisLineX', map: (v) => (typeof v === 'boolean' ? v : undefined) },
+  axisLineY: { prop: 'axisLineY', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   fontFamily: { prop: 'fontFamily', map: (v) => (typeof v === 'string' ? v : undefined) },
 };
 
@@ -171,9 +180,9 @@ export function computePaneWriteback(
     }
   }
 
-  // --- layers: the three cards ---
-  const cardLayers = patch.layers.slice(0, 3);
-  if (patch.layers.length > 3) residual = true;
+  // --- layers: one card each, up to LAYER_COUNT ---
+  const cardLayers = patch.layers.slice(0, LAYER_COUNT);
+  if (patch.layers.length > LAYER_COUNT) residual = true;
   cardLayers.forEach((layer, i) => {
     const properties: Record<string, unknown> = { enabled: true };
     // The pane spells col as bar; the visual resolves bar back to col
@@ -207,7 +216,7 @@ export function computePaneWriteback(
     add(`layer${i + 1}`, properties);
   });
   // Layers the edit removed: switch their cards off.
-  const liveCardLayers = Math.min(live.layers.length, 3);
+  const liveCardLayers = Math.min(live.layers.length, LAYER_COUNT);
   for (let i = cardLayers.length; i < liveCardLayers; i++) {
     add(`layer${i + 1}`, { enabled: false });
   }
@@ -218,6 +227,7 @@ export function computePaneWriteback(
     labelUnit: 'labelUnit', unitSuffix: 'unitSuffix', labelColor: 'labelColor', dateBreaks: 'dateBreaks', position: 'position',
     showLabels: 'showLabels', expand: 'expand',
     dateLabelPosition: 'dateLabelPosition', labelDecimals: 'labelDecimals',
+    min: 'min', max: 'max',
   };
   const scalePatch = (axis: 'x' | 'y', objectName: string): void => {
     const cfg = patch.scales?.[axis];
@@ -238,7 +248,9 @@ export function computePaneWriteback(
       else if (key === 'position' && axis === 'y' && (value === 'left' || value === 'right')) properties.position = value;
       else if (key === 'showLabels' && typeof value === 'boolean') properties.showLabels = value;
       else if (key === 'expand' && axis === 'x' && EXPANDS.has(value as string)) properties.expand = value;
-      else residual = true; // min, max, breaks … have no pane slice yet
+      // Numeric limits; a Date limit (time axis) has no pane home.
+      else if ((key === 'min' || key === 'max') && typeof value === 'number' && Number.isFinite(value)) properties[key] = String(value);
+      else residual = true; // breaks, Date limits … have no pane slice yet
     }
     // Live scale settings the edit deleted (or the whole call) revert.
     const liveCfg = live.scales?.[axis];
@@ -247,17 +259,33 @@ export function computePaneWriteback(
         : typeof liveCfg === 'string' ? { type: liveCfg } : (liveCfg as Record<string, unknown>);
     for (const [key, prop] of Object.entries(SCALE_PROP)) {
       if (liveEntries[key] === undefined || key in entries) continue;
-      // Empty text is the date-breaks default (automatic spacing).
-      if (prop === 'dateBreaks') properties.dateBreaks = '';
+      // Empty text is the default of date breaks (automatic spacing) and
+      // of Min / Max (automatic limits).
+      if (prop === 'dateBreaks' || prop === 'min' || prop === 'max') properties[prop] = '';
       else revert(properties, objectName, prop);
     }
     add(objectName, properties);
   };
   scalePatch('x', 'scaleX');
   scalePatch('y', 'scaleY');
+  // Discrete colour scales: manual values as the card's text.
+  for (const [key, objectName] of [['color', 'scaleColor'], ['fill', 'scaleFill']] as const) {
+    const cfg = patch.scales?.[key];
+    const liveCfg = live.scales?.[key];
+    if (cfg !== undefined && typeof cfg === 'object') {
+      const { values, ...rest } = cfg as DiscreteScaleConfig;
+      if (Object.keys(rest).length > 0) residual = true;
+      add(objectName, { values: formatManualValues(values) });
+    } else if (cfg !== undefined) {
+      residual = true;
+    } else if (liveCfg && typeof liveCfg === 'object' && liveCfg.values) {
+      // The edit deleted the manual scale: back to the palette.
+      add(objectName, { values: '' });
+    }
+  }
   if (patch.scales) {
     for (const key of Object.keys(patch.scales)) {
-      if (key !== 'x' && key !== 'y') residual = true;
+      if (key !== 'x' && key !== 'y' && key !== 'color' && key !== 'fill') residual = true;
     }
   }
 
@@ -353,6 +381,20 @@ export function computePaneWriteback(
     residual = true;
   }
 
+  // --- legend: show, position, inside corner and anchor, key layout ---
+  {
+    const before = legendCard(live);
+    const after = legendCard(merged);
+    const properties: Record<string, unknown> = {};
+    for (const key of Object.keys(after) as Array<keyof typeof after>) {
+      if (after[key] !== before[key]) properties[key] = after[key];
+    }
+    // A justification the corner dropdown cannot hold ([0.2, 0.8]).
+    if (merged.legendPosition === 'inside' && Array.isArray(merged.legendJustification)
+      && !CORNER_OF_JUSTIFICATION[merged.legendJustification.join(',')]) residual = true;
+    add('legend', properties);
+  }
+
   // --- format: locale is the host's; currency has a slice ---
   if (patch.format) {
     const properties: Record<string, unknown> = {};
@@ -365,4 +407,35 @@ export function computePaneWriteback(
   }
 
   return { instances, residual };
+}
+
+/** ggplot2 justification words / pairs → the Legend card's corner values. */
+const CORNER_OF_JUSTIFICATION: Record<string, string> = {
+  'top right': 'topRight', 'right top': 'topRight', '1,1': 'topRight',
+  'top left': 'topLeft', 'left top': 'topLeft', '0,1': 'topLeft',
+  'bottom right': 'bottomRight', 'right bottom': 'bottomRight', '1,0': 'bottomRight',
+  'bottom left': 'bottomLeft', 'left bottom': 'bottomLeft', '0,0': 'bottomLeft',
+  top: 'top', '0.5,1': 'top', bottom: 'bottom', '0.5,0': 'bottom',
+  left: 'left', '0,0.5': 'left', right: 'right', '1,0.5': 'right',
+  center: 'center', centre: 'center', '0.5,0.5': 'center',
+};
+
+/** The Legend card's view of a spec's legend settings. */
+function legendCard(spec: PlotSpec): {
+  show: boolean; position: string; justification: string; positionInside: string;
+  nrow: number; ncol: number; byrow: boolean; reverse: boolean;
+} {
+  const j = spec.legendJustification;
+  const key = Array.isArray(j) ? j.join(',') : String(j ?? 'top right').toLowerCase().trim();
+  return {
+    show: spec.showLegend !== false,
+    position: spec.legendPosition ?? 'right',
+    justification: CORNER_OF_JUSTIFICATION[key] ?? 'topRight',
+    positionInside: spec.legendPositionInside ? spec.legendPositionInside.join(', ') : '',
+    // guide_legend(nrow, ncol): 0 = automatic, as the card shows it.
+    nrow: spec.legendNrow ?? 0,
+    ncol: spec.legendNcol ?? 0,
+    byrow: spec.legendByrow === true,
+    reverse: spec.legendReverse === true,
+  };
 }

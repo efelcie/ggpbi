@@ -15,6 +15,7 @@ function computeBarStyle(
   d: BoundPoint,
   config: BarGeomConfig,
   colorScale?: any,
+  fillScale?: (level: string) => string,
 ): NodeStyle {
   const defaultAlpha = config.alpha ?? 0.85;
   const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
@@ -22,13 +23,22 @@ function computeBarStyle(
   const strokeWidth = config.strokeWidth ?? 0;
   const dasharray = linetypeToDasharray(config.linetype);
 
-  const fill = (d.color && colorScale) ? colorScale(d.color) : defaultColor;
+  // aes(fill) fills the bar; Color then draws the outline, as in ggplot2
+  // (where colour is always the outline). Without a fill mapping Color
+  // keeps filling, ggpbi's long-standing reading of one colour aesthetic.
+  const hasFill = d.fill !== undefined && d.fill !== null && !!fillScale;
+  const fill = hasFill
+    ? fillScale!(String(d.fill))
+    : (d.color && colorScale) ? colorScale(d.color) : defaultColor;
   const opacity = d.alpha ?? defaultAlpha;
 
   const style: NodeStyle = { fill, opacity };
 
   if (stroke) {
     style.stroke = stroke;
+  } else if (hasFill && d.color && colorScale) {
+    style.stroke = colorScale(d.color);
+    style.strokeWidth = Math.max(strokeWidth, 1);
   }
   if (strokeWidth > 0) {
     style.strokeWidth = strokeWidth;
@@ -84,6 +94,7 @@ export function barsToScene(
   colorScale?: any,
   innerWidth?: number,
   valueText: MarkValueText = PLAIN_VALUE_TEXT,
+  fillScale?: (level: string) => string,
 ): RectNode[] {
   const isHorizontal = config.orientation === 'y';
   // The value aesthetic is x for horizontal bars, y for vertical ones
@@ -154,7 +165,7 @@ export function barsToScene(
   };
 
   for (const d of barPoints) {
-    const style = computeBarStyle(d, config, colorScale);
+    const style = computeBarStyle(d, config, colorScale, fillScale);
     if (config.lastFill && isLast(d)) style.fill = config.lastFill;
     const aria = { role: 'listitem', tabindex: '0', label: barAriaLabel(d, isHorizontal, position, valueText) };
     let x: number, y: number, width: number, height: number;

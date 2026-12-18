@@ -1368,7 +1368,7 @@ const statDensityFn: StatFn = (data, aes, geomConfig?) => {
 export const STAT_SUM_FIELD = '__sum';
 
 /**
- * stat_sum: one row per (category × colour × group × facet), values added up.
+ * stat_sum: one row per (category × colour × fill × group × facet), values added up.
  *
  * ggplot2's geom_col draws one rectangle per observation and lets
  * position_stack pile them into a bar of the summed height. That is
@@ -1388,7 +1388,7 @@ const statSumFn: StatFn = (data, aes, geomConfig?) => {
   const valField = horizontal ? aes.x : aes.y;
   if (!catField || !valField) return { data };
 
-  const keyFields = [catField, aes.color, aes.group, aes.facetRow, aes.facetCol]
+  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol]
     .filter((f): f is string => !!f);
 
   const groups = new Map<string, DataPoint>();

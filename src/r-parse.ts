@@ -135,6 +135,7 @@ function tokenize(code: string): Tok[] {
 type RValue =
   | string | number | boolean | null | undefined | Date
   | RValue[] | { symbol: string } | { formula: [string | null, string | null] }
+  | { named: Record<string, RValue> }
   | { call: RCall }
   | typeof FUNC | typeof ELIDED;
 
@@ -218,14 +219,28 @@ class Parser {
       if (t.text === 'c') {
         this.expect('(');
         const arr: RValue[] = [];
+        // Named elements, c(pos = "#2E7D32", "neg" = "#C62828"): the
+        // manual scales' values. Any name makes the vector a named one.
+        const named: Record<string, RValue> = {};
+        let anyNamed = false;
         if (this.peek()?.text !== ')') {
           for (;;) {
-            arr.push(this.parseValue());
+            const head = this.peek();
+            if (head && (head.kind === 'ident' || head.kind === 'string')
+              && this.toks[this.pos + 1]?.text === '=') {
+              this.next();
+              this.next();
+              named[head.text] = this.parseValue();
+              anyNamed = true;
+            } else {
+              arr.push(this.parseValue());
+            }
             if (this.peek()?.text === ',') { this.next(); continue; }
             break;
           }
         }
         this.expect(')');
+        if (anyNamed) return { named } as RValue;
         // The elided-palette comment form `c(1) # 32 values` parses as
         // c(1); comments are gone by now, so a one-element numeric vector
         // from our own generator is indistinguishable — treat literally.
@@ -254,6 +269,22 @@ class Parser {
           }
           this.expect(')');
           return { call: { fn: 'aes', args, line: t.line } };
+        }
+        // position = position_nudge(x = 0.2, y = 0) — the one position
+        // that carries parameters the layer card has slots for — and
+        // guides(colour = guide_legend(nrow = 2)), the legend's key layout.
+        if (t.text === 'position_nudge' || t.text === 'guide_legend' || t.text === 'guide_colourbar' || t.text === 'guide_colorbar') {
+          this.next(); // (
+          const args: RArg[] = [];
+          if (this.peek()?.text !== ')') {
+            for (;;) {
+              args.push(this.parseArg());
+              if (this.peek()?.text === ',') { this.next(); continue; }
+              break;
+            }
+          }
+          this.expect(')');
+          return { call: { fn: t.text, args, line: t.line } };
         }
         throw new ParseError(
           `${t.text}(…) as an argument value is not supported — move aesthetics to the top-level aes()`,
@@ -301,6 +332,86 @@ function mapAes(call: RCall): Record<string, unknown> {
   return aes;
 }
 
+/**
+ * A layer's aes(colour = "Plan"): a constant mapped to colour, the layer's
+ * legend label. Other per-layer aesthetics have no ggpbi home yet.
+ */
+function layerLegendLabel(call: RCall): string {
+  const [arg, extra] = call.args;
+  if (!arg || extra || (arg.name !== 'colour' && arg.name !== 'color') || typeof arg.value !== 'string') {
+    throw new ParseError(
+      'per-layer aes() takes only a constant colour, aes(colour = "Label") — move other aesthetics to the top-level aes()',
+      (arg ?? { line: call.line }).line,
+    );
+  }
+  return arg.value;
+}
+
+/**
+ * scale_colour_manual(values = c(Actual = "#…")) over labelled layers and no
+ * Color field: the values are the layers' colours, each by its label.
+ * The scale is consumed when every value found its layer.
+ */
+function applyLayerColours(patch: CodePatch): void {
+  const scale = patch.scales?.color as { values?: unknown; breaks?: unknown } | undefined;
+  const labelled = patch.layers.filter(l => typeof l.opts.legendLabel === 'string');
+  const values = scale?.values;
+  const named = values && typeof values === 'object' && !Array.isArray(values)
+    ? values as Record<string, string>
+    : undefined;
+  if (named && labelled.length > 0 && !patch.aes?.color && !patch.aes?.fill) {
+    const used = new Set<string>();
+    for (const layer of labelled) {
+      const colour = named[layer.opts.legendLabel as string];
+      if (colour === undefined) continue;
+      used.add(layer.opts.legendLabel as string);
+      if (layer.opts.color === undefined) layer.opts.color = colour;
+    }
+    if (Object.keys(named).every(k => used.has(k))) {
+      const rest = { ...patch.scales };
+      delete rest.color;
+      if (Object.keys(rest).length > 0) patch.scales = rest;
+      else delete patch.scales;
+      return;
+    }
+  }
+  if (scale && scale.breaks !== undefined) {
+    throw new ParseError('scale_colour_manual(breaks = …) is only read for layer labels, aes(colour = "Label")', 1);
+  }
+}
+
+/**
+ * guides(colour = guide_legend(nrow = 2, byrow = TRUE, reverse = TRUE)):
+ * the key layout. ggpbi lays out every guide alike, so colour, color and
+ * fill all read into the one legend setting.
+ */
+function guideLegendArgs(call: RCall): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const arg of call.args) {
+    const v = arg.value;
+    const guide = v !== null && typeof v === 'object' && 'call' in v ? (v as { call: RCall }).call : undefined;
+    if (!['colour', 'color', 'fill'].includes(arg.name ?? '') || !guide || guide.fn !== 'guide_legend') {
+      throw new ParseError(
+        'guides() takes colour = guide_legend(…) or fill = guide_legend(…) — nrow, ncol, byrow and reverse',
+        arg.line,
+      );
+    }
+    for (const g of guide.args) {
+      if ((g.name === 'nrow' || g.name === 'ncol') && typeof g.value === 'number' && g.value >= 1) {
+        out[g.name] = Math.floor(g.value);
+      } else if ((g.name === 'byrow' || g.name === 'reverse') && typeof g.value === 'boolean') {
+        out[g.name] = g.value;
+      } else {
+        throw new ParseError(
+          `guide_legend(${g.name ?? '…'} = …) is not supported — nrow, ncol, byrow and reverse are`,
+          g.line,
+        );
+      }
+    }
+  }
+  return out;
+}
+
 function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
   let type = R_TO_GEOM[call.fn];
   const opts: Record<string, unknown> = {};
@@ -308,7 +419,8 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
     if (arg.name === null) {
       const v = arg.value;
       if (v !== null && typeof v === 'object' && 'call' in v && v.call.fn === 'aes') {
-        throw new ParseError('per-layer aes() is not supported yet — move it to the top-level aes()', arg.line);
+        opts.legendLabel = layerLegendLabel(v.call);
+        continue;
       }
       throw new ParseError(`${call.fn}() takes named arguments only in this dialect`, arg.line);
     }
@@ -320,6 +432,19 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
     }
     const key = R_OPT[arg.name] ?? arg.name;
     let value = arg.value;
+    if (key === 'position' && value !== null && typeof value === 'object'
+      && 'call' in value && value.call.fn === 'position_nudge') {
+      opts.position = 'nudge';
+      let positional = 0;
+      for (const a of value.call.args) {
+        const axis = a.name ?? ['x', 'y'][positional++];
+        if ((axis !== 'x' && axis !== 'y') || typeof a.value !== 'number') {
+          throw new ParseError('position_nudge() takes numbers x = and y =', a.line);
+        }
+        opts[axis === 'x' ? 'nudgeX' : 'nudgeY'] = a.value;
+      }
+      continue;
+    }
     if (key === 'shape' && typeof value === 'number') {
       const mapped = R_SHAPES[value];
       if (!mapped) throw new ParseError(`shape ${value} has no ggpbi equivalent`, arg.line);
@@ -331,7 +456,7 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
       value = mapped;
     }
     if (value !== null && typeof value === 'object'
-      && ('symbol' in value || 'formula' in value || 'call' in value)) {
+      && ('symbol' in value || 'formula' in value || 'call' in value || 'named' in value)) {
       throw new ParseError(
         `${call.fn}(${arg.name} = …) expects a constant — per-layer aes() is not supported yet`,
         arg.line,
@@ -381,6 +506,34 @@ function mapScale(call: RCall, patch: CodePatch): void {
     cfg[arg.name] = arg.value;
   }
   patch.scales = { ...(patch.scales ?? {}), [axis]: cfg };
+}
+
+/**
+ * scale_fill_manual(values = c(pos = "#2E7D32", neg = "#C62828")) and
+ * scale_colour_manual(…): colours by name or in level order.
+ */
+function mapManualScale(call: RCall, key: 'color' | 'fill', patch: CodePatch): void {
+  for (const arg of call.args) {
+    // breaks = c(…) orders constant labels; ggpbi keeps layer order anyway.
+    if (arg.name === 'breaks' && key === 'color') {
+      patch.scales = { ...(patch.scales ?? {}), color: { ...((patch.scales?.color as object) ?? {}), breaks: arg.value } };
+      continue;
+    }
+    if (arg.name !== 'values') {
+      throw new ParseError(`${call.fn}(${arg.name ?? '…'} = …) is not supported — only values = c(…)`, arg.line);
+    }
+    const v = arg.value;
+    let values: Record<string, string> | string[];
+    if (typeof v === 'string') values = [v];
+    else if (Array.isArray(v) && v.every(e => typeof e === 'string')) values = v as string[];
+    else if (v && typeof v === 'object' && 'named' in v
+      && Object.values(v.named).every(e => typeof e === 'string')) {
+      values = v.named as Record<string, string>;
+    } else {
+      throw new ParseError('values needs colours: c(pos = "#2E7D32", neg = "#C62828")', arg.line);
+    }
+    patch.scales = { ...(patch.scales ?? {}), [key]: { ...((patch.scales?.[key] as object) ?? {}), values } };
+  }
 }
 
 /**
@@ -478,6 +631,11 @@ export function parseR(code: string): ParseResult {
         mapScale(call, patch);
         continue;
       }
+      const manual = /^scale_(colou?r|fill)_manual$/.exec(call.fn);
+      if (manual) {
+        mapManualScale(call, manual[1] === 'fill' ? 'fill' : 'color', patch);
+        continue;
+      }
       if (call.fn === 'facet_wrap' || call.fn === 'facet_grid') {
         mapFacet(call, patch);
         continue;
@@ -508,6 +666,28 @@ export function parseR(code: string): ParseResult {
         patch.theme = {};
         continue;
       }
+      if (call.fn === 'theme') {
+        // Only the legend settings: everything else about the look lives
+        // in theme_ggpbi().
+        const legend: Record<string, unknown> = {};
+        for (const arg of call.args) {
+          if (arg.name === 'legend.position') legend.position = arg.value;
+          else if (arg.name === 'legend.position.inside') legend.positionInside = arg.value;
+          else if (arg.name === 'legend.justification' || arg.name === 'legend.justification.inside') legend.justification = arg.value;
+          else {
+            throw new ParseError(
+              `theme(${arg.name ?? '…'} = …) is not supported — legend.position, legend.position.inside and legend.justification are; the rest of the look is theme_ggpbi()`,
+              arg.line,
+            );
+          }
+        }
+        patch.legend = { ...(typeof patch.legend === 'object' ? patch.legend : {}), ...legend };
+        continue;
+      }
+      if (call.fn === 'guides') {
+        patch.legend = { ...(typeof patch.legend === 'object' ? patch.legend : {}), ...guideLegendArgs(call) };
+        continue;
+      }
       if (call.fn === 'labs') {
         for (const arg of call.args) {
           if (arg.name === 'subtitle' && typeof arg.value === 'string') {
@@ -526,6 +706,7 @@ export function parseR(code: string): ParseResult {
         call.line,
       );
     }
+    applyLayerColours(patch);
     return { ok: true, patch };
   } catch (e) {
     if (e instanceof ParseError) return { ok: false, error: e.message, line: e.line };
