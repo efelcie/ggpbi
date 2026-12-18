@@ -27,11 +27,13 @@ function rolesOf(role: string | string[]): Record<string, boolean> {
 /** One measure column in the Y well (or another value role). */
 export interface HarnessMeasure {
   name: string;
-  role?: string;
+  role?: string | string[];
   /** Numbers, or text for a text measure (a label in Tooltips). */
   values: Array<number | string | null>;
   /** Series group (a value of the Color field) when Color arrives as grouped series. */
   group?: string;
+  /** Cross-highlight: what Power BI sends when another visual selects (`null`: not selected). */
+  highlights?: Array<number | null>;
 }
 
 export interface HarnessUpdate {
@@ -118,10 +120,21 @@ export function renderVisual(update: HarnessUpdate): {
   document.body.appendChild(container);
   const host = createHost(update.locale, update.selected, update.allowInteractions ?? true, update.tooltips);
   const visual = new Visual({ element: container, host } as any);
+  visual.update(updateOptions(update) as any);
+  return { container, visual, host };
+}
+
+/** Run another update on a rendered visual, e.g. a selection arriving from another visual. */
+export function updateVisual(visual: Visual, update: HarnessUpdate): void {
+  visual.update(updateOptions(update) as any);
+}
+
+/** The VisualUpdateOptions the host builds for an update. */
+function updateOptions(update: HarnessUpdate) {
   const columns = [
     ...update.categories.map(c => ({ displayName: c.name, queryName: c.name, roles: rolesOf(c.role) })),
     ...update.measures.map(m => ({
-      displayName: m.name, queryName: m.name, roles: { [m.role ?? 'y']: true }, isMeasure: true,
+      displayName: m.name, queryName: m.name, roles: rolesOf(m.role ?? 'y'), isMeasure: true,
     })),
   ];
   const dataView = {
@@ -134,12 +147,11 @@ export function renderVisual(update: HarnessUpdate): {
       values: groupedValues(update),
     },
   };
-  visual.update({
+  return {
     dataViews: [dataView],
     viewport: { width: update.width ?? 640, height: update.height ?? 480 },
     type: 2,
-  } as any);
-  return { container, visual, host };
+  };
 }
 
 /**
@@ -165,10 +177,11 @@ export const solid = (color: unknown) => ({ solid: { color } });
 function groupedValues(update: HarnessUpdate) {
   const cols = update.measures.map(m => ({
     source: {
-      displayName: m.name, queryName: m.name, roles: { [m.role ?? 'y']: true },
+      displayName: m.name, queryName: m.name, roles: rolesOf(m.role ?? 'y'),
       ...(m.group !== undefined && { groupName: m.group }),
     },
     values: m.values,
+    ...(m.highlights && { highlights: m.highlights }),
   }));
   if (!update.seriesField) return Object.assign(cols, {});
   const names = [...new Set(update.measures.map(m => m.group))];

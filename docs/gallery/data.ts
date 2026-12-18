@@ -30,6 +30,9 @@ import type { DataPoint } from '../../src/types';
 //                six steps, with the running start and end of each bar.
 //   units        Invented: monthly actuals of two business units, a big
 //                one (north) and a small one (south), in thousands.
+//   salesScenarios  The `sales` months in long form, one row per month and
+//                scenario: plan (PL) every month, actual (AC) January to
+//                August, forecast (FC) September to December. Invented.
 
 /** Motor Trend car road tests, 1974 (32 cars). */
 export const mtcars: DataPoint[] = [
@@ -972,3 +975,16 @@ export const revenueMix: DataPoint[] = (() => {
     }));
   });
 })();
+
+/**
+ * The invented `sales` months as the year looks in late August, one row
+ * per month and scenario: plan (PL) for every month, actual (AC) for
+ * January to August and a forecast (FC) for the rest. `pl` holds the plan
+ * on PL rows, `acfc` the actual or forecast on the others; the other
+ * column is empty, so each bar layer draws only its own rows. The
+ * forecast reuses the `ac` figures — all of it is made up.
+ */
+export const salesScenarios: DataPoint[] = sales.flatMap(d => [
+  { month: d.month, monthNo: d.monthNo, scenario: 'PL', pl: d.pl, acfc: null },
+  { month: d.month, monthNo: d.monthNo, scenario: d.monthNo <= 8 ? 'AC' : 'FC', pl: null, acfc: d.ac },
+]);

@@ -22,6 +22,23 @@ export function plainValueText(v: unknown): string {
 /** Fallback value text for both axes. */
 export const PLAIN_VALUE_TEXT: MarkValueText = { x: plainValueText, y: plainValueText };
 
+/**
+ * The colour of one mark: a colour set on the layer wins over the Color
+ * mapping, as a ggplot2 parameter overrides the aesthetic
+ * (`geom_point(colour = "grey20")` ignores `aes(colour = …)`); otherwise
+ * the mapped level's colour; otherwise the geom's default.
+ */
+export function markColour(
+  set: string | undefined,
+  key: unknown,
+  scale: ((level: string) => string) | undefined,
+  fallback: string,
+): string {
+  if (set !== undefined) return set;
+  if (key !== undefined && key !== null && key !== '' && scale) return scale(String(key));
+  return fallback;
+}
+
 /** Default reference-line colour — near-black ink, like ggplot2 geom_hline/vline/abline. */
 export const REFLINE_DEFAULT_COLOR = '#333333';
 

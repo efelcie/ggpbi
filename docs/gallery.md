@@ -13,7 +13,8 @@ renders and that this page stays in sync.
 builder from the library, and a dataset from
 [`docs/gallery/data.ts`](gallery/data.ts) (verbatim copies of the classic R
 datasets `mtcars`, `iris`, `ToothGrowth`, `economics`, plus `sales`,
-twelve invented months, `bridge`, an invented profit bridge, `units`,
+twelve invented months, `salesScenarios`, the same months by scenario
+(actual, plan, forecast), `bridge`, an invented profit bridge, `units`,
 two invented business units, and `regions`, five invented regions (with
 `regionTable`, the same figures as a long table with a bar column), and
 `revenueMix`, invented revenue by year and product line, for the
@@ -21,7 +22,7 @@ business-chart samples):
 
 ```js
 import { ggpbi, themeDark, themeMinimal, themeBusiness } from 'ggpbi';
-import { mtcars, iris, toothGrowth, economics, sales, bridge, units, regions, regionTable, revenueMix } from './gallery/data';
+import { mtcars, iris, toothGrowth, economics, sales, bridge, salesScenarios, units, regions, regionTable, revenueMix } from './gallery/data';
 ```
 
 See the [guide](guide.md) for the full API.
@@ -64,6 +65,7 @@ See the [guide](guide.md) for the full API.
 - [The Power BI look](#the-power-bi-look)
 - [The same columns in the default theme](#the-same-columns-in-the-default-theme)
 - [Business-chart theme (theme_business)](#business-chart-theme-themebusiness)
+- [Actual, plan and forecast (scale_pattern_manual)](#actual-plan-and-forecast-scalepatternmanual)
 - [Text labels](#text-labels)
 - [Repelled labels (ggrepel)](#repelled-labels-ggrepel)
 - [Highlighting (gghighlight)](#highlighting-gghighlight)
@@ -1177,6 +1179,48 @@ ggpbi()
 ![Business-chart theme (theme_business)](gallery/theme-business.svg)
 
 > The Business-chart look from ordinary theme elements: white panel, no grid, no ticks, black ink and a solid category axis line (`axis.line.x`). Values are labelled at the bars, so the y axis drops its labels (`axis.text.y = element_blank()`, a scale setting in ggpbi). ggplot2 has no `theme_business()`; the R code spells it out. In Power BI: Theme → Preset *Business charts*, or the style preset of the same name. `sales` is invented data.
+
+## Actual, plan and forecast (scale_pattern_manual)
+
+**ggplot2**
+
+```r
+library(ggpattern)
+ggplot(sales_scenarios, aes(reorder(month, monthNo), fill = scenario, pattern = scenario)) +
+  geom_col_pattern(aes(y = pl), width = 0.55, colour = "#333333",
+                   position = position_nudge(x = -0.08)) +
+  geom_col_pattern(aes(y = acfc), width = 0.55, colour = "#333333",
+                   position = position_nudge(x = 0.08),
+                   pattern_angle = 45, pattern_colour = "black", pattern_fill = "black") +
+  scale_fill_manual(values = c(AC = "#404040", PL = "white", FC = "white")) +
+  scale_pattern_manual(values = c(AC = "none", PL = "none", FC = "stripe")) +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.ticks = element_blank(),
+        axis.line.x = element_line(colour = "black")) +
+  labs(x = NULL, y = NULL)
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(salesScenarios)
+  .aes({ x: 'month', y: 'acfc', fill: 'scenario', pattern: 'scenario' })
+  .layer({ geom: { type: 'col', width: 0.55, position: 'nudge', nudgeX: -0.08, strokeWidth: 1, alpha: 1 }, aes: { y: 'pl' } })
+  .layer({ geom: { type: 'col', width: 0.55, position: 'nudge', nudgeX: 0.08, strokeWidth: 1, alpha: 1 }, aes: { y: 'acfc' } })
+  .scale({
+    fill: { values: { AC: '#404040', PL: '#FFFFFF', FC: '#FFFFFF' } },
+    pattern: { values: { FC: 'stripe' } },
+  })
+  .theme(themeBusiness())
+  .labels(' ', ' ')
+  .size(640, 340)
+  .renderTo(el);
+```
+
+![Actual, plan and forecast (scale_pattern_manual)](gallery/scenario-pattern.svg)
+
+> Business-chart notation (IBCS) from general pieces: actual solid, plan outlined, forecast hatched. The scenario column drives both `fill` (a manual scale: dark grey for AC, white for PL and FC) and `pattern` (a manual pattern scale: stripes for FC; levels without a value stay plain); a 1 px outline on both layers draws the white bars. One field in Fill and Pattern gives one legend whose keys show the pattern. Plan sits behind, nudged left (`width` + `position_nudge()`); each layer draws the rows where its own value is present. In Power BI: month in X, `pl` and `acfc` (Sum) in Y, scenario in Fill **and** Pattern, two Bar layers with Width 0.55, Position Nudge −0.08 / 0.08 and Stroke width 1; Fill scale → Values `AC = #404040, PL = #FFFFFF, FC = #FFFFFF`, Pattern scale → Values `FC = stripe`; Theme preset *Business charts*. In R the stripes come from ggpattern, whose `pattern_spacing` counts in fractions of the panel, not px. `salesScenarios` is invented data.
 
 ## Text labels
 

@@ -1,5 +1,56 @@
 # ggpbi Development Log
 
+## 2026-12-19 - v0.12.0
+
+- **Fix:** The same measure in two wells, such as **Y** and **Label**, now
+  reaches both. Power BI sends it as one column, and only the first well
+  got the value: bars had no labels, and points sized by their own
+  measure all had one size.
+- **Fixed: colour on one layer.** A colour or fill mapped on a single
+  layer (`.layer({ aes: { color: 'series' } })`, ggplot2
+  `geom_text(aes(colour = series))`) was ignored: no scale trained on
+  it, so the layer fell back to its default colour. It now trains the
+  colour (fill) scale — manual values and a legend included — while the
+  other layers stay unmapped.
+- **Fixed: a colour set on a layer wins over the mapping on every geom**,
+  as the docs said and ggplot2 does (`geom_point(colour = "grey20")`).
+  Points, lines, areas, bars, segments, intervals, boxplots, histograms,
+  smooths, densities and line end marks let the Color (or, on bars, the
+  Fill) mapping win before; text already did. **Behaviour change in
+  Power BI:** a layer whose own Color is set no longer follows the Color
+  or Fill well. Clear the layer colour to get the mapped colours back.
+- A selection in another visual on the page shows in ggpbi visuals, as in
+  Power BI's own visuals: the selected share is drawn solid over the
+  faded full mark. Bars, stacked and filled bars, counted and summed bars,
+  histogram bins, lines and areas draw the share with the same geometry;
+  points, labels (stacked labels too), segments, point ranges, line
+  ranges, error bars and crossbars keep their look or fade per row;
+  boxplots, violins, densities and smooths keep or fade as a whole.
+  The faded part follows the Selection card (Fade or Grey, Fade to), a
+  tooltip adds a *Selected* row, and a click in the visual itself still
+  wins. Before, ggpbi declared highlight support but ignored it, so a
+  selection elsewhere showed nothing at all.
+- A new **Pattern** well and **Pattern scale** card bring ggpattern's
+  `aes(pattern =)` and `scale_pattern_manual()`: bars (`bar`, `col`,
+  stacked, dodged, nudged) and crossbars draw stripes or crosshatch per
+  level over their own fill — `FC = stripe, PL = none`; levels without a
+  value stay plain, and without values the levels take `none`, `stripe`,
+  `crosshatch` in turn. Business-chart notation (IBCS) needs no switch:
+  actual solid, plan outlined, forecast hatched come from a scenario
+  field in Fill and Pattern. Layer parameters `patternAngle` (45),
+  `patternSpacing` (6 px), `patternDensity` (0.35) and `patternColour`
+  (the theme ink) sit in the layer card's new **Pattern** group. The same
+  field in Fill (or Color) and Pattern gives one legend whose keys show
+  the pattern; a pattern field of its own gets its own guide. Patterns
+  are SVG `<pattern>` elements, one per combination, with ids unique on
+  the page. The code views write and read `.aes({ pattern })`,
+  `.scale({ pattern: { values } })`, `geom_col_pattern(pattern_angle =
+  …)` and `scale_pattern_manual(values = c(…))`. **Stroke width** now
+  also shows for bar layers (bars draw an outline once it is set). Areas
+  do not draw patterns yet. New gallery sample *Actual, plan and
+  forecast* on an invented `salesScenarios` table, also on the demo page
+  *Gallery: Business Charts (Scenarios)*. #351
+
 ## 2026-12-18 - v0.11.0
 
 - **Labels at the data** (IBCS SI 3.1, UN 2.3): a text layer stacks like

@@ -26,6 +26,14 @@ export interface PositionedPoint extends BoundPoint {
   /** Dodge: use padding between sub-bars (dodge2). */
   _dodgePadded?: boolean;
   /**
+   * Cross-highlight, stack/fill: the selected share's edges in data
+   * coordinates. Set only on the first point of each series block
+   * (category × group|colour × sign) with a non-zero share, clamped to the
+   * block: one consolidated share per series, not stripes per row.
+   */
+  _s0?: number;
+  _s1?: number;
+  /**
    * Stacked or filled text: the value before stacking moved the position
    * (the label and the tooltip still show it).
    */
@@ -49,11 +57,14 @@ export function applyDodge(
   points: BoundPoint[],
   padded: boolean = false,
 ): PositionedPoint[] {
-  // Groups are the colour × fill combinations, like ggplot2 grouping by
-  // every discrete aesthetic.
-  const groupKey = (d: BoundPoint) => d.fill === undefined
-    ? String(d.color ?? '__none__')
-    : `${String(d.color ?? '__none__')}\u0000${String(d.fill)}`;
+  // Groups are the colour × fill × pattern combinations, like ggplot2
+  // grouping by every discrete aesthetic.
+  const groupKey = (d: BoundPoint) => {
+    let key = String(d.color ?? '__none__');
+    if (d.fill !== undefined) key += `\u0000${String(d.fill)}`;
+    if (d.pattern !== undefined) key += `\u0001${String(d.pattern)}`;
+    return key;
+  };
   const colorGroups = Array.from(new Set(points.map(groupKey)));
   const nColors = colorGroups.length;
 
@@ -82,7 +93,8 @@ export function applyStack(
 ): PositionedPoint[] {
   const isHorizontal = orientation === 'y';
   const catKey = (d: BoundPoint) => String(isHorizontal ? d.y : d.x);
-  const seriesKey = (d: BoundPoint) => `${String(d.group ?? '')}|${String(d.color ?? '')}|${String(d.fill ?? '')}`;
+  const seriesKey = (d: BoundPoint) =>
+    `${String(d.group ?? '')}|${String(d.color ?? '')}|${String(d.fill ?? '')}|${String(d.pattern ?? '')}`;
 
   // Group by category
   const groups = new Map<string, BoundPoint[]>();
@@ -114,9 +126,14 @@ export function applyStack(
     pointIndex.set(points[i], i);
   }
 
+  // Cross-highlight: the value share of a point (x when horizontal).
+  const shareOfPoint = (d: BoundPoint) => (isHorizontal ? d.hl?.x : d.hl?.y);
+
   for (const [, group] of groups) {
     let cumPos = 0;
     let cumNeg = 0;
+    // Series blocks of this category (series × sign), for the share.
+    const blocks = new Map<string, { first: number; base: number; end: number; sum: number | null }>();
 
     for (const d of group) {
       const val = Number(isHorizontal ? d.x : d.y);
@@ -130,6 +147,7 @@ export function applyStack(
         continue;
       }
 
+      const base = val >= 0 ? cumPos : cumNeg;
       if (val >= 0) {
         result[idx] = { ...d, _v0: cumPos, _v1: cumPos + val };
         cumPos += val;
@@ -137,6 +155,28 @@ export function applyStack(
         result[idx] = { ...d, _v0: cumNeg + val, _v1: cumNeg };
         cumNeg += val;
       }
+
+      if (d.hl) {
+        const key = `${seriesKey(d)}|${val >= 0 ? '+' : '-'}`;
+        let block = blocks.get(key);
+        if (!block) blocks.set(key, block = { first: idx, base, end: base, sum: null });
+        block.end = val >= 0 ? cumPos : cumNeg;
+        const share = shareOfPoint(d);
+        if (share != null && Number.isFinite(share)) block.sum = (block.sum ?? 0) + share;
+      }
+    }
+
+    // One share per block, from the block's base, clamped to the block.
+    // A non-additive measure (an average) can exceed its value.
+    for (const block of blocks.values()) {
+      if (block.sum == null || block.sum === 0) continue;
+      const lo = Math.min(block.base, block.end);
+      const hi = Math.max(block.base, block.end);
+      const tip = Math.min(hi, Math.max(lo, block.base + block.sum));
+      if (tip === block.base) continue;
+      const p = result[block.first];
+      p._s0 = Math.min(block.base, tip);
+      p._s1 = Math.max(block.base, tip);
     }
   }
 
@@ -175,8 +215,20 @@ export function applyFill(
     if (v0 < 0) negTotal.set(key, Math.min(negTotal.get(key) ?? 0, v0));
   }
 
+  // Cross-highlight: share edges divide by the same totals as the
+  // segments, by the share's own sign.
+  const withShare = (d: PositionedPoint, out: PositionedPoint): PositionedPoint => {
+    if (d._s0 == null || d._s1 == null) return out;
+    const key = catKey(d);
+    const total = d._s1 > 0 ? (posTotal.get(key) ?? 0) : Math.abs(negTotal.get(key) ?? 0);
+    if (total === 0) return out;
+    return { ...out, _s0: d._s0 / total, _s1: d._s1 / total };
+  };
+
   // Normalize
-  return stacked.map(d => {
+  return stacked.map(d => withShare(d, normalized(d)));
+
+  function normalized(d: PositionedPoint): PositionedPoint {
     const key = catKey(d);
     const v0 = d._v0!;
     const v1 = d._v1!;
@@ -194,7 +246,7 @@ export function applyFill(
     }
     // Zero or mixed — leave as-is (shouldn't happen with standard stacking)
     return d;
-  });
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@
 
 import type { BoundPoint } from './bind-data';
 import type { SelectBy, SeriesAes } from './mark-rows';
+import type { PatternType } from './types';
 
 /**
  * Width of the invisible hit path drawn along thin series lines, in px:
@@ -19,6 +20,13 @@ import type { SelectBy, SeriesAes } from './mark-rows';
  * 1 px line can be tapped on a phone.
  */
 export const HIT_WIDTH = 24;
+
+/**
+ * Class of a cross-highlight share node: the part of a mark selected in
+ * another visual, drawn solid over the faded mark. Deliberately not
+ * `ggpbi-bar`, which drives tooltips, focus, high contrast and drilldown.
+ */
+export const CROSS_HIGHLIGHT_SHARE_CLASS = 'ggpbi-xhl-share';
 
 // ---------------------------------------------------------------------------
 // Style — shared visual properties for all nodes
@@ -33,6 +41,29 @@ export interface NodeStyle {
   strokeLinejoin?: string;
   strokeMiterlimit?: number;
   opacity?: number;
+  /**
+   * A fill pattern over `fill` (aes.pattern). The renderer turns it into
+   * an SVG `<pattern>` in `<defs>` — `fill` stays the background colour
+   * under the stripes — and points the mark's fill at it.
+   */
+  pattern?: PatternFill;
+}
+
+/**
+ * A resolved fill pattern: what to draw, not where it lives. The renderer
+ * keeps one `<pattern>` per distinct combination of these values and the
+ * mark's fill colour.
+ */
+export interface PatternFill {
+  type: 'stripe' | 'crosshatch';
+  /** Degrees, counter-clockwise from horizontal. */
+  angle: number;
+  /** Distance between stripe centres, px. */
+  spacing: number;
+  /** Stripe width as a fraction of the spacing (0–1). */
+  density: number;
+  /** Stripe colour. */
+  colour: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -65,6 +96,14 @@ interface BaseNode {
   selectAes?: SeriesAes[];
   /** Accessibility attributes. */
   aria?: AriaAttrs;
+  /**
+   * Cross-highlight role (a selection made in another visual):
+   * - `out`   — a mark whose full extent takes the faded look;
+   * - `share` — the selected part drawn solid over it. Never takes the
+   *             pointer, carries no `data-select` and no aria.
+   * Unset when no cross-highlight is active.
+   */
+  crossHighlight?: 'out' | 'share';
 }
 
 export interface RectNode extends BaseNode {
@@ -154,6 +193,10 @@ export interface PanelSharedState {
   valueText?: MarkValueText;
   /** The fill scale (aes.fill): bars fill by it when the fill aesthetic is mapped. */
   fillScale?: (level: string) => string;
+  /** The pattern scale (aes.pattern): bars and crossbars hatch by it. */
+  patternScale?: (level: string) => PatternType;
+  /** Default stripe colour, the theme's ink. */
+  patternInk?: string;
 }
 
 /** One axis's value as a mark's accessible name reads it. */

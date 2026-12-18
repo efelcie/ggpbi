@@ -29,6 +29,13 @@
       "description": "Fill colour by a field or measure, ggplot2 aes(fill =). Bars fill by it; colours come from the Fill scale card (scale_fill_manual) or the palette. A measure returning text (\"pos\"/\"neg\") colours by sign."
     },
     {
+      "name": "pattern",
+      "kind": "GroupingOrMeasure",
+      "displayName": "Pattern",
+      "displayNameKey": "Visual_Pattern",
+      "description": "Fill pattern by a field or measure, ggpattern aes(pattern =). Bars and crossbars hatch by it; patterns come from the Pattern scale card (none, stripe, crosshatch). A measure returning text (\"AC\", \"FC\") hatches by scenario."
+    },
+    {
       "name": "size",
       "kind": "GroupingOrMeasure",
       "displayName": "Size",
@@ -91,6 +98,9 @@
           },
           "fill": {
             "max": 1
+          },
+          "pattern": {
+            "max": 1
           }
         }
       ],
@@ -115,6 +125,11 @@
             {
               "for": {
                 "in": "fill"
+              }
+            },
+            {
+              "for": {
+                "in": "pattern"
               }
             },
             {
@@ -171,6 +186,11 @@
               {
                 "bind": {
                   "to": "fill"
+                }
+              },
+              {
+                "bind": {
+                  "to": "pattern"
                 }
               },
               {
@@ -590,6 +610,38 @@
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
           "type": {
             "numeric": true
+          }
+        },
+        "patternAngle": {
+          "displayName": "Pattern angle",
+          "description": "Bars and crossbars with a Pattern field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternSpacing": {
+          "displayName": "Pattern spacing",
+          "description": "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternDensity": {
+          "displayName": "Pattern density",
+          "description": "Stripe width as a fraction of the spacing, 0 to 1 (ggpattern pattern_density). Default 0.35.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternColour": {
+          "displayName": "Pattern color",
+          "description": "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
           }
         },
         "stackVjust": {
@@ -1232,6 +1284,38 @@
             "numeric": true
           }
         },
+        "patternAngle": {
+          "displayName": "Pattern angle",
+          "description": "Bars and crossbars with a Pattern field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternSpacing": {
+          "displayName": "Pattern spacing",
+          "description": "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternDensity": {
+          "displayName": "Pattern density",
+          "description": "Stripe width as a fraction of the spacing, 0 to 1 (ggpattern pattern_density). Default 0.35.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternColour": {
+          "displayName": "Pattern color",
+          "description": "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
         "stackVjust": {
           "displayName": "Place in segment",
           "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
@@ -1870,6 +1954,38 @@
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
           "type": {
             "numeric": true
+          }
+        },
+        "patternAngle": {
+          "displayName": "Pattern angle",
+          "description": "Bars and crossbars with a Pattern field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternSpacing": {
+          "displayName": "Pattern spacing",
+          "description": "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternDensity": {
+          "displayName": "Pattern density",
+          "description": "Stripe width as a fraction of the spacing, 0 to 1 (ggpattern pattern_density). Default 0.35.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternColour": {
+          "displayName": "Pattern color",
+          "description": "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
           }
         },
         "stackVjust": {
@@ -2512,6 +2628,38 @@
             "numeric": true
           }
         },
+        "patternAngle": {
+          "displayName": "Pattern angle",
+          "description": "Bars and crossbars with a Pattern field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternSpacing": {
+          "displayName": "Pattern spacing",
+          "description": "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternDensity": {
+          "displayName": "Pattern density",
+          "description": "Stripe width as a fraction of the spacing, 0 to 1 (ggpattern pattern_density). Default 0.35.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternColour": {
+          "displayName": "Pattern color",
+          "description": "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
         "stackVjust": {
           "displayName": "Place in segment",
           "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
@@ -3152,6 +3300,38 @@
             "numeric": true
           }
         },
+        "patternAngle": {
+          "displayName": "Pattern angle",
+          "description": "Bars and crossbars with a Pattern field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternSpacing": {
+          "displayName": "Pattern spacing",
+          "description": "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternDensity": {
+          "displayName": "Pattern density",
+          "description": "Stripe width as a fraction of the spacing, 0 to 1 (ggpattern pattern_density). Default 0.35.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternColour": {
+          "displayName": "Pattern color",
+          "description": "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
         "stackVjust": {
           "displayName": "Place in segment",
           "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
@@ -3790,6 +3970,38 @@
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
           "type": {
             "numeric": true
+          }
+        },
+        "patternAngle": {
+          "displayName": "Pattern angle",
+          "description": "Bars and crossbars with a Pattern field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternSpacing": {
+          "displayName": "Pattern spacing",
+          "description": "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternDensity": {
+          "displayName": "Pattern density",
+          "description": "Stripe width as a fraction of the spacing, 0 to 1 (ggpattern pattern_density). Default 0.35.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "patternColour": {
+          "displayName": "Pattern color",
+          "description": "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
           }
         },
         "stackVjust": {
@@ -4555,6 +4767,18 @@
         "values": {
           "displayName": "Values",
           "description": "Colour per level: \"pos = #2E7D32, neg = #C62828\", or colours in level order. Levels without a colour are grey (#7F7F7F). Empty = report palette.",
+          "type": {
+            "text": true
+          }
+        }
+      }
+    },
+    "scalePattern": {
+      "displayName": "Pattern scale",
+      "properties": {
+        "values": {
+          "displayName": "Values",
+          "description": "Pattern per level: \"FC = stripe, PL = none\" (none, stripe, crosshatch), or patterns in level order. Levels without a pattern are plain. Empty = none, stripe, crosshatch in level order.",
           "type": {
             "text": true
           }

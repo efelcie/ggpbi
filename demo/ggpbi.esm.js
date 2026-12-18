@@ -5285,6 +5285,66 @@ function formatBreaksAs(breaks, format2, opts = {}) {
   }
 }
 
+// src/cross-highlight.ts
+var HIGHLIGHT_VALUES = /* @__PURE__ */ Symbol("ggpbi.highlightValues");
+function highlightValuesOf(row) {
+  const own = row[HIGHLIGHT_VALUES];
+  return own && typeof own === "object" ? own : void 0;
+}
+function hasCrossHighlight(rows) {
+  return rows.some((r) => highlightValuesOf(r) !== void 0);
+}
+function isRowHighlighted(row) {
+  const map2 = highlightValuesOf(row);
+  if (!map2) return false;
+  for (const key in map2) if (map2[key] != null) return true;
+  return false;
+}
+function setHighlightValues(row, map2) {
+  row[HIGHLIGHT_VALUES] = map2;
+}
+function shareOf(row, field) {
+  const map2 = highlightValuesOf(row);
+  if (!map2) return void 0;
+  if (Object.prototype.hasOwnProperty.call(map2, field)) return map2[field];
+  const value = row[field];
+  if (typeof value !== "number" || !Number.isFinite(value)) return void 0;
+  return isRowHighlighted(row) ? value : null;
+}
+function countShare(rows, weightField) {
+  let n = 0;
+  let any = false;
+  for (const row of rows) {
+    if (!isRowHighlighted(row)) continue;
+    any = true;
+    n += weightField ? Number(row[weightField]) || 0 : 1;
+  }
+  return any ? n : null;
+}
+function sumShare(rows, field) {
+  let sum = 0;
+  let any = false;
+  for (const row of rows) {
+    const s = shareOf(row, field);
+    if (s == null || !Number.isFinite(s)) continue;
+    any = true;
+    sum += s;
+  }
+  return any ? sum : null;
+}
+function crossHighlightShareOf(datum2, aes) {
+  const map2 = highlightValuesOf(datum2);
+  if (!map2) return void 0;
+  const own = (field) => !!field && Object.prototype.hasOwnProperty.call(map2, field);
+  const ownX = own(aes.x);
+  const ownY = own(aes.y);
+  return {
+    x: aes.x && !(ownY && !ownX) ? shareOf(datum2, aes.x) : void 0,
+    y: aes.y && !(ownX && !ownY) ? shareOf(datum2, aes.y) : void 0,
+    on: isRowHighlighted(datum2)
+  };
+}
+
 // src/bind-data.ts
 function validateAes(data, aes, geomTypes) {
   const isBoxplotOnly = geomTypes != null && geomTypes.length > 0 && geomTypes.every((t2) => t2 === "boxplot");
@@ -5315,6 +5375,7 @@ function bindData(data, aes) {
     if (aes.shape) bound.shape = datum2[aes.shape];
     if (aes.alpha) bound.alpha = datum2[aes.alpha];
     if (aes.fill) bound.fill = datum2[aes.fill];
+    if (aes.pattern) bound.pattern = datum2[aes.pattern];
     if (aes.label) bound.label = datum2[aes.label];
     if (aes.weight) bound.weight = datum2[aes.weight];
     if (aes.group) bound.group = datum2[aes.group];
@@ -5326,6 +5387,8 @@ function bindData(data, aes) {
     if (aes.ymax) bound.ymax = datum2[aes.ymax];
     if (aes.xintercept) bound.xintercept = datum2[aes.xintercept];
     if (aes.yintercept) bound.yintercept = datum2[aes.yintercept];
+    const hl = crossHighlightShareOf(datum2, aes);
+    if (hl) bound.hl = hl;
     return bound;
   });
 }
@@ -5339,6 +5402,11 @@ function plainValueText(v) {
   return String(v);
 }
 var PLAIN_VALUE_TEXT = { x: plainValueText, y: plainValueText };
+function markColour(set3, key, scale, fallback) {
+  if (set3 !== void 0) return set3;
+  if (key !== void 0 && key !== null && key !== "" && scale) return scale(String(key));
+  return fallback;
+}
 var REFLINE_DEFAULT_COLOR = "#333333";
 function sortByX(points) {
   return [...points].sort((a, b) => {
@@ -5502,8 +5570,7 @@ function mulberry32(seed) {
   };
 }
 function resolveColour(d, colorScale, defaultColor) {
-  if (d.color && colorScale) return colorScale(d.color);
-  return defaultColor;
+  return markColour(void 0, d.color, colorScale, defaultColor);
 }
 function svgFill(d, colorScale, defaultColor, defaultFill, defaultShape) {
   const cat = getShapeInfo(d.shape ?? defaultShape).category;
@@ -5551,6 +5618,7 @@ function pointsToScene(points, xScale, yScale, config, colorScale, valueText = P
   const defaultSize = config.size ?? 4;
   const defaultAlpha = config.alpha ?? 0.8;
   const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
+  const markScale = config.color !== void 0 ? void 0 : colorScale;
   const defaultShape = config.shape ?? "circle";
   const defaultFill = config.fill ?? "#FFFFFF";
   const defaultStrokeWidth = config.strokeWidth ?? 0.5;
@@ -5582,8 +5650,8 @@ function pointsToScene(points, xScale, yScale, config, colorScale, valueText = P
     const xPos = xScale(d.x) + xBandOffset + (isJitter ? jitterXOffsets[i] : 0);
     const yPos = yScale(d.y) + yBandOffset + (isJitter ? jitterYOffsets[i] : 0);
     const pathD = symbolGen(d) ?? "";
-    const fill2 = svgFill(d, colorScale, defaultColor, defaultFill, defaultShape);
-    const stroke = svgStroke(d, colorScale, defaultColor, defaultShape);
+    const fill2 = svgFill(d, markScale, defaultColor, defaultFill, defaultShape);
+    const stroke = svgStroke(d, markScale, defaultColor, defaultShape);
     const strokeWidth = svgStrokeWidth(d, defaultStrokeWidth, defaultShape);
     const opacity = d.alpha ?? defaultAlpha;
     const style = { fill: fill2, opacity };
@@ -5607,14 +5675,88 @@ function pointsToScene(points, xScale, yScale, config, colorScale, valueText = P
 
 // src/scene-types.ts
 var HIT_WIDTH = 24;
+var CROSS_HIGHLIGHT_SHARE_CLASS = "ggpbi-xhl-share";
+
+// src/geoms/shares.ts
+function zeroPx(valScale, isHorizontal) {
+  try {
+    return valScale(0);
+  } catch {
+    return isHorizontal ? 0 : valScale.range()[0];
+  }
+}
+function barShares(bases, valScale, isHorizontal, position, selectedFill) {
+  const stacked = position === "stack" || position === "fill";
+  let zero3;
+  const shares = [];
+  for (const base2 of bases) {
+    const d = base2.data;
+    if (!d?.hl) continue;
+    base2.crossHighlight = "out";
+    let a;
+    let b;
+    if (stacked) {
+      if (d._s0 == null || d._s1 == null) continue;
+      a = valScale(d._s0);
+      b = valScale(d._s1);
+    } else {
+      const share = isHorizontal ? d.hl.x : d.hl.y;
+      if (share == null || !Number.isFinite(share) || share === 0) continue;
+      zero3 ??= zeroPx(valScale, isHorizontal);
+      a = zero3;
+      b = valScale(share);
+    }
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    const lo = Math.min(a, b);
+    const extent2 = Math.abs(a - b);
+    shares.push({
+      type: "rect",
+      class: CROSS_HIGHLIGHT_SHARE_CLASS,
+      crossHighlight: "share",
+      x: isHorizontal ? lo : base2.x,
+      y: isHorizontal ? base2.y : lo,
+      width: isHorizontal ? extent2 : base2.width,
+      height: isHorizontal ? base2.height : extent2,
+      style: { ...base2.style, ...selectedFill && { fill: selectedFill } }
+    });
+  }
+  return shares;
+}
+function highlightRuns(sorted, valid) {
+  const runs = [];
+  let run = [];
+  for (const p of sorted) {
+    const share = p.hl?.y;
+    if (share != null && Number.isFinite(share) && valid(p)) {
+      run.push(p);
+    } else if (run.length > 0) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+}
+function sharePath(d, style) {
+  return { type: "path", class: CROSS_HIGHLIGHT_SHARE_CLASS, crossHighlight: "share", d, style };
+}
+function shareDot(x2, y2, lineWidth, style) {
+  const r = Math.max(3, lineWidth);
+  return {
+    ...sharePath(Symbol2(circle_default, Math.PI * r * r)() ?? "", style),
+    transform: `translate(${x2},${y2})`
+  };
+}
 
 // src/geoms/line.ts
+function isNAPoint(p) {
+  return p.x == null || p.y == null || typeof p.x === "number" && isNaN(p.x) || typeof p.y === "number" && isNaN(p.y);
+}
 function splitAtNA(points) {
   const segments = [];
   let current = [];
   for (const p of points) {
-    const isNA = p.x == null || p.y == null || typeof p.x === "number" && isNaN(p.x) || typeof p.y === "number" && isNaN(p.y);
-    if (isNA) {
+    if (isNAPoint(p)) {
       if (current.length > 0) {
         segments.push(current);
         current = [];
@@ -5639,6 +5781,8 @@ function linesToScene(points, xScale, yScale, config, colorScale) {
   const yBandOffset = bandOffset(yScale);
   const isBandY = typeof yScale.bandwidth === "function";
   const line = line_default().x((d) => xScale(d.x) + xBandOffset).y((d) => yScale(d.y) + yBandOffset);
+  const shareLine = line_default().x((d) => xScale(d.x) + xBandOffset).y((d) => yScale(d.hl.y) + yBandOffset);
+  const shareNodes = [];
   const buildStyle = (color2) => {
     const style = {
       fill: "none",
@@ -5705,6 +5849,25 @@ function linesToScene(points, xScale, yScale, config, colorScale) {
       }
       arrowCounter++;
     }
+    if (pts.some((p) => p.hl)) {
+      for (const n of nodes) n.crossHighlight = "out";
+      const runSource = config.naRm ? segments[0] ?? [] : sorted;
+      const drawable = (p) => !isNAPoint(p) && Number.isFinite(yScale(p.hl.y));
+      for (const run of highlightRuns(runSource, drawable)) {
+        if (run.length >= 2) {
+          const d = shareLine(run);
+          if (d) shareNodes.push(sharePath(d, buildStyle(color2)));
+        } else {
+          const p = run[0];
+          shareNodes.push(shareDot(
+            xScale(p.x) + xBandOffset,
+            yScale(p.hl.y) + yBandOffset,
+            strokeWidth,
+            { fill: color2, opacity: defaultAlpha }
+          ));
+        }
+      }
+    }
     return nodes;
   };
   const hasColor = points.some((p) => p.color !== void 0);
@@ -5720,10 +5883,39 @@ function linesToScene(points, xScale, yScale, config, colorScale) {
   const groups2 = group(points, groupKey);
   for (const groupPoints of groups2.values()) {
     const first = groupPoints[0];
-    const color2 = hasColor && first.color !== void 0 && colorScale ? colorScale(String(first.color)) : defaultColor;
+    const color2 = markColour(config.color, hasColor ? first.color : void 0, colorScale, defaultColor);
     result.push(...buildSegments(groupPoints, color2));
   }
-  return result;
+  return shareNodes.length > 0 ? [...result, ...shareNodes] : result;
+}
+
+// src/pattern.ts
+var DEFAULT_PATTERN_ANGLE = 45;
+var DEFAULT_PATTERN_SPACING = 6;
+var DEFAULT_PATTERN_DENSITY = 0.35;
+var DEFAULT_PATTERN_COLOUR = "#333333";
+var PATTERN_GEOMS = /* @__PURE__ */ new Set(["bar", "col", "crossbar"]);
+function resolvePatternFill(type2, params, ink) {
+  const num = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const spacing = num(params.patternSpacing, DEFAULT_PATTERN_SPACING);
+  const density2 = num(params.patternDensity, DEFAULT_PATTERN_DENSITY);
+  return {
+    type: type2,
+    angle: num(params.patternAngle, DEFAULT_PATTERN_ANGLE),
+    // Below 2 px a tile no longer reads as stripes.
+    spacing: Math.max(2, spacing),
+    density: Math.min(1, Math.max(0.05, density2)),
+    colour: params.patternColour || ink || DEFAULT_PATTERN_COLOUR
+  };
+}
+function patternFillFor(d, params, patternScale, ink) {
+  if (!patternScale || d.pattern === void 0 || d.pattern === null) return void 0;
+  const type2 = patternScale(String(d.pattern));
+  if (type2 !== "stripe" && type2 !== "crosshatch") return void 0;
+  return resolvePatternFill(type2, params, ink);
+}
+function patternKey(pattern, background) {
+  return [pattern.type, pattern.angle, pattern.spacing, pattern.density, pattern.colour, background ?? "none"].join("|");
 }
 
 // src/geoms/bar.ts
@@ -5734,7 +5926,7 @@ function computeBarStyle(d, config, colorScale, fillScale) {
   const strokeWidth = config.strokeWidth ?? 0;
   const dasharray = linetypeToDasharray(config.linetype);
   const hasFill = d.fill !== void 0 && d.fill !== null && !!fillScale;
-  const fill2 = hasFill ? fillScale(String(d.fill)) : d.color && colorScale ? colorScale(d.color) : defaultColor;
+  const fill2 = config.color !== void 0 ? config.color : hasFill ? fillScale(String(d.fill)) : markColour(void 0, d.color, colorScale, defaultColor);
   const opacity = d.alpha ?? defaultAlpha;
   const style = { fill: fill2, opacity };
   if (stroke) {
@@ -5764,7 +5956,7 @@ function barAriaLabel(d, isHorizontal, position, valueText) {
   const value = position === "fill" && d._v0 != null && d._v1 != null ? Math.sign(Number(raw)) * Math.abs(d._v1 - d._v0) : raw;
   return isHorizontal ? `${valueText.y(d.y)}: ${valueText.x(value)}` : `${valueText.x(d.x)}: ${valueText.y(value)}`;
 }
-function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, valueText = PLAIN_VALUE_TEXT, fillScale) {
+function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, valueText = PLAIN_VALUE_TEXT, fillScale, pattern) {
   const isHorizontal = config.orientation === "y";
   const barPoints = filterNA(
     points,
@@ -5816,6 +6008,8 @@ function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, val
   for (const d of barPoints) {
     const style = computeBarStyle(d, config, colorScale, fillScale);
     if (config.lastFill && isLast(d)) style.fill = config.lastFill;
+    const hatch = patternFillFor(d, config, pattern?.patternScale, pattern?.patternInk);
+    if (hatch) style.pattern = hatch;
     const aria = { role: "listitem", tabindex: "0", label: barAriaLabel(d, isHorizontal, position, valueText) };
     let x2, y2, width, height;
     if (position === "dodge" || position === "dodge2") {
@@ -5861,7 +6055,7 @@ function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, val
     }
     nodes.push({ type: "rect", class: "ggpbi-bar", select: "row", x: x2, y: y2, width, height, style, aria, data: d });
   }
-  return nodes;
+  return [...nodes, ...barShares(nodes, valScale, isHorizontal, position, config.selectedFill)];
 }
 
 // src/geoms/area.ts
@@ -5875,6 +6069,10 @@ function areaToScene(points, xScale, yScale, config, colorScale) {
   const outlineWidth = config.size;
   const upper = line_default().x((d) => xScale(d.x) + bw).y((d) => yScale(d.y));
   const dasharray = linetypeToDasharray(config.linetype, outlineWidth);
+  const shareArea = area_default().x((d) => xScale(d.x) + bw).y0(yScale(0)).y1((d) => yScale(d.hl.y));
+  const shareUpper = line_default().x((d) => xScale(d.x) + bw).y((d) => yScale(d.hl.y));
+  const finite = (p) => Number.isFinite(xScale(p.x)) && Number.isFinite(yScale(p.y));
+  const shareNodes = [];
   const buildNodes = (pts, color2) => {
     const sorted = sortByX(pts);
     const pathD = area(sorted) ?? "";
@@ -5892,22 +6090,43 @@ function areaToScene(points, xScale, yScale, config, colorScale) {
       data: sorted[0]
       // first point as representative
     }];
-    if (outlineWidth !== void 0 && outlineWidth > 0) {
+    const outlineStyle = {
+      fill: "none",
+      stroke: color2,
+      strokeWidth: outlineWidth,
+      strokeLinejoin: "round",
+      ...dasharray && { strokeDasharray: dasharray }
+    };
+    const hasOutline = outlineWidth !== void 0 && outlineWidth > 0;
+    if (hasOutline) {
       nodes.push({
         type: "path",
         class: "ggpbi-area-outline",
         select: "group",
         hitWidth: HIT_WIDTH,
         d: upper(sorted) ?? "",
-        style: {
-          fill: "none",
-          stroke: color2,
-          strokeWidth: outlineWidth,
-          strokeLinejoin: "round",
-          ...dasharray && { strokeDasharray: dasharray }
-        },
+        style: outlineStyle,
         data: sorted[0]
       });
+    }
+    if (sorted.some((p) => p.hl)) {
+      for (const n of nodes) n.crossHighlight = "out";
+      for (const run of highlightRuns(sorted, finite)) {
+        if (run.length >= 2) {
+          const d = shareArea(run);
+          if (d) shareNodes.push(sharePath(d, { ...style }));
+          const o = hasOutline ? shareUpper(run) : null;
+          if (o) shareNodes.push(sharePath(o, { ...outlineStyle }));
+        } else {
+          const p = run[0];
+          shareNodes.push(shareDot(
+            xScale(p.x) + bw,
+            yScale(p.hl.y),
+            outlineWidth ?? 0,
+            { fill: color2, opacity: defaultAlpha }
+          ));
+        }
+      }
     }
     return nodes;
   };
@@ -5915,13 +6134,13 @@ function areaToScene(points, xScale, yScale, config, colorScale) {
   const groups2 = groupByColor(areaPoints);
   if (groups2) {
     groups2.forEach((groupPoints, key) => {
-      const color2 = colorScale ? colorScale(String(key)) : defaultColor;
+      const color2 = markColour(config.color, key, colorScale, defaultColor);
       result.push(...buildNodes(groupPoints, color2));
     });
   } else {
     result.push(...buildNodes(areaPoints, defaultColor));
   }
-  return result;
+  return shareNodes.length > 0 ? [...result, ...shareNodes] : result;
 }
 
 // src/geoms/text.ts
@@ -6032,7 +6251,7 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
   const textPoints = filterNA(points, config.naRm, "geom_text");
   if (textPoints.length === 0) return [];
   const defaultColor = config.color ?? "#333333";
-  const colorOf = (d) => config.color === void 0 && d.color !== void 0 && colorScale ? colorScale(String(d.color)) : defaultColor;
+  const colorOf = (d) => markColour(config.color, d.color, colorScale, defaultColor);
   const defaultSize = config.size ?? 12;
   const configAnchor = config.textAnchor ?? "middle";
   const angle = config.angle ?? 0;
@@ -6266,14 +6485,19 @@ function statCount(data, xField, colorField, weightField) {
       entry.weightSum += Number(row[weightField]) || 0;
     }
   }
+  const crossHighlight = hasCrossHighlight(data);
   const result = [];
   for (const [, entry] of groups2) {
-    result.push({
+    const row = {
       ...entry.representative,
       [STAT_COUNT_FIELD]: weightField ? entry.weightSum : entry.count,
       // The bar stands for every row it counted: a click selects them all.
       [SOURCE_ROWS]: entry.rows
-    });
+    };
+    if (crossHighlight) {
+      setHighlightValues(row, { [STAT_COUNT_FIELD]: countShare(entry.rows, weightField) });
+    }
+    result.push(row);
   }
   return result;
 }
@@ -6455,6 +6679,7 @@ function statBin(data, xField, params = {}, colorField, weightField) {
     }
   });
   const result = [];
+  const crossHighlight = hasCrossHighlight(data);
   for (const [groupKey, group2] of groups2) {
     const nBins = breaks.length - 1;
     const counts = new Array(nBins).fill(0);
@@ -6518,6 +6743,16 @@ function statBin(data, xField, params = {}, colorField, weightField) {
       if (colorField && groupKey !== "__all__") {
         row[colorField] = groupKey;
       }
+      if (crossHighlight) {
+        const c = countShare(binRows[i], weightField);
+        const d = c == null ? null : totalCount > 0 ? c / totalCount / binWidths[i] : 0;
+        setHighlightValues(row, {
+          [STAT_BIN_COUNT]: c,
+          [STAT_BIN_DENSITY]: d,
+          [STAT_BIN_NCOUNT]: c == null ? null : maxCount > 0 ? c / maxCount : 0,
+          [STAT_BIN_NDENSITY]: d == null ? null : maxDensity > 0 ? d / maxDensity : 0
+        });
+      }
       groupResult.push(row);
     }
     if (pad2 && nBins > 0) {
@@ -6537,6 +6772,14 @@ function statBin(data, xField, params = {}, colorField, weightField) {
         };
         if (colorField && groupKey !== "__all__") {
           r[colorField] = groupKey;
+        }
+        if (crossHighlight) {
+          setHighlightValues(r, {
+            [STAT_BIN_COUNT]: null,
+            [STAT_BIN_DENSITY]: null,
+            [STAT_BIN_NCOUNT]: null,
+            [STAT_BIN_NDENSITY]: null
+          });
         }
         return r;
       };
@@ -7023,7 +7266,7 @@ var statSumFn = (data, aes, geomConfig) => {
   const catField = horizontal ? aes.y : aes.x;
   const valField = horizontal ? aes.x : aes.y;
   if (!catField || !valField) return { data };
-  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol].filter((f) => !!f);
+  const keyFields = [catField, aes.color, aes.fill, aes.pattern, aes.group, aes.facetRow, aes.facetCol].filter((f) => !!f);
   const groups2 = /* @__PURE__ */ new Map();
   for (const d of data) {
     const key = keyFields.map((f) => String(d[f])).join("\0");
@@ -7036,6 +7279,12 @@ var statSumFn = (data, aes, geomConfig) => {
       existing[SOURCE_ROWS].push(d);
     } else {
       groups2.set(key, { ...d, [STAT_SUM_FIELD]: Number.isFinite(value) ? value : 0, [SOURCE_ROWS]: [d] });
+    }
+  }
+  if (hasCrossHighlight(data)) {
+    for (const row of groups2.values()) {
+      const rows = row[SOURCE_ROWS];
+      setHighlightValues(row, { [STAT_SUM_FIELD]: sumShare(rows, valField) });
     }
   }
   return {
@@ -7159,8 +7408,7 @@ function boxplotToScene(points, xScale, yScale, config, colorScale, innerWidth, 
     return { left: left2, width: dodgeWidth, center: groupCenter };
   };
   const fillFor = (d) => {
-    if (d.color != null && colorScale) return colorScale(String(d.color));
-    return defaultFill;
+    return markColour(config.color, d.color, colorScale, defaultFill);
   };
   const outlierFillFor = () => {
     if (outlierFill) return outlierFill;
@@ -7325,7 +7573,7 @@ function computeHistStyle(d, config, colorScale) {
   const stroke = config.stroke ?? "#333333";
   const strokeWidth = config.strokeWidth ?? 0.5;
   const dasharray = linetypeToDasharray(config.linetype);
-  const fill2 = d.color && colorScale ? colorScale(d.color) : defaultColor;
+  const fill2 = markColour(config.color, d.color, colorScale, defaultColor);
   const opacity = d.alpha ?? defaultAlpha;
   const style = { fill: fill2, opacity };
   if (stroke) {
@@ -7466,7 +7714,7 @@ function histogramToScene(points, xScale, yScale, config, colorScale, _innerWidt
     }
     nodes.push({ type: "rect", class: "ggpbi-bar", select: "row", x: x2, y: y2, width, height, style, aria, data: d });
   }
-  return nodes;
+  return [...nodes, ...barShares(nodes, valScale, isHorizontal, position, config.selectedFill)];
 }
 
 // src/geoms/smooth.ts
@@ -7546,7 +7794,7 @@ function smoothToScene(points, xScale, yScale, config, colorScale) {
   const groups2 = groupByColor(smoothPoints);
   if (groups2) {
     groups2.forEach((groupPoints, key) => {
-      const color2 = colorScale ? colorScale(String(key)) : defaultColor;
+      const color2 = markColour(config.color, key, colorScale, defaultColor);
       result.push(...buildGroup(groupPoints, color2));
     });
   } else {
@@ -7608,7 +7856,7 @@ function densityToScene(points, xScale, yScale, config, colorScale) {
   const groups2 = groupByColor(points);
   if (groups2) {
     groups2.forEach((groupPoints, key) => {
-      const color2 = colorScale ? colorScale(String(key)) : defaultColor;
+      const color2 = markColour(config.color, key, colorScale, defaultColor);
       result.push(...buildNodes(groupPoints, color2));
     });
   } else {
@@ -7825,7 +8073,7 @@ function segmentsToScene(points, xScale, yScale, config, colorScale, valueText =
     const x2 = xScale(d.xend ?? d.x) + xOff;
     const y2 = yScale(d.yend ?? d.y) + yOff;
     if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
-    const color2 = d.color !== void 0 && colorScale ? colorScale(String(d.color)) : defaultColor;
+    const color2 = markColour(config.color, d.color, colorScale, defaultColor);
     const style = {
       stroke: color2,
       strokeWidth,
@@ -7874,7 +8122,7 @@ function pointrangeToScene(points, xScale, yScale, config, colorScale, valueText
     const cx = xScale(d.x) + xOff;
     const cy = yScale(d.y) + yOff;
     if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;
-    const color2 = d.color !== void 0 && colorScale ? colorScale(String(d.color)) : defaultColor;
+    const color2 = markColour(config.color, d.color, colorScale, defaultColor);
     const opacity = d.alpha ?? defaultAlpha;
     const hasYRange = d.ymin != null || d.ymax != null;
     const hasXRange = d.xmin != null || d.xmax != null;
@@ -7931,7 +8179,7 @@ function pointrangeToScene(points, xScale, yScale, config, colorScale, valueText
 
 // src/geoms/range.ts
 var isNum = (v) => v !== null && v !== void 0 && v !== "" && Number.isFinite(Number(v));
-function rangeToScene(points, xScale, yScale, config, colorScale, innerWidth, fillScale, valueText = PLAIN_VALUE_TEXT) {
+function rangeToScene(points, xScale, yScale, config, colorScale, innerWidth, fillScale, valueText = PLAIN_VALUE_TEXT, pattern) {
   if (points.length === 0) return [];
   const kind = config.type;
   const horizontal = !points.some((d) => d.ymin != null || d.ymax != null) && points.some((d) => d.xmin != null || d.xmax != null);
@@ -7967,7 +8215,7 @@ function rangeToScene(points, xScale, yScale, config, colorScale, innerWidth, fi
     const v1 = Number(valScale(Number(lo(d))));
     const v2 = Number(valScale(Number(hi(d))));
     if (![c, v1, v2].every(Number.isFinite)) continue;
-    const colour = d.color !== void 0 && d.color !== null && colorScale ? colorScale(String(d.color)) : defaultColor;
+    const colour = markColour(config.color, d.color, colorScale, defaultColor);
     const opacity = d.alpha ?? defaultAlpha;
     const ariaLabel = `${valueText.x(cat(d))}: ${horizontal ? valueText.x(lo(d)) : valueText.y(lo(d))} \u2013 ${horizontal ? valueText.x(hi(d)) : valueText.y(hi(d))}`;
     const stroke = {
@@ -7980,6 +8228,8 @@ function rangeToScene(points, xScale, yScale, config, colorScale, innerWidth, fi
       const hasFill = d.fill !== void 0 && d.fill !== null && !!fillScale;
       const fill2 = hasFill ? fillScale(String(d.fill)) : config.fill ?? "none";
       const box = { fill: fill2, opacity };
+      const hatch = patternFillFor(d, config, pattern?.patternScale, pattern?.patternInk);
+      if (hatch) box.pattern = hatch;
       if (lineWidth > 0) {
         box.stroke = colour;
         box.strokeWidth = lineWidth;
@@ -8023,8 +8273,8 @@ function blankToScene() {
 var sceneBuilders = {
   point: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointsToScene(pts, xs, ys, cfg, cs, shared?.valueText),
   line: (pts, xs, ys, cfg, cs) => linesToScene(pts, xs, ys, cfg, cs),
-  bar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText, shared?.fillScale),
-  col: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, { ...cfg, type: "bar", stat: "identity" }, cs, iw, shared?.valueText, shared?.fillScale),
+  bar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText, shared?.fillScale, shared),
+  col: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, { ...cfg, type: "bar", stat: "identity" }, cs, iw, shared?.valueText, shared?.fillScale, shared),
   area: (pts, xs, ys, cfg, cs) => areaToScene(pts, xs, ys, cfg, cs),
   text: (pts, xs, ys, cfg, cs, iw, ih, shared) => textToScene(pts, xs, ys, cfg, cs, iw, ih, shared),
   boxplot: (pts, xs, ys, cfg, cs, iw, _ih, shared) => boxplotToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText),
@@ -8039,7 +8289,7 @@ var sceneBuilders = {
   pointrange: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointrangeToScene(pts, xs, ys, cfg, cs, shared?.valueText),
   linerange: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText),
   errorbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText),
-  crossbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText),
+  crossbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText, shared),
   blank: () => blankToScene()
 };
 
@@ -8263,7 +8513,7 @@ function attachPbiTooltip(selection2, tooltipService, aes) {
   selection2.on("mouseover", function(event, d) {
     const point2 = "datum" in d ? d.datum : d;
     const [x2, y2] = pointer_default(event, event.currentTarget.closest("svg"));
-    const dataItems = buildPbiTooltipItems(point2, aes, extraFields);
+    const dataItems = buildPbiTooltipItems(point2, aes, extraFields, selectedShare(d));
     tooltipService.show({
       dataItems,
       coordinates: [x2, y2],
@@ -8273,7 +8523,7 @@ function attachPbiTooltip(selection2, tooltipService, aes) {
   }).on("mousemove", function(event, d) {
     const point2 = "datum" in d ? d.datum : d;
     const [x2, y2] = pointer_default(event, event.currentTarget.closest("svg"));
-    const dataItems = buildPbiTooltipItems(point2, aes, extraFields);
+    const dataItems = buildPbiTooltipItems(point2, aes, extraFields, selectedShare(d));
     tooltipService.move({
       dataItems,
       coordinates: [x2, y2],
@@ -8284,40 +8534,107 @@ function attachPbiTooltip(selection2, tooltipService, aes) {
     tooltipService.hide({ isTouchEvent: false, immediately: false });
   });
 }
-function buildPbiTooltipItems(point2, aes, extraFields = []) {
+function selectedShare(d) {
+  const hl = d.hl;
+  if (!hl) return void 0;
+  return hl.y !== void 0 ? hl.y : hl.x;
+}
+function buildPbiTooltipItems(point2, aes, extraFields = [], share) {
   const mapped = Object.keys(aes).map((k) => aes[k]).filter((f) => !!f);
   const extra = extraFields.filter((f) => !mapped.includes(f));
-  return [...mapped, ...extra].filter((dataField) => point2[dataField] !== void 0).map((dataField) => {
+  const items = [...mapped, ...extra].filter((dataField) => point2[dataField] !== void 0).map((dataField) => {
     const value = point2[dataField];
     return {
       displayName: dataField,
       value: typeof value === "number" ? value.toLocaleString() : String(value)
     };
   });
+  if (share != null) items.push({ displayName: "Selected", value: share.toLocaleString() });
+  return items;
+}
+
+// src/mark-look.ts
+var SELECTION_GREY = "#BEBEBE";
+var DEFAULT_SELECTION_ALPHA = 0.3;
+var isPaint = (v) => v != null && v !== "none" && v !== "transparent";
+var clamp01 = (v) => Math.min(1, Math.max(0, v));
+function resolveLook(config) {
+  const alpha = Number(config?.alpha ?? DEFAULT_SELECTION_ALPHA);
+  return {
+    style: config?.style === "grey" ? "grey" : "fade",
+    alpha: clamp01(Number.isFinite(alpha) ? alpha : DEFAULT_SELECTION_ALPHA)
+  };
+}
+var ownLooks = /* @__PURE__ */ new WeakMap();
+function ownLookOf(el) {
+  let own = ownLooks.get(el);
+  if (!own) {
+    const inlineOpacity = el.style?.opacity ?? "";
+    const opacity = Number(inlineOpacity || (el.getAttribute("opacity") ?? 1));
+    own = {
+      inlineOpacity,
+      opacity: Number.isFinite(opacity) ? clamp01(opacity) : 1,
+      fill: el.getAttribute("fill"),
+      stroke: el.getAttribute("stroke")
+    };
+    ownLooks.set(el, own);
+  }
+  return own;
+}
+function paintTargets(el) {
+  return el.tagName.toLowerCase() === "g" ? [el, ...Array.from(el.querySelectorAll("*"))] : [el];
+}
+function paint(el, attr, value) {
+  if (value == null) el.removeAttribute(attr);
+  else el.setAttribute(attr, value);
+}
+function restoreOpacity(el) {
+  const own = ownLookOf(el);
+  const style = el.style;
+  if (!style) return;
+  if (own.inlineOpacity) style.opacity = own.inlineOpacity;
+  else style.removeProperty("opacity");
+}
+function fadedOpacity(el, alpha) {
+  return String(Math.round(ownLookOf(el).opacity * alpha * 1e4) / 1e4);
+}
+function paintOut(el, look) {
+  if (look.style === "grey") {
+    for (const t2 of paintTargets(el)) {
+      const own = ownLookOf(t2);
+      paint(t2, "fill", isPaint(own.fill) ? SELECTION_GREY : own.fill);
+      paint(t2, "stroke", isPaint(own.stroke) ? SELECTION_GREY : own.stroke);
+    }
+  } else {
+    el.style.opacity = fadedOpacity(el, look.alpha);
+  }
+}
+function restoreOwn(el) {
+  for (const t2 of paintTargets(el)) {
+    const own = ownLookOf(t2);
+    paint(t2, "fill", own.fill);
+    paint(t2, "stroke", own.stroke);
+  }
+  restoreOpacity(el);
 }
 
 // src/selection.ts
-var SELECTION_GREY = "#BEBEBE";
-var DEFAULT_ALPHA = 0.3;
-var isPaint = (v) => v != null && v !== "none" && v !== "transparent";
-var clamp01 = (v) => Math.min(1, Math.max(0, v));
 var Selection3 = class {
   constructor(config = {}) {
     this.selectedKeys = /* @__PURE__ */ new Set();
     this.keyToDatum = /* @__PURE__ */ new Map();
-    this.ownLooks = /* @__PURE__ */ new WeakMap();
     this.rowsByEl = /* @__PURE__ */ new WeakMap();
     /** Every row behind the attached marks — what Power BI's ids match against. */
     this.markRowsAll = [];
-    const alpha = Number(config.alpha ?? DEFAULT_ALPHA);
+    const look = resolveLook(config);
     this.config = {
       enabled: config.enabled ?? true,
       mode: config.mode ?? "multi",
       key: config.key ?? ((d) => d),
       onSelectionChange: config.onSelectionChange ?? (() => {
       }),
-      style: config.style === "grey" ? "grey" : "fade",
-      alpha: clamp01(Number.isFinite(alpha) ? alpha : DEFAULT_ALPHA)
+      style: look.style,
+      alpha: look.alpha
     };
     this.selectionManager = config.selectionManager;
     this.onSelectionChange = this.config.onSelectionChange;
@@ -8337,7 +8654,7 @@ var Selection3 = class {
     const all = /* @__PURE__ */ new Set();
     selection2.each((d, i, nodes) => {
       const el = nodes[i];
-      for (const t2 of this.paintTargets(el)) this.ownLook(t2);
+      for (const t2 of paintTargets(el)) ownLookOf(t2);
       for (const r of this.rowsFor(el, d)) all.add(r);
     });
     this.markRowsAll = [...all];
@@ -8486,35 +8803,42 @@ var Selection3 = class {
    */
   updateStyles(selection2) {
     const hasSelection2 = this.selectedKeys.size > 0;
+    if (hasSelection2) this.crossHighlight?.suspend();
     selection2.each((d, i, nodes) => {
       const el = nodes[i];
       const key = this.config.key(d.datum);
       this.keyToDatum.set(key, d.datum);
-      const own = this.ownLook(el);
+      const own = ownLookOf(el);
       const rows = this.rowsFor(el, d);
       const isSelected = rows.length > 0 ? rows.some((r) => this.selectedKeys.has(this.config.key(r))) : this.selectedKeys.has(key);
       const unselected = hasSelection2 && !isSelected;
       const selectedFill = el.getAttribute("data-selected-fill");
       if (selectedFill) {
-        this.paint(el, "fill", hasSelection2 && isSelected ? selectedFill : own.fill);
-        this.restoreOpacity(el, own);
+        paint(el, "fill", hasSelection2 && isSelected ? selectedFill : own.fill);
+        restoreOpacity(el);
       } else if (this.config.style === "grey") {
-        for (const t2 of this.paintTargets(el)) {
-          const look = this.ownLook(t2);
-          this.paint(t2, "fill", unselected && isPaint(look.fill) ? SELECTION_GREY : look.fill);
-          this.paint(t2, "stroke", unselected && isPaint(look.stroke) ? SELECTION_GREY : look.stroke);
+        for (const t2 of paintTargets(el)) {
+          const look = ownLookOf(t2);
+          paint(t2, "fill", unselected && isPaint(look.fill) ? SELECTION_GREY : look.fill);
+          paint(t2, "stroke", unselected && isPaint(look.stroke) ? SELECTION_GREY : look.stroke);
         }
       } else if (unselected) {
-        el.style.opacity = String(Math.round(own.opacity * this.config.alpha * 1e4) / 1e4);
+        el.style.opacity = fadedOpacity(el, this.config.alpha);
       } else {
-        this.restoreOpacity(el, own);
+        restoreOpacity(el);
       }
     });
+    if (!hasSelection2) this.crossHighlight?.paint();
   }
-  /** The mark's own opacity, exactly as drawn. */
-  restoreOpacity(el, own) {
-    if (own.inlineOpacity) el.style.opacity = own.inlineOpacity;
-    else el.style.removeProperty("opacity");
+  /**
+   * Show a selection made in another visual. While this visual has its
+   * own selection, that one decides the look and the cross-highlight look
+   * is suspended (shares hidden); it returns when the selection clears.
+   */
+  setCrossHighlight(look) {
+    this.crossHighlight = look;
+    if (this.selectedKeys.size > 0) look.suspend();
+    else look.paint();
   }
   /** The rows a mark stands for, resolved once per element. */
   rowsFor(el, d) {
@@ -8524,30 +8848,6 @@ var Selection3 = class {
       this.rowsByEl.set(el, rows);
     }
     return rows;
-  }
-  /** The element and, for a group (a box), every part inside it. */
-  paintTargets(el) {
-    return el.tagName.toLowerCase() === "g" ? [el, ...Array.from(el.querySelectorAll("*"))] : [el];
-  }
-  /** The mark's own look, recorded the first time it is seen. */
-  ownLook(el) {
-    let own = this.ownLooks.get(el);
-    if (!own) {
-      const inlineOpacity = el.style?.opacity ?? "";
-      const opacity = Number(inlineOpacity || (el.getAttribute("opacity") ?? 1));
-      own = {
-        inlineOpacity,
-        opacity: Number.isFinite(opacity) ? clamp01(opacity) : 1,
-        fill: el.getAttribute("fill"),
-        stroke: el.getAttribute("stroke")
-      };
-      this.ownLooks.set(el, own);
-    }
-    return own;
-  }
-  paint(el, attr, value) {
-    if (value == null) el.removeAttribute(attr);
-    else el.setAttribute(attr, value);
   }
   /**
    * Programmatically select items
@@ -8733,6 +9033,61 @@ var Selection3 = class {
   }
 };
 
+// src/cross-highlight-look.ts
+var CrossHighlightLook = class {
+  constructor(root2, rowsOf, look) {
+    this.root = root2;
+    this.rowsOf = rowsOf;
+    this.look = look;
+    /** Marks this painter painted out, so suspend() gives exactly them back. */
+    this.painted = /* @__PURE__ */ new Set();
+    this.rowsByEl = /* @__PURE__ */ new WeakMap();
+  }
+  /**
+   * Shares visible. Marks with `data-xhl="out"`, or whose rows are all
+   * un-selected, take the selection look; the others keep their own.
+   */
+  paint() {
+    for (const s of this.shares()) s.style.removeProperty("display");
+    for (const el of this.marks()) {
+      if (el.hasAttribute("data-selected-fill")) continue;
+      for (const t2 of paintTargets(el)) ownLookOf(t2);
+      if (this.isOut(el)) {
+        paintOut(el, this.look);
+        this.painted.add(el);
+      } else if (this.painted.delete(el)) {
+        restoreOwn(el);
+      }
+    }
+  }
+  /**
+   * An own selection decides the look alone (plan decision 5): shares
+   * hidden, every mark this painter painted gets its own look back.
+   */
+  suspend() {
+    for (const s of this.shares()) s.style.display = "none";
+    for (const el of this.painted) restoreOwn(el);
+    this.painted.clear();
+  }
+  /** Clickable marks and base marks; not hit twins, not shares. */
+  marks() {
+    return Array.from(this.root.querySelectorAll('[data-select], [data-xhl="out"]')).filter((el) => !el.classList.contains("ggpbi-hit") && !el.closest(".ggpbi-hit-layer"));
+  }
+  shares() {
+    return Array.from(this.root.querySelectorAll(`.${CROSS_HIGHLIGHT_SHARE_CLASS}`));
+  }
+  /** A base mark, or a mark none of whose rows is selected. */
+  isOut(el) {
+    if (el.getAttribute("data-xhl") === "out") return true;
+    let rows = this.rowsByEl.get(el);
+    if (!rows) {
+      rows = this.rowsOf(el, select_default2(el).datum());
+      this.rowsByEl.set(el, rows);
+    }
+    return !rows.some(isRowHighlighted);
+  }
+};
+
 // src/auto-geom.ts
 function inferScaleLevel(data, field) {
   for (const d of data) {
@@ -8794,6 +9149,179 @@ function inferGeom(data, aes) {
     }
   }
   return { type: "point" };
+}
+
+// src/scene-renderer.ts
+function applyNodeStyle(el, style) {
+  if (style.fill != null) el.attr("fill", style.fill);
+  if (style.stroke != null) el.attr("stroke", style.stroke);
+  if (style.strokeWidth != null) el.attr("stroke-width", style.strokeWidth);
+  if (style.strokeDasharray != null) el.attr("stroke-dasharray", style.strokeDasharray);
+  if (style.strokeLinecap != null) el.attr("stroke-linecap", style.strokeLinecap);
+  if (style.strokeLinejoin != null) el.attr("stroke-linejoin", style.strokeLinejoin);
+  if (style.strokeMiterlimit != null) el.attr("stroke-miterlimit", style.strokeMiterlimit);
+  if (style.opacity != null) el.attr("opacity", style.opacity);
+}
+function applyAria(el, aria) {
+  if (!aria) return;
+  if (aria.role) el.attr("role", aria.role);
+  if (aria.tabindex) el.attr("tabindex", aria.tabindex);
+  if (aria.label) el.attr("aria-label", aria.label);
+}
+function bindDatum(el, data) {
+  if (data) el.datum(data);
+}
+function applySelect(el, node) {
+  if (node.select) el.attr("data-select", node.select);
+  if (node.selectAes) el.attr("data-select-aes", node.selectAes.join(","));
+}
+function applyCrossHighlight(el, node) {
+  if (!node.crossHighlight) return;
+  el.attr("data-xhl", node.crossHighlight);
+  if (node.crossHighlight === "share") {
+    el.attr("pointer-events", "none").attr("aria-hidden", "true");
+  }
+}
+function appendHitPath(parent, node) {
+  const hit = parent.append("path").attr("class", "ggpbi-hit").attr("d", node.d).attr("fill", "none").attr("stroke", "transparent").attr("stroke-width", node.hitWidth).attr("stroke-linecap", "round").attr("stroke-linejoin", "round").attr("pointer-events", "none");
+  if (node.transform) hit.attr("transform", node.transform);
+  applySelect(hit, node);
+  bindDatum(hit, node.data);
+}
+function ensureMarker(parent, marker) {
+  const svg = select_default2(parent.node().ownerSVGElement);
+  let defs = svg.select("defs");
+  if (defs.empty()) {
+    defs = svg.append("defs");
+  }
+  if (!defs.select(`#${marker.id}`).empty()) return;
+  const halfAngleRad = marker.angle / 2 * (Math.PI / 180);
+  const dx = marker.length * Math.cos(halfAngleRad);
+  const dy = marker.length * Math.sin(halfAngleRad);
+  const m = defs.append("marker").attr("id", marker.id).attr("viewBox", `0 0 ${marker.length} ${marker.length}`).attr("refX", marker.length).attr("refY", marker.length / 2).attr("markerWidth", marker.length).attr("markerHeight", marker.length).attr("orient", "auto-start-reverse");
+  const tipX = marker.length;
+  const tipY = marker.length / 2;
+  const pathData = marker.type === "closed" ? `M${tipX - dx},${tipY - dy} L${tipX},${tipY} L${tipX - dx},${tipY + dy} Z` : `M${tipX - dx},${tipY - dy} L${tipX},${tipY} L${tipX - dx},${tipY + dy}`;
+  m.append("path").attr("d", pathData).attr("fill", marker.fill).attr("stroke", marker.color).attr("stroke-width", 1);
+}
+var patternCounter = 0;
+var patternRegistry = /* @__PURE__ */ new WeakMap();
+function ensurePattern(parent, pattern, background) {
+  const host = parent.node();
+  const svgEl = host.tagName.toLowerCase() === "svg" ? host : host.ownerSVGElement;
+  let ids = patternRegistry.get(svgEl);
+  if (!ids) {
+    ids = /* @__PURE__ */ new Map();
+    patternRegistry.set(svgEl, ids);
+  }
+  const key = patternKey(pattern, background);
+  const known = ids.get(key);
+  if (known && svgEl.querySelector(`pattern[id="${known}"]`)) return known;
+  patternCounter += 1;
+  const id2 = `ggpbi-pattern-${patternCounter}`;
+  ids.set(key, id2);
+  const svg = select_default2(svgEl);
+  let defs = svg.select("defs");
+  if (defs.empty()) defs = svg.insert("defs", ":first-child");
+  const s = pattern.spacing;
+  const w = s * pattern.density;
+  const p = defs.append("pattern").attr("id", id2).attr("class", "ggpbi-pattern").attr("data-pattern", pattern.type).attr("patternUnits", "userSpaceOnUse").attr("width", s).attr("height", s).attr("patternTransform", `rotate(${-pattern.angle})`);
+  if (background && background !== "none" && background !== "transparent") {
+    p.append("rect").attr("class", "ggpbi-pattern-bg").attr("x", 0).attr("y", 0).attr("width", s).attr("height", s).attr("fill", background);
+  }
+  p.append("rect").attr("class", "ggpbi-pattern-stripe").attr("x", 0).attr("y", (s - w) / 2).attr("width", s).attr("height", w).attr("fill", pattern.colour);
+  if (pattern.type === "crosshatch") {
+    p.append("rect").attr("class", "ggpbi-pattern-stripe").attr("x", (s - w) / 2).attr("y", 0).attr("width", w).attr("height", s).attr("fill", pattern.colour);
+  }
+  return id2;
+}
+function applyPattern(parent, el, style) {
+  if (!style.pattern) return;
+  const id2 = ensurePattern(parent, style.pattern, style.fill);
+  el.attr("fill", `url(#${id2})`).attr("data-pattern", style.pattern.type);
+}
+function renderNode(parent, node) {
+  switch (node.type) {
+    case "rect": {
+      const el = parent.append("rect").attr("class", node.class).attr("x", node.x).attr("y", node.y).attr("width", node.width).attr("height", node.height);
+      applyNodeStyle(el, node.style);
+      applyPattern(parent, el, node.style);
+      applyAria(el, node.aria);
+      bindDatum(el, node.data);
+      applySelect(el, node);
+      applyCrossHighlight(el, node);
+      return el.node();
+    }
+    case "path": {
+      const el = parent.append("path").attr("class", node.class).attr("d", node.d);
+      if (node.transform) el.attr("transform", node.transform);
+      if (node.markerEnd) {
+        ensureMarker(parent, node.markerEnd);
+        el.attr("marker-end", `url(#${node.markerEnd.id})`);
+      }
+      if (node.markerStart) {
+        ensureMarker(parent, node.markerStart);
+        el.attr("marker-start", `url(#${node.markerStart.id})`);
+      }
+      applyNodeStyle(el, node.style);
+      applyAria(el, node.aria);
+      bindDatum(el, node.data);
+      applySelect(el, node);
+      applyCrossHighlight(el, node);
+      if (node.hitWidth) appendHitPath(parent, node);
+      return el.node();
+    }
+    case "line": {
+      const el = parent.append("line").attr("class", node.class).attr("x1", node.x1).attr("y1", node.y1).attr("x2", node.x2).attr("y2", node.y2);
+      if (node.markerEnd) {
+        ensureMarker(parent, node.markerEnd);
+        el.attr("marker-end", `url(#${node.markerEnd.id})`);
+      }
+      if (node.markerStart) {
+        ensureMarker(parent, node.markerStart);
+        el.attr("marker-start", `url(#${node.markerStart.id})`);
+      }
+      applyNodeStyle(el, node.style);
+      applyAria(el, node.aria);
+      bindDatum(el, node.data);
+      applySelect(el, node);
+      applyCrossHighlight(el, node);
+      return el.node();
+    }
+    case "text": {
+      const el = parent.append("text").attr("class", node.class).attr("x", node.x).attr("y", node.y).text(node.text);
+      if (node.textAnchor) el.attr("text-anchor", node.textAnchor);
+      if (node.dx) el.attr("dx", node.dx);
+      if (node.dy) el.attr("dy", node.dy);
+      if (node.fontSize != null) el.attr("font-size", node.fontSize);
+      if (node.fontFamily) el.attr("font-family", node.fontFamily);
+      if (node.transform) el.attr("transform", node.transform);
+      applyNodeStyle(el, node.style);
+      applyAria(el, node.aria);
+      bindDatum(el, node.data);
+      applySelect(el, node);
+      applyCrossHighlight(el, node);
+      return el.node();
+    }
+    case "group": {
+      const el = parent.append("g").attr("class", node.class);
+      if (node.transform) el.attr("transform", node.transform);
+      applyNodeStyle(el, node.style);
+      applyAria(el, node.aria);
+      bindDatum(el, node.data);
+      applySelect(el, node);
+      applyCrossHighlight(el, node);
+      for (const child of node.children) {
+        renderNode(el, child);
+      }
+      return el.node();
+    }
+  }
+}
+function renderSceneNodes(g, nodes) {
+  for (const node of nodes) {
+    renderNode(g, node);
+  }
 }
 
 // src/legend.ts
@@ -8965,7 +9493,7 @@ function legendSettingsOf(spec) {
   return Object.keys(settings).length > 0 ? settings : void 0;
 }
 function renderLegend(parent, entries, title, geoms, theme2, innerWidth, options2 = {}) {
-  const keyShape = options2.aes === "fill" ? "square" : geomToKeyShape(geoms);
+  const keyShape = options2.aes === "fill" || options2.aes === "pattern" || entries.some((e) => e.pattern) ? "square" : geomToKeyShape(geoms);
   const keySize = theme2.legendTextSize;
   const rowHeight = keySize * 1.8;
   const keyPad = keySize * 0.5;
@@ -8993,7 +9521,11 @@ function renderLegend(parent, entries, title, geoms, theme2, innerWidth, options
       const dash = linetypeToDasharray(entry.linetype);
       if (dash) key.attr("stroke-dasharray", dash.split(" ").map((v) => Number(v) / 2).join(" "));
     } else {
-      entryG.append("rect").attr("x", x2).attr("y", y2).attr("width", keySize).attr("height", keySize).attr("fill", entry.color).attr("rx", 2);
+      const key = entryG.append("rect").attr("x", x2).attr("y", y2).attr("width", keySize).attr("height", keySize).attr("fill", entry.color).attr("rx", 2);
+      if (entry.pattern) {
+        key.attr("fill", `url(#${ensurePattern(legendG, entry.pattern, entry.color)})`).attr("data-pattern", entry.pattern.type);
+      }
+      if (entry.stroke) key.attr("stroke", entry.stroke).attr("stroke-width", 1);
     }
     entryG.append("text").attr("x", x2 + keySize + keyPad).attr("y", y2 + keySize * 0.8).text(entry.label).style("font-size", `${theme2.legendTextSize}px`).style("fill", theme2.axisTextColor);
   });
@@ -9152,133 +9684,14 @@ function themeDark(baseSize = 11) {
   };
 }
 
-// src/scene-renderer.ts
-function applyNodeStyle(el, style) {
-  if (style.fill != null) el.attr("fill", style.fill);
-  if (style.stroke != null) el.attr("stroke", style.stroke);
-  if (style.strokeWidth != null) el.attr("stroke-width", style.strokeWidth);
-  if (style.strokeDasharray != null) el.attr("stroke-dasharray", style.strokeDasharray);
-  if (style.strokeLinecap != null) el.attr("stroke-linecap", style.strokeLinecap);
-  if (style.strokeLinejoin != null) el.attr("stroke-linejoin", style.strokeLinejoin);
-  if (style.strokeMiterlimit != null) el.attr("stroke-miterlimit", style.strokeMiterlimit);
-  if (style.opacity != null) el.attr("opacity", style.opacity);
-}
-function applyAria(el, aria) {
-  if (!aria) return;
-  if (aria.role) el.attr("role", aria.role);
-  if (aria.tabindex) el.attr("tabindex", aria.tabindex);
-  if (aria.label) el.attr("aria-label", aria.label);
-}
-function bindDatum(el, data) {
-  if (data) el.datum(data);
-}
-function applySelect(el, node) {
-  if (node.select) el.attr("data-select", node.select);
-  if (node.selectAes) el.attr("data-select-aes", node.selectAes.join(","));
-}
-function appendHitPath(parent, node) {
-  const hit = parent.append("path").attr("class", "ggpbi-hit").attr("d", node.d).attr("fill", "none").attr("stroke", "transparent").attr("stroke-width", node.hitWidth).attr("stroke-linecap", "round").attr("stroke-linejoin", "round").attr("pointer-events", "none");
-  if (node.transform) hit.attr("transform", node.transform);
-  applySelect(hit, node);
-  bindDatum(hit, node.data);
-}
-function ensureMarker(parent, marker) {
-  const svg = select_default2(parent.node().ownerSVGElement);
-  let defs = svg.select("defs");
-  if (defs.empty()) {
-    defs = svg.append("defs");
-  }
-  if (!defs.select(`#${marker.id}`).empty()) return;
-  const halfAngleRad = marker.angle / 2 * (Math.PI / 180);
-  const dx = marker.length * Math.cos(halfAngleRad);
-  const dy = marker.length * Math.sin(halfAngleRad);
-  const m = defs.append("marker").attr("id", marker.id).attr("viewBox", `0 0 ${marker.length} ${marker.length}`).attr("refX", marker.length).attr("refY", marker.length / 2).attr("markerWidth", marker.length).attr("markerHeight", marker.length).attr("orient", "auto-start-reverse");
-  const tipX = marker.length;
-  const tipY = marker.length / 2;
-  const pathData = marker.type === "closed" ? `M${tipX - dx},${tipY - dy} L${tipX},${tipY} L${tipX - dx},${tipY + dy} Z` : `M${tipX - dx},${tipY - dy} L${tipX},${tipY} L${tipX - dx},${tipY + dy}`;
-  m.append("path").attr("d", pathData).attr("fill", marker.fill).attr("stroke", marker.color).attr("stroke-width", 1);
-}
-function renderNode(parent, node) {
-  switch (node.type) {
-    case "rect": {
-      const el = parent.append("rect").attr("class", node.class).attr("x", node.x).attr("y", node.y).attr("width", node.width).attr("height", node.height);
-      applyNodeStyle(el, node.style);
-      applyAria(el, node.aria);
-      bindDatum(el, node.data);
-      applySelect(el, node);
-      return el.node();
-    }
-    case "path": {
-      const el = parent.append("path").attr("class", node.class).attr("d", node.d);
-      if (node.transform) el.attr("transform", node.transform);
-      if (node.markerEnd) {
-        ensureMarker(parent, node.markerEnd);
-        el.attr("marker-end", `url(#${node.markerEnd.id})`);
-      }
-      if (node.markerStart) {
-        ensureMarker(parent, node.markerStart);
-        el.attr("marker-start", `url(#${node.markerStart.id})`);
-      }
-      applyNodeStyle(el, node.style);
-      applyAria(el, node.aria);
-      bindDatum(el, node.data);
-      applySelect(el, node);
-      if (node.hitWidth) appendHitPath(parent, node);
-      return el.node();
-    }
-    case "line": {
-      const el = parent.append("line").attr("class", node.class).attr("x1", node.x1).attr("y1", node.y1).attr("x2", node.x2).attr("y2", node.y2);
-      if (node.markerEnd) {
-        ensureMarker(parent, node.markerEnd);
-        el.attr("marker-end", `url(#${node.markerEnd.id})`);
-      }
-      if (node.markerStart) {
-        ensureMarker(parent, node.markerStart);
-        el.attr("marker-start", `url(#${node.markerStart.id})`);
-      }
-      applyNodeStyle(el, node.style);
-      applyAria(el, node.aria);
-      bindDatum(el, node.data);
-      applySelect(el, node);
-      return el.node();
-    }
-    case "text": {
-      const el = parent.append("text").attr("class", node.class).attr("x", node.x).attr("y", node.y).text(node.text);
-      if (node.textAnchor) el.attr("text-anchor", node.textAnchor);
-      if (node.dx) el.attr("dx", node.dx);
-      if (node.dy) el.attr("dy", node.dy);
-      if (node.fontSize != null) el.attr("font-size", node.fontSize);
-      if (node.fontFamily) el.attr("font-family", node.fontFamily);
-      if (node.transform) el.attr("transform", node.transform);
-      applyNodeStyle(el, node.style);
-      applyAria(el, node.aria);
-      bindDatum(el, node.data);
-      applySelect(el, node);
-      return el.node();
-    }
-    case "group": {
-      const el = parent.append("g").attr("class", node.class);
-      if (node.transform) el.attr("transform", node.transform);
-      applyNodeStyle(el, node.style);
-      applyAria(el, node.aria);
-      bindDatum(el, node.data);
-      applySelect(el, node);
-      for (const child of node.children) {
-        renderNode(el, child);
-      }
-      return el.node();
-    }
-  }
-}
-function renderSceneNodes(g, nodes) {
-  for (const node of nodes) {
-    renderNode(g, node);
-  }
-}
-
 // src/position.ts
 function applyDodge(points, padded = false) {
-  const groupKey = (d) => d.fill === void 0 ? String(d.color ?? "__none__") : `${String(d.color ?? "__none__")}\0${String(d.fill)}`;
+  const groupKey = (d) => {
+    let key = String(d.color ?? "__none__");
+    if (d.fill !== void 0) key += `\0${String(d.fill)}`;
+    if (d.pattern !== void 0) key += `${String(d.pattern)}`;
+    return key;
+  };
   const colorGroups = Array.from(new Set(points.map(groupKey)));
   const nColors = colorGroups.length;
   return points.map((d) => ({
@@ -9291,7 +9704,7 @@ function applyDodge(points, padded = false) {
 function applyStack(points, orientation = "x") {
   const isHorizontal = orientation === "y";
   const catKey = (d) => String(isHorizontal ? d.y : d.x);
-  const seriesKey = (d) => `${String(d.group ?? "")}|${String(d.color ?? "")}|${String(d.fill ?? "")}`;
+  const seriesKey = (d) => `${String(d.group ?? "")}|${String(d.color ?? "")}|${String(d.fill ?? "")}|${String(d.pattern ?? "")}`;
   const groups2 = /* @__PURE__ */ new Map();
   for (const d of points) {
     const key = catKey(d);
@@ -9313,9 +9726,11 @@ function applyStack(points, orientation = "x") {
   for (let i = 0; i < points.length; i++) {
     pointIndex.set(points[i], i);
   }
+  const shareOfPoint = (d) => isHorizontal ? d.hl?.x : d.hl?.y;
   for (const [, group2] of groups2) {
     let cumPos = 0;
     let cumNeg = 0;
+    const blocks = /* @__PURE__ */ new Map();
     for (const d of group2) {
       const val = Number(isHorizontal ? d.x : d.y);
       const idx = pointIndex.get(d);
@@ -9323,6 +9738,7 @@ function applyStack(points, orientation = "x") {
         result[idx] = { ...d, _v0: cumPos, _v1: cumPos };
         continue;
       }
+      const base2 = val >= 0 ? cumPos : cumNeg;
       if (val >= 0) {
         result[idx] = { ...d, _v0: cumPos, _v1: cumPos + val };
         cumPos += val;
@@ -9330,6 +9746,24 @@ function applyStack(points, orientation = "x") {
         result[idx] = { ...d, _v0: cumNeg + val, _v1: cumNeg };
         cumNeg += val;
       }
+      if (d.hl) {
+        const key = `${seriesKey(d)}|${val >= 0 ? "+" : "-"}`;
+        let block = blocks.get(key);
+        if (!block) blocks.set(key, block = { first: idx, base: base2, end: base2, sum: null });
+        block.end = val >= 0 ? cumPos : cumNeg;
+        const share = shareOfPoint(d);
+        if (share != null && Number.isFinite(share)) block.sum = (block.sum ?? 0) + share;
+      }
+    }
+    for (const block of blocks.values()) {
+      if (block.sum == null || block.sum === 0) continue;
+      const lo = Math.min(block.base, block.end);
+      const hi = Math.max(block.base, block.end);
+      const tip = Math.min(hi, Math.max(lo, block.base + block.sum));
+      if (tip === block.base) continue;
+      const p = result[block.first];
+      p._s0 = Math.min(block.base, tip);
+      p._s1 = Math.max(block.base, tip);
     }
   }
   return result;
@@ -9347,7 +9781,15 @@ function applyFill(points, orientation = "x") {
     if (v1 > 0) posTotal.set(key, Math.max(posTotal.get(key) ?? 0, v1));
     if (v0 < 0) negTotal.set(key, Math.min(negTotal.get(key) ?? 0, v0));
   }
-  return stacked.map((d) => {
+  const withShare = (d, out) => {
+    if (d._s0 == null || d._s1 == null) return out;
+    const key = catKey(d);
+    const total = d._s1 > 0 ? posTotal.get(key) ?? 0 : Math.abs(negTotal.get(key) ?? 0);
+    if (total === 0) return out;
+    return { ...out, _s0: d._s0 / total, _s1: d._s1 / total };
+  };
+  return stacked.map((d) => withShare(d, normalized(d)));
+  function normalized(d) {
     const key = catKey(d);
     const v0 = d._v0;
     const v1 = d._v1;
@@ -9361,7 +9803,7 @@ function applyFill(points, orientation = "x") {
       return { ...d, _v0: v0 / total, _v1: v1 / total };
     }
     return d;
-  });
+  }
 }
 function computePosition(points, geom) {
   const position = geom.position ?? "stack";
@@ -9716,7 +10158,7 @@ function drawEndMarks(ctx, yTicks) {
       const sorted = [...groupPts].sort((a, b) => px(a) - px(b));
       const last = sorted[sorted.length - 1];
       if (!last) continue;
-      const color2 = key !== "" && colorScale ? colorScale(key) : geom.color ?? GEOM_DEFAULT_COLOR;
+      const color2 = markColour(geom.color, key, colorScale, GEOM_DEFAULT_COLOR);
       group2 ??= panelG.append("g").attr("class", "ggpbi-end-marks");
       const at = geom.endMarksAt ?? "last";
       const targets = [];
@@ -9891,6 +10333,8 @@ function renderPanel(ctx) {
     repelPlaced: [],
     repelAnchors: [],
     fillScale: ctx.fillScale,
+    patternScale: ctx.patternScale,
+    patternInk: theme2.ink,
     valueText: {
       x: axisValueText(xScale, xTicks, valuesOf("x"), ctx.xLabelFormat, {
         ...ctx.format,
@@ -9939,7 +10383,7 @@ function renderPanel(ctx) {
   }
   drawEndMarks(ctx, yTicks);
   if (theme2.isHighContrast) {
-    panelG.selectAll(".ggpbi-bar").attr("stroke", theme2.ink).attr("stroke-width", theme2.highContrastStrokeWidth);
+    panelG.selectAll(`.ggpbi-bar, rect.${CROSS_HIGHLIGHT_SHARE_CLASS}`).attr("stroke", theme2.ink).attr("stroke-width", theme2.highContrastStrokeWidth);
     panelG.selectAll(".ggpbi-point").attr("stroke", theme2.ink).attr("stroke-width", theme2.highContrastStrokeWidth);
   }
 }
@@ -9950,6 +10394,7 @@ var AES_ORDER = [
   "y",
   "color",
   "fill",
+  "pattern",
   "size",
   "shape",
   "alpha",
@@ -10048,7 +10493,7 @@ function specToCode(spec, labels = {}) {
     const opts = scaleOptions(spec.scales?.[axis2]);
     if (opts) scaleParts.push(`${axis2}: ${opts}`);
   }
-  for (const key of ["color", "fill"]) {
+  for (const key of ["color", "fill", "pattern"]) {
     const cfg = spec.scales?.[key];
     if (cfg && typeof cfg === "object" && cfg.values) {
       scaleParts.push(`${key}: ${objectLiteral({ values: cfg.values })}`);
@@ -10121,6 +10566,7 @@ var AES_TO_R = [
   ["y", "y"],
   ["color", "colour"],
   ["fill", "fill"],
+  ["pattern", "pattern"],
   ["size", "size"],
   ["shape", "shape"],
   ["alpha", "alpha"],
@@ -10158,8 +10604,24 @@ var GEOM_TO_R = {
 var OPT_TO_R = {
   color: "colour",
   lineend: "lineend",
-  linejoin: "linejoin"
+  linejoin: "linejoin",
+  // ggpattern's pattern_* arguments. Units differ: ggpbi's spacing is px,
+  // ggpattern's a fraction of the panel — the values are written as they are.
+  patternAngle: "pattern_angle",
+  patternSpacing: "pattern_spacing",
+  patternDensity: "pattern_density",
+  patternColour: "pattern_colour"
 };
+var GEOM_TO_R_PATTERN = {
+  bar: "geom_bar_pattern",
+  col: "geom_col_pattern",
+  crossbar: "geom_crossbar_pattern"
+};
+function geomFunction(geom, aes) {
+  const pattern = GEOM_TO_R_PATTERN[geom.type];
+  if (pattern && (aes.pattern || Object.keys(geom).some((k) => k.startsWith("pattern")))) return pattern;
+  return GEOM_TO_R[geom.type];
+}
 var SKIP_OPT = /* @__PURE__ */ new Set(["type", "aes", "stat", "applyHighlight", "naRm"]);
 var GEOM_DEFAULTS2 = {
   position: "identity",
@@ -10354,7 +10816,7 @@ function specToR(spec, labels = {}) {
   const lines = [`ggplot(data, aes(${aesParts.join(", ")}))`];
   const layerLegend = !spec.aes.color && !spec.aes.fill;
   for (const layer2 of spec.layers) {
-    const fn = GEOM_TO_R[layer2.geom.type];
+    const fn = geomFunction(layer2.geom, spec.aes);
     if (!fn) continue;
     lines.push(`  ${fn}(${geomArgs(layer2.geom, layerLegend, interceptAesOf(layer2, spec.dataFieldNames))})`);
   }
@@ -10363,7 +10825,7 @@ function specToR(spec, labels = {}) {
     if (line) lines.push(`  ${line}`);
   }
   const layerColours = layerLegend ? layerLegendValues(spec) : void 0;
-  for (const [key, rName2] of [["color", "colour"], ["fill", "fill"]]) {
+  for (const [key, rName2] of [["color", "colour"], ["fill", "fill"], ["pattern", "pattern"]]) {
     if (key === "color" && layerColours) {
       lines.push(`  ${layerColours}`);
       continue;
@@ -39104,6 +39566,10 @@ var GEOM_OPTIONS = [
   "vjust",
   "labelTemplate",
   "legendLabel",
+  "patternAngle",
+  "patternSpacing",
+  "patternDensity",
+  "patternColour",
   "method",
   "se",
   "span",
@@ -39176,7 +39642,7 @@ function ggpbiCompletionsWith(context, fields) {
   if (scaleKey) {
     return {
       from: context.pos - scaleKey[1].length,
-      options: options(["x", "y", "color", "fill", "values", ...SCALE_KEYS], "property"),
+      options: options(["x", "y", "color", "fill", "pattern", "values", ...SCALE_KEYS], "property"),
       validFor: /^[a-zA-Z]*$/
     };
   }
@@ -39216,6 +39682,10 @@ var R_FUNCTIONS = [
   "scale_y_discrete",
   "scale_fill_manual",
   "scale_colour_manual",
+  "scale_pattern_manual",
+  "geom_col_pattern",
+  "geom_bar_pattern",
+  "geom_crossbar_pattern",
   "facet_wrap",
   "facet_grid",
   "ggh4x::force_panelsizes",
@@ -39232,6 +39702,7 @@ var R_AES_ARGS = [
   "y",
   "colour",
   "fill",
+  "pattern",
   "size",
   "shape",
   "alpha",
@@ -39283,7 +39754,11 @@ var R_NAMED_ARGS = [
   "show_labels",
   "expand",
   "strip",
-  "row_axes"
+  "row_axes",
+  "pattern_angle",
+  "pattern_spacing",
+  "pattern_density",
+  "pattern_colour"
 ];
 var rApply = (name2) => /^[a-zA-Z.][\w.]*$/.test(name2) ? name2 : `\`${name2.replace(/`/g, "")}\``;
 function createGgplot2Completions(fields = []) {
@@ -39770,6 +40245,29 @@ function formatManualValues(values) {
   if (Array.isArray(values)) return values.join(", ");
   return Object.entries(values).map(([name2, color2]) => `${name2} = ${color2}`).join(", ");
 }
+var PATTERN_TYPES = ["none", "stripe", "crosshatch"];
+var DEFAULT_PATTERN_CYCLE = ["none", "stripe", "crosshatch"];
+function asPatternType(name2) {
+  const s = typeof name2 === "string" ? name2.trim().toLowerCase() : "";
+  return PATTERN_TYPES.includes(s) ? s : "none";
+}
+function patternRange(levels, config) {
+  const values = config?.values;
+  if (!values) return levels.map((_, i) => DEFAULT_PATTERN_CYCLE[i % DEFAULT_PATTERN_CYCLE.length]);
+  if (Array.isArray(values)) return levels.map((_, i) => asPatternType(values[i]));
+  const has = (name2) => Object.prototype.hasOwnProperty.call(values, name2);
+  return levels.map((level) => {
+    if (has(level)) return asPatternType(values[level]);
+    if ((level === "true" || level === "false") && has(level.toUpperCase())) {
+      return asPatternType(values[level.toUpperCase()]);
+    }
+    return "none";
+  });
+}
+function createPatternScale(data, field, config) {
+  const levels = discreteLevels(data, field);
+  return ordinal().domain(levels).range(patternRange(levels, config)).unknown("none");
+}
 
 // src/describe.ts
 var GEOM_NOUN = {
@@ -40039,7 +40537,7 @@ function hasMultipleRowsPerGroup(data, aes, horizontal, facetFields2 = []) {
   if (!data || data.length === 0) return false;
   const catField = horizontal ? aes.y : aes.x;
   if (!catField) return false;
-  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol, ...facetFields2].filter((f) => !!f);
+  const keyFields = [catField, aes.color, aes.fill, aes.pattern, aes.group, aes.facetRow, aes.facetCol, ...facetFields2].filter((f) => !!f);
   const seen = /* @__PURE__ */ new Set();
   for (const d of data) {
     const key = keyFields.map((f) => String(d[f])).join("\0");
@@ -40504,6 +41002,13 @@ function textLabelOf(geom, p) {
   const raw = pp._stackAxis ? { ...p, [pp._stackAxis]: pp._value } : p;
   return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw) : String(raw.label ?? raw.y ?? "");
 }
+function scaleAes(spec) {
+  const fromLayers = (key) => spec.layers.map((l) => (l.aes ?? l.geom.aes)?.[key]).find((f) => typeof f === "string" && f !== "");
+  const color2 = spec.aes.color ?? fromLayers("color");
+  const fill2 = spec.aes.fill ?? fromLayers("fill");
+  if (color2 === spec.aes.color && fill2 === spec.aes.fill) return spec.aes;
+  return { ...spec.aes, ...color2 && { color: color2 }, ...fill2 && { fill: fill2 } };
+}
 function createColorScale(data, aes, theme2, scales) {
   if (!aes.color) return void 0;
   return createDiscreteScale(data, aes.color, theme2.colorPalette, asDiscreteConfig(scales?.color));
@@ -40655,49 +41160,95 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
     const needed = bandTextPaddingOuter(geoms, layerBindings, band2.domain(), innerWidth, band2.paddingInner());
     if (needed > band2.paddingOuter()) band2.paddingOuter(needed);
   }
-  const colorScale = createColorScale(data, spec.aes, theme2, spec.scales);
-  const fillScale = createFillScale(data, spec.aes, theme2, spec.scales);
-  return { x: xScale, y: yScale, color: colorScale, fill: fillScale, xType, yType, geomPad };
+  const trained = scaleAes(spec);
+  const colorScale = createColorScale(data, trained, theme2, spec.scales);
+  const fillScale = createFillScale(data, trained, theme2, spec.scales);
+  const patternScale = spec.aes.pattern ? createPatternScale(data, spec.aes.pattern, spec.scales?.pattern) : void 0;
+  return { x: xScale, y: yScale, color: colorScale, fill: fillScale, pattern: patternScale, xType, yType, geomPad };
+}
+function patternKeyLook(spec) {
+  const geom = spec.layers.map((l) => l.geom).find((g) => PATTERN_GEOMS.has(g.type));
+  if (!geom) return { params: {}, keyFill: GEOM_DEFAULT_COLOR };
+  if (geom.type === "crossbar") {
+    return { params: geom, keyFill: geom.fill ?? "none", stroke: geom.color ?? GEOM_DEFAULT_COLOR };
+  }
+  const stroke = geom.stroke ?? ((geom.strokeWidth ?? 0) > 0 ? "#333333" : void 0);
+  return { params: geom, keyFill: geom.color ?? GEOM_DEFAULT_COLOR, ...stroke && { stroke } };
 }
 function computeLegendInfo(spec, data, theme2) {
   const info = legendGuides(spec, data, theme2);
   if (spec.legendReverse) {
     info.entries = [...info.entries].reverse();
     if (info.fill) info.fill = { ...info.fill, entries: [...info.fill.entries].reverse() };
+    if (info.pattern) info.pattern = { ...info.pattern, entries: [...info.pattern.entries].reverse() };
   }
   return sizeLegend(info, spec, theme2);
 }
 function sizeLegend(info, spec, theme2) {
   if (info.entries.length === 0) return { ...info, width: 0, height: void 0 };
   const grid = legendGridOf(spec);
-  const title = info.title ?? spec.aes.color ?? "";
+  const title = info.title ?? scaleAes(spec).color ?? "";
   const width = Math.max(
     estimateLegendWidth(info.entries, title, theme2, grid),
-    info.fill && info.fill.entries.length > 0 ? estimateLegendWidth(info.fill.entries, info.fill.title, theme2, grid) : 0
+    info.fill && info.fill.entries.length > 0 ? estimateLegendWidth(info.fill.entries, info.fill.title, theme2, grid) : 0,
+    info.pattern && info.pattern.entries.length > 0 ? estimateLegendWidth(info.pattern.entries, info.pattern.title, theme2, grid) : 0
   );
   const height = legendRowsHeight(info.entries, title, theme2, grid);
   return { ...info, width, height };
 }
 function legendGuides(spec, data, theme2) {
   const showLegend = spec.showLegend !== false;
-  const { color: color2, fill: fill2 } = spec.aes;
+  const aes = scaleAes(spec);
+  const { color: color2, fill: fill2 } = aes;
   if (!showLegend || data.length === 0) return { entries: [], width: 0 };
-  if (!color2 && !fill2) {
-    const entries2 = layerLegendEntries(spec, data);
-    return entries2.length > 0 ? { entries: entries2, width: 0, title: "", aes: "layer" } : { entries: [], width: 0 };
+  const pattern = spec.layers.some((l) => PATTERN_GEOMS.has(l.geom.type)) ? spec.aes.pattern : void 0;
+  if (!color2 && !fill2 && !pattern) {
+    const entries = layerLegendEntries(spec, data);
+    return entries.length > 0 ? { entries, width: 0, title: "", aes: "layer" } : { entries: [], width: 0 };
   }
   const entriesOf = (scale) => scale.domain().map((level) => ({ label: level, color: scale(level) }));
+  const patternScale = pattern ? createPatternScale(data, pattern, spec.scales?.pattern) : void 0;
+  const look = pattern ? patternKeyLook(spec) : void 0;
+  const withPatterns = (entries, field) => {
+    if (!patternScale || !look || field !== pattern) return entries;
+    return entries.map((e) => {
+      const type2 = patternScale(e.label);
+      return {
+        ...e,
+        ...type2 !== "none" && { pattern: resolvePatternFill(type2, look.params, theme2.ink) },
+        ...look.stroke && { stroke: look.stroke }
+      };
+    });
+  };
+  const patternTitle = spec.fieldLabels?.pattern ?? pattern ?? "";
+  const ownPatternGuide = () => {
+    if (!patternScale || !look || !pattern) return void 0;
+    const entries = patternScale.domain().map((level) => ({ label: level, color: look.keyFill }));
+    return { title: patternTitle, entries: withPatterns(entries, pattern) };
+  };
   const fillTitle = spec.fieldLabels?.fill ?? fill2 ?? "";
-  const colorScale = createColorScale(data, spec.aes, theme2, spec.scales);
-  const fillScale = fill2 && fill2 !== color2 ? createFillScale(data, spec.aes, theme2, spec.scales) : void 0;
+  const colorScale = color2 ? createColorScale(data, aes, theme2, spec.scales) : void 0;
+  const fillScale = fill2 && fill2 !== color2 ? createFillScale(data, aes, theme2, spec.scales) : void 0;
+  const patternGuide = pattern && pattern !== color2 && pattern !== fill2 ? ownPatternGuide() : void 0;
   if (colorScale && color2) {
-    const shared = fill2 === color2 && spec.scales?.fill?.values ? createFillScale(data, spec.aes, theme2, spec.scales) : void 0;
-    const entries2 = entriesOf(shared ?? colorScale);
-    const fillGuide = fillScale && fill2 ? { title: fillTitle, entries: entriesOf(fillScale) } : void 0;
-    return { entries: entries2, width: 0, title: color2, aes: "color", ...fillGuide && { fill: fillGuide } };
+    const shared = fill2 === color2 && spec.scales?.fill?.values ? createFillScale(data, aes, theme2, spec.scales) : void 0;
+    const entries = withPatterns(entriesOf(shared ?? colorScale), color2);
+    const fillGuide = fillScale && fill2 ? { title: fillTitle, entries: withPatterns(entriesOf(fillScale), fill2) } : void 0;
+    return {
+      entries,
+      width: 0,
+      title: color2,
+      aes: "color",
+      ...fillGuide && { fill: fillGuide },
+      ...patternGuide && { pattern: patternGuide }
+    };
   }
-  const entries = entriesOf(fillScale);
-  return { entries, width: 0, title: fillTitle, aes: "fill" };
+  if (fillScale && fill2) {
+    const entries = withPatterns(entriesOf(fillScale), fill2);
+    return { entries, width: 0, title: fillTitle, aes: "fill", ...patternGuide && { pattern: patternGuide } };
+  }
+  const own = ownPatternGuide();
+  return { entries: own.entries, width: 0, title: own.title, aes: "pattern" };
 }
 function layerLegendEntries(spec, data) {
   const entries = [];
@@ -41067,7 +41618,7 @@ function wireGroupToggles(svg, spec, data, selection2) {
       selection2.toggleValueGroup(rows, event.shiftKey);
     });
   };
-  for (const aes of ["color", "fill"]) {
+  for (const aes of ["color", "fill", "pattern"]) {
     const field = spec.aes[aes];
     if (!field) continue;
     wire(svg.selectAll(`.ggpbi-legend[data-aes="${aes}"] .ggpbi-legend-entry`), (el) => {
@@ -41145,8 +41696,8 @@ function sinkSeriesTargets(svg) {
           el.removeAttribute("role");
           el.removeAttribute("aria-label");
           el.style.removeProperty("opacity");
-          for (const paint of ["fill", "stroke"]) {
-            if (isPaint2(el.getAttribute(paint))) el.setAttribute(paint, "transparent");
+          for (const paint2 of ["fill", "stroke"]) {
+            if (isPaint2(el.getAttribute(paint2))) el.setAttribute(paint2, "transparent");
           }
         }
         twin.setAttribute("class", "ggpbi-hit");
@@ -41179,6 +41730,7 @@ function sinkSeriesTargets(svg) {
 function wireInteractivity(svg, container, spec, data, sourceRows = data) {
   let tooltip;
   let selection2;
+  const rowsOf = markRowsResolver(spec, sourceRows);
   if (spec.tooltip?.enabled !== false) {
     const interactive = svg.selectAll(
       ".ggpbi-point, .ggpbi-bar, .ggpbi-layer-text text"
@@ -41195,11 +41747,16 @@ function wireInteractivity(svg, container, spec, data, sourceRows = data) {
     svg.selectAll('[data-select="row"]').style("pointer-events", "all");
     sinkSeriesTargets(svg);
     const interactiveElements = svg.selectAll("[data-select]:not(.ggpbi-hit)");
-    selection2.attach(interactiveElements, markRowsResolver(spec, sourceRows));
+    selection2.attach(interactiveElements, rowsOf);
     selection2.attachKeyboard(svg);
     selection2.attachBackgroundClear(container);
     selection2.attachBackgroundContextMenu(svg);
     wireGroupToggles(svg, spec, sourceRows, selection2);
+  }
+  if (hasCrossHighlight(sourceRows)) {
+    const look = new CrossHighlightLook(svg.node(), rowsOf, resolveLook(spec.selection));
+    if (selection2) selection2.setCrossHighlight(look);
+    else look.paint();
   }
   if (spec.drilldown?.enabled !== false && spec.drilldown?.onDrill) {
     svg.selectAll(".ggpbi-point, .ggpbi-bar, .ggpbi-layer-text text").on("dblclick", (event, d) => {
@@ -41437,6 +41994,7 @@ function renderFaceted(g, svg, built) {
       colorScale: scales.color,
       colorScaleBase: scales.colorBase,
       fillScale: scales.fill,
+      patternScale: scales.pattern,
       geoms,
       layerData: cell.layerData,
       clipSuffix: `facet-${pos.r}-${pos.c}`,
@@ -41487,15 +42045,28 @@ function renderLabelsAndLegend(g, built) {
     const grid = legendGridOf(spec);
     if (side === "right") {
       const height = renderLegend(g, legend.entries, title, geoms, theme2, innerWidth + rightAxisRoom, { aes, grid });
+      let offsetY = height;
       if (legend.fill && legend.fill.entries.length > 0) {
-        renderLegend(
+        const top3 = offsetY + theme2.legendTextSize;
+        offsetY = top3 + renderLegend(
           g,
           legend.fill.entries,
           legend.fill.title,
           geoms,
           theme2,
           innerWidth + rightAxisRoom,
-          { aes: "fill", grid, offsetY: height + theme2.legendTextSize }
+          { aes: "fill", grid, offsetY: top3 }
+        );
+      }
+      if (legend.pattern && legend.pattern.entries.length > 0) {
+        renderLegend(
+          g,
+          legend.pattern.entries,
+          legend.pattern.title,
+          geoms,
+          theme2,
+          innerWidth + rightAxisRoom,
+          { aes: "pattern", grid, offsetY: offsetY + theme2.legendTextSize }
         );
       }
     } else if (side === "left") {
@@ -41561,6 +42132,7 @@ function renderWithState(container, spec, margin) {
       colorScale: built.scales.color,
       colorScaleBase: built.scales.colorBase,
       fillScale: built.scales.fill,
+      patternScale: built.scales.pattern,
       geoms: built.spec.layers.map((l) => l.geom),
       layerData: built.layers.map((l) => l.data),
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,
@@ -41657,6 +42229,24 @@ function buildValueKeys(values, roleMapping, numberedRoles, fieldMapping, useDis
   }
   return keys2;
 }
+var READING_ROLES = /* @__PURE__ */ new Set(["tooltip", "text"]);
+function splitWells(values, roleMapping) {
+  const columns = Array.from(values ?? []);
+  const split = columns.flatMap((col) => {
+    const active = Object.keys(col?.source?.roles ?? {}).filter((r) => col.source.roles[r]);
+    const drawn = active.filter((r) => roleMapping?.[r] && !READING_ROLES.has(r));
+    if (drawn.length === 0 || active.length === 1) return [col];
+    const others = active.filter((r) => !drawn.includes(r));
+    return drawn.map((role, i) => ({
+      ...col,
+      source: {
+        ...col.source,
+        roles: Object.fromEntries([role, ...i === 0 ? others : []].map((r) => [r, true]))
+      }
+    }));
+  });
+  return Object.assign(split, values?.source && { source: values.source });
+}
 function columnKey(source, fieldMapping, useDisplayNames) {
   const fieldName3 = useDisplayNames ? source.displayName : source.queryName || source.displayName;
   return fieldMapping[fieldName3] || fieldName3;
@@ -41679,7 +42269,7 @@ function fromDataView(dataView, options2 = {}) {
   }
   const categorical = dataView.categorical;
   const categories = categorical.categories || [];
-  const values = categorical.values || [];
+  const values = splitWells(categorical.values, roleMapping);
   const rowCount = Math.max(
     0,
     ...categories.map((c) => c.values.length),
@@ -41690,6 +42280,7 @@ function fromDataView(dataView, options2 = {}) {
   }
   const seriesGroupList = seriesGroups(values);
   const rows = [];
+  const withHighlights = Array.from(values).some((v) => Array.isArray(v?.highlights));
   if (seriesGroupList) {
     const mappedSeriesName = columnKey(values.source, fieldMapping, useDisplayNames);
     const groups2 = seriesGroupList.map(({ groupName, groupCols }) => ({
@@ -41706,6 +42297,13 @@ function fromDataView(dataView, options2 = {}) {
         }
         for (let gi = 0; gi < grp.groupCols.length; gi++) {
           row[grp.groupKeys[gi]] = grp.groupCols[gi].values[i];
+        }
+        if (withHighlights) {
+          const map2 = {};
+          for (let gi = 0; gi < grp.groupCols.length; gi++) {
+            map2[grp.groupKeys[gi]] = grp.groupCols[gi].highlights?.[i] ?? null;
+          }
+          row[HIGHLIGHT_VALUES] = map2;
         }
         row[mappedSeriesName] = grp.groupName;
         if (createSelectionId) {
@@ -41730,6 +42328,13 @@ function fromDataView(dataView, options2 = {}) {
       for (let vi = 0; vi < values.length; vi++) {
         row[valueKeys[vi]] = values[vi].values[i];
       }
+      if (withHighlights) {
+        const map2 = {};
+        for (let vi = 0; vi < values.length; vi++) {
+          map2[valueKeys[vi]] = values[vi].highlights?.[i] ?? null;
+        }
+        row[HIGHLIGHT_VALUES] = map2;
+      }
       if (createSelectionId) {
         row.__selectionId = createSelectionId(i);
       }
@@ -41744,6 +42349,7 @@ var DEFAULT_ROLE_MAPPING = {
   size: "size",
   label: "label",
   fill: "fill",
+  pattern: "pattern",
   tooltip: "tooltip"
 };
 function resolveColor(val, palette = []) {
@@ -41811,15 +42417,17 @@ function getFields(dataView) {
 }
 
 // src/r-parse.ts
-var R_TO_GEOM = Object.fromEntries(
-  Object.entries(GEOM_TO_R).map(([type2, fn]) => [fn, type2])
-);
+var R_TO_GEOM = Object.fromEntries([
+  ...Object.entries(GEOM_TO_R),
+  ...Object.entries(GEOM_TO_R_PATTERN)
+].map(([type2, fn]) => [fn, type2]));
 var R_AES = {
   x: "x",
   y: "y",
   colour: "color",
   color: "color",
   fill: "fill",
+  pattern: "pattern",
   size: "size",
   shape: "shape",
   alpha: "alpha",
@@ -41833,7 +42441,15 @@ var R_AES = {
   ymax: "ymax"
 };
 var AES_POSITIONAL = ["x", "y"];
-var R_OPT = { colour: "color" };
+var R_OPT = {
+  colour: "color",
+  // ggpattern's pattern_* arguments (ggpbi units: spacing in px).
+  pattern_angle: "patternAngle",
+  pattern_spacing: "patternSpacing",
+  pattern_density: "patternDensity",
+  pattern_colour: "patternColour",
+  pattern_color: "patternColour"
+};
 var R_SHAPES = {
   16: "circle",
   15: "square",
@@ -42202,7 +42818,7 @@ function mapGeom(call) {
       }
       throw new ParseError2(`${call.fn}() takes named arguments only in this dialect`, arg.line);
     }
-    if (call.fn === "geom_bar" && arg.name === "stat") {
+    if ((call.fn === "geom_bar" || call.fn === "geom_bar_pattern") && arg.name === "stat") {
       if (arg.value === "identity") {
         type2 = "col";
         continue;
@@ -42375,7 +42991,13 @@ function mapManualScale(call, key, patch) {
     else if (v && typeof v === "object" && "named" in v && Object.values(v.named).every((e) => typeof e === "string")) {
       values = v.named;
     } else {
-      throw new ParseError2('values needs colours: c(pos = "#2E7D32", neg = "#C62828")', arg.line);
+      throw new ParseError2(key === "pattern" ? 'values needs pattern names: c(FC = "stripe", AC = "none")' : 'values needs colours: c(pos = "#2E7D32", neg = "#C62828")', arg.line);
+    }
+    if (key === "pattern") {
+      const bad = Object.values(values).find((p) => !PATTERN_TYPES.includes(p));
+      if (bad !== void 0) {
+        throw new ParseError2(`pattern "${bad}" is not supported \u2014 ggpbi draws "none", "stripe" and "crosshatch"`, arg.line);
+      }
     }
     patch.scales = { ...patch.scales ?? {}, [key]: { ...patch.scales?.[key] ?? {}, values } };
   }
@@ -42489,9 +43111,10 @@ function parseR(code) {
         mapScale(call, patch);
         continue;
       }
-      const manual = /^scale_(colou?r|fill)_manual$/.exec(call.fn);
+      const manual = /^scale_(colou?r|fill|pattern)_manual$/.exec(call.fn);
       if (manual) {
-        mapManualScale(call, manual[1] === "fill" ? "fill" : "color", patch);
+        const key = manual[1] === "fill" ? "fill" : manual[1] === "pattern" ? "pattern" : "color";
+        mapManualScale(call, key, patch);
         continue;
       }
       if (call.fn === "facet_wrap" || call.fn === "facet_grid") {
@@ -42934,6 +43557,7 @@ var ContainerItem = class extends NamedEntity {
 var POINT_GEOMS = /* @__PURE__ */ new Set(["point", "pointrange", "auto"]);
 var LINE_GEOMS = /* @__PURE__ */ new Set(["line", "area", "smooth", "segment", "auto"]);
 var BAR_GEOMS = /* @__PURE__ */ new Set(["bar", "col", "histogram", "auto"]);
+var PATTERN_LAYER_TYPES = /* @__PURE__ */ new Set(["bar", "col", "crossbar", "auto"]);
 var LAYER_DEFAULTS = [
   { type: "auto", enabled: true },
   { type: "line", enabled: false },
@@ -43184,6 +43808,37 @@ function createLayerCard(index2) {
     displayName: "Selected bar color",
     value: { value: "" }
   });
+  const patternAngle = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "patternAngle",
+    displayName: "Pattern angle",
+    description: "Stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.",
+    value: 45
+  });
+  const patternSpacing = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "patternSpacing",
+    displayName: "Pattern spacing",
+    description: "Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.",
+    value: 6,
+    options: {
+      minValue: { value: 2, type: 0 }
+    }
+  });
+  const patternDensity = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "patternDensity",
+    displayName: "Pattern density",
+    description: "Stripe width as a fraction of the spacing (ggpattern pattern_density). Default 0.35.",
+    value: 0.35,
+    options: {
+      minValue: { value: 0.05, type: 0 },
+      maxValue: { value: 1, type: 1 }
+    }
+  });
+  const patternColour = new FormattingSettingsComponents_exports.ColorPicker({
+    name: "patternColour",
+    displayName: "Pattern color",
+    description: "Stripe colour (ggpattern pattern_colour). Empty = the theme ink.",
+    value: { value: "" }
+  });
   const suffix = index2 + 1;
   const generalGroup = new FormattingSettingsComponents_exports.Group({
     name: `general${suffix}`,
@@ -43194,19 +43849,25 @@ function createLayerCard(index2) {
     name: `appearance${suffix}`,
     displayName: "Appearance",
     collapsible: true,
-    slices: [alpha, size, fill2, lastFill, selectedFill, lineStyle, orientation]
+    slices: [alpha, size, fill2, strokeWidth, lastFill, selectedFill, lineStyle, orientation]
   });
   const pointGroup = new FormattingSettingsComponents_exports.Group({
     name: `pointSettings${suffix}`,
     displayName: "Point",
     collapsible: true,
-    slices: [shape, pointFill, strokeWidth]
+    slices: [shape, pointFill]
   });
   const positionGroup = new FormattingSettingsComponents_exports.Group({
     name: `positionSettings${suffix}`,
     displayName: "Position & Layout",
     collapsible: true,
     slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, stackVjust, layerFilter, repel, hjust, vjust, labelTemplate, applyHighlight]
+  });
+  const patternGroup = new FormattingSettingsComponents_exports.Group({
+    name: `patternSettings${suffix}`,
+    displayName: "Pattern",
+    collapsible: true,
+    slices: [patternAngle, patternSpacing, patternDensity, patternColour]
   });
   const lineGroup = new FormattingSettingsComponents_exports.Group({
     name: `lineSettings${suffix}`,
@@ -43257,10 +43918,14 @@ function createLayerCard(index2) {
       this.endMarksAt = endMarksAt;
       this.lastFill = lastFill;
       this.selectedFill = selectedFill;
+      this.patternAngle = patternAngle;
+      this.patternSpacing = patternSpacing;
+      this.patternDensity = patternDensity;
+      this.patternColour = patternColour;
       this.name = `layer${index2 + 1}`;
       this.displayName = `Layer ${index2 + 1}`;
       this.topLevelSlice = this.enabled;
-      this.groups = [generalGroup, appearanceGroup, pointGroup, positionGroup, lineGroup];
+      this.groups = [generalGroup, appearanceGroup, pointGroup, positionGroup, patternGroup, lineGroup];
     }
     /**
      * Conditional visibility: show/hide groups and slices based on geom type.
@@ -43301,6 +43966,8 @@ function createLayerCard(index2) {
       endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
       lastFill.visible = BAR_GEOMS.has(geomType);
       selectedFill.visible = BAR_GEOMS.has(geomType);
+      strokeWidth.visible = POINT_GEOMS.has(geomType) || geomType === "bar" || geomType === "col";
+      patternGroup.visible = PATTERN_LAYER_TYPES.has(geomType);
       lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === "point" || geomType === "hline" || geomType === "vline";
     }
   }
@@ -43491,16 +44158,16 @@ var ScaleYCard = class extends FormattingSettingsComponents_exports.SimpleCard {
   }
 };
 var ManualScaleCard = class extends FormattingSettingsComponents_exports.SimpleCard {
-  constructor(name2, displayName) {
+  constructor(name2, displayName, text = {}) {
     super();
     this.name = name2;
     this.displayName = displayName;
     this.values = new FormattingSettingsComponents_exports.TextInput({
       name: "values",
       displayName: "Values",
-      description: 'Colour per level, ggplot2 scale_*_manual(values =): "pos = #2E7D32, neg = #C62828", or colours in level order. Levels without a colour are grey. Empty = report palette.',
+      description: text.description ?? 'Colour per level, ggplot2 scale_*_manual(values =): "pos = #2E7D32, neg = #C62828", or colours in level order. Levels without a colour are grey. Empty = report palette.',
       value: "",
-      placeholder: "e.g. pos = #2E7D32, neg = #C62828"
+      placeholder: text.placeholder ?? "e.g. pos = #2E7D32, neg = #C62828"
     });
     this.slices = [this.values];
   }
@@ -44270,6 +44937,10 @@ var GgpbiFormattingSettings = class extends FormattingSettingsComponents_exports
     this.scaleY = new ScaleYCard();
     this.scaleColor = new ManualScaleCard("scaleColor", "Color scale");
     this.scaleFill = new ManualScaleCard("scaleFill", "Fill scale");
+    this.scalePattern = new ManualScaleCard("scalePattern", "Pattern scale", {
+      description: 'Pattern per level, ggpattern scale_pattern_manual(values =): "FC = stripe, AC = none" (none, stripe, crosshatch), or patterns in level order. Levels without a pattern are plain. Empty = none, stripe, crosshatch in level order.',
+      placeholder: "e.g. FC = stripe, PL = none"
+    });
     this.legend = new LegendCard();
     this.theme = new ThemeCard();
     this.highlight = new HighlightCard();
@@ -44291,6 +44962,7 @@ var GgpbiFormattingSettings = class extends FormattingSettingsComponents_exports
       this.scaleY,
       this.scaleColor,
       this.scaleFill,
+      this.scalePattern,
       this.legend,
       this.theme,
       this.highlight,
@@ -44453,6 +45125,10 @@ var LAYER_OPTION_MAP = {
   width: { prop: "width", map: (v) => typeof v === "number" && v > 0 && v <= 1 ? v : void 0 },
   nudgeX: { prop: "nudgeX", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
   nudgeY: { prop: "nudgeY", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
+  patternAngle: { prop: "patternAngle", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
+  patternSpacing: { prop: "patternSpacing", map: (v) => typeof v === "number" && v >= 2 ? v : void 0 },
+  patternDensity: { prop: "patternDensity", map: (v) => typeof v === "number" && v > 0 && v <= 1 ? v : void 0 },
+  patternColour: { prop: "patternColour", map: (v) => typeof v === "string" ? fill(v) : void 0 },
   stackVjust: { prop: "stackVjust", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
   orientation: { prop: "orientation", map: (v) => v === "x" || v === "y" ? v : void 0 },
   repel: { prop: "repel", map: (v) => typeof v === "boolean" ? v : void 0 },
@@ -44605,7 +45281,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
   };
   scalePatch("x", "scaleX");
   scalePatch("y", "scaleY");
-  for (const [key, objectName] of [["color", "scaleColor"], ["fill", "scaleFill"]]) {
+  for (const [key, objectName] of [["color", "scaleColor"], ["fill", "scaleFill"], ["pattern", "scalePattern"]]) {
     const cfg = patch.scales?.[key];
     const liveCfg = live.scales?.[key];
     if (cfg !== void 0 && typeof cfg === "object") {
@@ -44620,7 +45296,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
   }
   if (patch.scales) {
     for (const key of Object.keys(patch.scales)) {
-      if (key !== "x" && key !== "y" && key !== "color" && key !== "fill") residual = true;
+      if (key !== "x" && key !== "y" && key !== "color" && key !== "fill" && key !== "pattern") residual = true;
     }
   }
   {

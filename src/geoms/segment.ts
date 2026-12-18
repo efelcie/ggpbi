@@ -1,7 +1,7 @@
 import { SegmentGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { LineNode, MarkerSpec, NodeStyle, MarkValueText } from '../scene-types';
-import { bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT } from './util';
+import { bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT, markColour } from './util';
 
 // ---------------------------------------------------------------------------
 // Segment Scene Builder — pure geometry computation, no DOM
@@ -57,9 +57,7 @@ export function segmentsToScene(
     const y2 = yScale(d.yend ?? d.y) + yOff;
     if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
 
-    const color = d.color !== undefined && colorScale
-      ? colorScale(String(d.color))
-      : defaultColor;
+    const color = markColour(config.color, d.color, colorScale, defaultColor);
 
     const style: NodeStyle = {
       stroke: color,

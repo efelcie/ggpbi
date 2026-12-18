@@ -7,31 +7,13 @@ import * as d3 from 'd3';
 
 
 import type { DataPoint, SelectionConfig } from './types';
+import type { CrossHighlightLook } from './cross-highlight-look';
+import {
+  SELECTION_GREY, resolveLook, isPaint, ownLookOf, paintTargets, paint, restoreOpacity, fadedOpacity,
+} from './mark-look';
 
 /** Unselected marks in the grey style — the Highlight card's grey. */
-export const SELECTION_GREY = '#BEBEBE';
-
-/** Fade factor for unselected marks when none is configured. */
-const DEFAULT_ALPHA = 0.3;
-
-/**
- * A mark's own look, recorded before a selection first touches it, so
- * clearing the selection gives it back exactly — its own alpha, fill and
- * outline included.
- */
-interface OwnLook {
-  inlineOpacity: string;
-  /** Effective opacity: inline style wins over the attribute, 1 when unset. */
-  opacity: number;
-  fill: string | null;
-  stroke: string | null;
-}
-
-/** A paint value the grey style may replace (not unset, none or transparent). */
-const isPaint = (v: string | null): v is string =>
-  v != null && v !== 'none' && v !== 'transparent';
-
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+export { SELECTION_GREY };
 
 export class Selection {
   private selectedKeys: Set<any> = new Set();
@@ -42,7 +24,8 @@ export class Selection {
   private selectionManager: any;
   private onSelectionChange: (selected: DataPoint[]) => void;
   private attachedSelection?: d3.Selection<d3.BaseType, any, any, any>;
-  private ownLooks = new WeakMap<Element, OwnLook>();
+  /** The look of a selection made in another visual, when one is active. */
+  private crossHighlight?: CrossHighlightLook;
   /** What each attached mark stands for (mark-rows.ts); default: its datum. */
   private rowsOf?: (el: Element, d: any) => DataPoint[];
   private rowsByEl = new WeakMap<Element, DataPoint[]>();
@@ -50,14 +33,14 @@ export class Selection {
   private markRowsAll: DataPoint[] = [];
 
   constructor(config: SelectionConfig = {}) {
-    const alpha = Number(config.alpha ?? DEFAULT_ALPHA);
+    const look = resolveLook(config);
     this.config = {
       enabled: config.enabled ?? true,
       mode: config.mode ?? 'multi',
       key: config.key ?? ((d) => d),
       onSelectionChange: config.onSelectionChange ?? (() => {}),
-      style: config.style === 'grey' ? 'grey' : 'fade',
-      alpha: clamp01(Number.isFinite(alpha) ? alpha : DEFAULT_ALPHA),
+      style: look.style,
+      alpha: look.alpha,
     };
     this.selectionManager = config.selectionManager;
     this.onSelectionChange = this.config.onSelectionChange;
@@ -84,7 +67,7 @@ export class Selection {
     const all = new Set<DataPoint>();
     selection.each((d, i, nodes) => {
       const el = nodes[i] as Element;
-      for (const t of this.paintTargets(el)) this.ownLook(t);
+      for (const t of paintTargets(el)) ownLookOf(t);
       for (const r of this.rowsFor(el, d)) all.add(r);
     });
     this.markRowsAll = [...all];
@@ -278,13 +261,16 @@ export class Selection {
     selection: d3.Selection<d3.BaseType, any, any, any>
   ): void {
     const hasSelection = this.selectedKeys.size > 0;
+    // An own selection decides the look alone: the cross-highlight look
+    // steps back first, and returns once nothing is selected.
+    if (hasSelection) this.crossHighlight?.suspend();
 
     selection.each((d, i, nodes) => {
       const el = nodes[i] as SVGElement;
       const key = this.config.key(d.datum);
       this.keyToDatum.set(key, d.datum);
 
-      const own = this.ownLook(el);
+      const own = ownLookOf(el);
       const rows = this.rowsFor(el, d);
       const isSelected = rows.length > 0
         ? rows.some((r) => this.selectedKeys.has(this.config.key(r)))
@@ -295,27 +281,34 @@ export class Selection {
       // nothing fades or turns grey.
       const selectedFill = el.getAttribute('data-selected-fill');
       if (selectedFill) {
-        this.paint(el, 'fill', hasSelection && isSelected ? selectedFill : own.fill);
-        this.restoreOpacity(el, own);
+        paint(el, 'fill', hasSelection && isSelected ? selectedFill : own.fill);
+        restoreOpacity(el);
       } else if (this.config.style === 'grey') {
         // A box is a group of parts with their own colours: paint them all.
-        for (const t of this.paintTargets(el)) {
-          const look = this.ownLook(t);
-          this.paint(t, 'fill', unselected && isPaint(look.fill) ? SELECTION_GREY : look.fill);
-          this.paint(t, 'stroke', unselected && isPaint(look.stroke) ? SELECTION_GREY : look.stroke);
+        for (const t of paintTargets(el)) {
+          const look = ownLookOf(t);
+          paint(t, 'fill', unselected && isPaint(look.fill) ? SELECTION_GREY : look.fill);
+          paint(t, 'stroke', unselected && isPaint(look.stroke) ? SELECTION_GREY : look.stroke);
         }
       } else if (unselected) {
-        el.style.opacity = String(Math.round(own.opacity * this.config.alpha * 1e4) / 1e4);
+        el.style.opacity = fadedOpacity(el, this.config.alpha);
       } else {
-        this.restoreOpacity(el, own);
+        restoreOpacity(el);
       }
     });
+
+    if (!hasSelection) this.crossHighlight?.paint();
   }
 
-  /** The mark's own opacity, exactly as drawn. */
-  private restoreOpacity(el: SVGElement, own: OwnLook): void {
-    if (own.inlineOpacity) el.style.opacity = own.inlineOpacity;
-    else el.style.removeProperty('opacity');
+  /**
+   * Show a selection made in another visual. While this visual has its
+   * own selection, that one decides the look and the cross-highlight look
+   * is suspended (shares hidden); it returns when the selection clears.
+   */
+  setCrossHighlight(look: CrossHighlightLook): void {
+    this.crossHighlight = look;
+    if (this.selectedKeys.size > 0) look.suspend();
+    else look.paint();
   }
 
   /** The rows a mark stands for, resolved once per element. */
@@ -326,33 +319,6 @@ export class Selection {
       this.rowsByEl.set(el, rows);
     }
     return rows;
-  }
-
-  /** The element and, for a group (a box), every part inside it. */
-  private paintTargets(el: Element): Element[] {
-    return el.tagName.toLowerCase() === 'g' ? [el, ...Array.from(el.querySelectorAll('*'))] : [el];
-  }
-
-  /** The mark's own look, recorded the first time it is seen. */
-  private ownLook(el: Element): OwnLook {
-    let own = this.ownLooks.get(el);
-    if (!own) {
-      const inlineOpacity = (el as SVGElement).style?.opacity ?? '';
-      const opacity = Number(inlineOpacity || (el.getAttribute('opacity') ?? 1));
-      own = {
-        inlineOpacity,
-        opacity: Number.isFinite(opacity) ? clamp01(opacity) : 1,
-        fill: el.getAttribute('fill'),
-        stroke: el.getAttribute('stroke'),
-      };
-      this.ownLooks.set(el, own);
-    }
-    return own;
-  }
-
-  private paint(el: Element, attr: 'fill' | 'stroke', value: string | null): void {
-    if (value == null) el.removeAttribute(attr);
-    else el.setAttribute(attr, value);
   }
 
   /**

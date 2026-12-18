@@ -156,7 +156,7 @@ export function attachPbiTooltip(
     .on('mouseover', function (event: MouseEvent, d: BoundPoint | DataPoint) {
       const point = 'datum' in d ? (d as BoundPoint).datum : d;
       const [x, y] = d3.pointer(event, (event.currentTarget as Element).closest('svg')!);
-      const dataItems = buildPbiTooltipItems(point, aes, extraFields);
+      const dataItems = buildPbiTooltipItems(point, aes, extraFields, selectedShare(d));
       tooltipService.show({
         dataItems,
         coordinates: [x, y],
@@ -167,7 +167,7 @@ export function attachPbiTooltip(
     .on('mousemove', function (event: MouseEvent, d: BoundPoint | DataPoint) {
       const point = 'datum' in d ? (d as BoundPoint).datum : d;
       const [x, y] = d3.pointer(event, (event.currentTarget as Element).closest('svg')!);
-      const dataItems = buildPbiTooltipItems(point, aes, extraFields);
+      const dataItems = buildPbiTooltipItems(point, aes, extraFields, selectedShare(d));
       tooltipService.move({
         dataItems,
         coordinates: [x, y],
@@ -181,19 +181,32 @@ export function attachPbiTooltip(
 }
 
 /**
+ * Cross-highlight: the value of a hovered mark that another visual
+ * selected — its y share, or its x share where y has none (horizontal
+ * bars). `null`/`undefined` when nothing of it is selected.
+ */
+function selectedShare(d: BoundPoint | DataPoint): number | null | undefined {
+  const hl = (d as BoundPoint).hl;
+  if (!hl) return undefined;
+  return hl.y !== undefined ? hl.y : hl.x;
+}
+
+/**
  * Convert a DataPoint to Power BI VisualTooltipDataItem[]: one row per
- * mapped field, then one per extra field that is not mapped already.
+ * mapped field, then one per extra field that is not mapped already,
+ * then "Selected" when another visual selected part of the mark.
  */
 function buildPbiTooltipItems(
   point: DataPoint,
   aes: AesMapping,
-  extraFields: string[] = []
+  extraFields: string[] = [],
+  share?: number | null,
 ): Array<{ displayName: string; value: string }> {
   const mapped = Object.keys(aes)
     .map((k) => aes[k as keyof AesMapping])
     .filter((f): f is string => !!f);
   const extra = extraFields.filter((f) => !mapped.includes(f));
-  return [...mapped, ...extra]
+  const items = [...mapped, ...extra]
     .filter((dataField) => point[dataField] !== undefined)
     .map((dataField) => {
       const value = point[dataField];
@@ -202,4 +215,6 @@ function buildPbiTooltipItems(
         value: typeof value === 'number' ? value.toLocaleString() : String(value),
       };
     });
+  if (share != null) items.push({ displayName: 'Selected', value: share.toLocaleString() });
+  return items;
 }

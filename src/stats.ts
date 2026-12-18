@@ -14,6 +14,7 @@ import * as d3 from 'd3';
 import type { DataPoint, AesMapping, StatType } from './types';
 import type { BoundPoint } from './bind-data';
 import { SOURCE_ROWS } from './mark-rows';
+import { hasCrossHighlight, setHighlightValues, countShare, sumShare } from './cross-highlight';
 
 // ---------------------------------------------------------------------------
 // stat_count
@@ -55,14 +56,21 @@ export function statCount(
     }
   }
 
+  // Cross-highlight: the bar's selected share is the count (or weight) of
+  // its highlighted rows. It replaces the map the spread copies.
+  const crossHighlight = hasCrossHighlight(data);
   const result: DataPoint[] = [];
   for (const [, entry] of groups) {
-    result.push({
+    const row: DataPoint = {
       ...entry.representative,
       [STAT_COUNT_FIELD]: weightField ? entry.weightSum : entry.count,
       // The bar stands for every row it counted: a click selects them all.
       [SOURCE_ROWS]: entry.rows,
-    });
+    };
+    if (crossHighlight) {
+      setHighlightValues(row, { [STAT_COUNT_FIELD]: countShare(entry.rows, weightField) });
+    }
+    result.push(row);
   }
 
   return result;
@@ -432,6 +440,9 @@ export function statBin(
   });
 
   const result: DataPoint[] = [];
+  // Cross-highlight: every bin (pad bins too) carries the share of its
+  // highlighted rows, on the full totals so the share sits inside its bin.
+  const crossHighlight = hasCrossHighlight(data);
 
   for (const [groupKey, group] of groups) {
     const nBins = breaks.length - 1;
@@ -515,6 +526,17 @@ export function statBin(
         row[colorField] = groupKey;
       }
 
+      if (crossHighlight) {
+        const c = countShare(binRows[i], weightField);
+        const d = c == null ? null : (totalCount > 0 ? c / totalCount / binWidths[i] : 0);
+        setHighlightValues(row, {
+          [STAT_BIN_COUNT]: c,
+          [STAT_BIN_DENSITY]: d,
+          [STAT_BIN_NCOUNT]: c == null ? null : (maxCount > 0 ? c / maxCount : 0),
+          [STAT_BIN_NDENSITY]: d == null ? null : (maxDensity > 0 ? d / maxDensity : 0),
+        });
+      }
+
       groupResult.push(row);
     }
 
@@ -536,6 +558,12 @@ export function statBin(
         };
         if (colorField && groupKey !== '__all__') {
           r[colorField] = groupKey;
+        }
+        if (crossHighlight) {
+          setHighlightValues(r, {
+            [STAT_BIN_COUNT]: null, [STAT_BIN_DENSITY]: null,
+            [STAT_BIN_NCOUNT]: null, [STAT_BIN_NDENSITY]: null,
+          });
         }
         return r;
       };
@@ -1368,7 +1396,7 @@ const statDensityFn: StatFn = (data, aes, geomConfig?) => {
 export const STAT_SUM_FIELD = '__sum';
 
 /**
- * stat_sum: one row per (category × colour × fill × group × facet), values added up.
+ * stat_sum: one row per (category × colour × fill × pattern × group × facet), values added up.
  *
  * ggplot2's geom_col draws one rectangle per observation and lets
  * position_stack pile them into a bar of the summed height. That is
@@ -1388,7 +1416,7 @@ const statSumFn: StatFn = (data, aes, geomConfig?) => {
   const valField = horizontal ? aes.x : aes.y;
   if (!catField || !valField) return { data };
 
-  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol]
+  const keyFields = [catField, aes.color, aes.fill, aes.pattern, aes.group, aes.facetRow, aes.facetCol]
     .filter((f): f is string => !!f);
 
   const groups = new Map<string, DataPoint>();
@@ -1406,6 +1434,15 @@ const statSumFn: StatFn = (data, aes, geomConfig?) => {
       // only the value axis is replaced. The bar stands for every row it
       // summed: a click selects them all, not just this first one.
       groups.set(key, { ...d, [STAT_SUM_FIELD]: Number.isFinite(value) ? value : 0, [SOURCE_ROWS]: [d] });
+    }
+  }
+
+  // Cross-highlight: the bar's selected share is the sum of its rows'
+  // shares. It replaces the map copied from the first row.
+  if (hasCrossHighlight(data)) {
+    for (const row of groups.values()) {
+      const rows = (row as Record<symbol, DataPoint[]>)[SOURCE_ROWS];
+      setHighlightValues(row, { [STAT_SUM_FIELD]: sumShare(rows, valField) });
     }
   }
 

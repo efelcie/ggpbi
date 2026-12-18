@@ -2,8 +2,9 @@ import * as d3 from 'd3';
 import { AreaGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle } from '../scene-types';
-import { sortByX, groupByColor, bandOffset, filterNA, GEOM_DEFAULT_COLOR, linetypeToDasharray } from './util';
+import { sortByX, groupByColor, bandOffset, filterNA, GEOM_DEFAULT_COLOR, linetypeToDasharray, markColour } from './util';
 import { HIT_WIDTH } from '../scene-types';
+import { highlightRuns, sharePath, shareDot } from './shares';
 
 // ---------------------------------------------------------------------------
 // Area Scene Builder — pure geometry computation, no DOM
@@ -47,6 +48,17 @@ export function areaToScene(
     .y(d => yScale(d.y));
   const dasharray = linetypeToDasharray(config.linetype, outlineWidth);
 
+  // Cross-highlight: the same area (and outline) through the selected share.
+  const shareArea = d3.area<BoundPoint>()
+    .x(d => xScale(d.x) + bw)
+    .y0(yScale(0))
+    .y1(d => yScale(d.hl!.y!));
+  const shareUpper = d3.line<BoundPoint>()
+    .x(d => xScale(d.x) + bw)
+    .y(d => yScale(d.hl!.y!));
+  const finite = (p: BoundPoint) => Number.isFinite(xScale(p.x)) && Number.isFinite(yScale(p.y));
+  const shareNodes: PathNode[] = [];
+
   const buildNodes = (pts: BoundPoint[], color: string): PathNode[] => {
     const sorted = sortByX(pts);
     const pathD = area(sorted) ?? '';
@@ -65,22 +77,44 @@ export function areaToScene(
       style,
       data: sorted[0], // first point as representative
     }];
-    if (outlineWidth !== undefined && outlineWidth > 0) {
+    const outlineStyle: NodeStyle = {
+      fill: 'none',
+      stroke: color,
+      strokeWidth: outlineWidth,
+      strokeLinejoin: 'round',
+      ...(dasharray && { strokeDasharray: dasharray }),
+    };
+    const hasOutline = outlineWidth !== undefined && outlineWidth > 0;
+    if (hasOutline) {
       nodes.push({
         type: 'path',
         class: 'ggpbi-area-outline',
         select: 'group',
         hitWidth: HIT_WIDTH,
         d: upper(sorted) ?? '',
-        style: {
-          fill: 'none',
-          stroke: color,
-          strokeWidth: outlineWidth,
-          strokeLinejoin: 'round',
-          ...(dasharray && { strokeDasharray: dasharray }),
-        },
+        style: outlineStyle,
         data: sorted[0],
       });
+    }
+
+    // Cross-highlight: the base fades; the selected runs are drawn solid
+    // from 0 to their share values, a lone selected row as a dot.
+    if (sorted.some(p => p.hl)) {
+      for (const n of nodes) n.crossHighlight = 'out';
+      for (const run of highlightRuns(sorted, finite)) {
+        if (run.length >= 2) {
+          const d = shareArea(run);
+          if (d) shareNodes.push(sharePath(d, { ...style }));
+          const o = hasOutline ? shareUpper(run) : null;
+          if (o) shareNodes.push(sharePath(o, { ...outlineStyle }));
+        } else {
+          const p = run[0];
+          shareNodes.push(shareDot(
+            xScale(p.x) + bw, yScale(p.hl!.y!), outlineWidth ?? 0,
+            { fill: color, opacity: defaultAlpha },
+          ));
+        }
+      }
     }
     return nodes;
   };
@@ -89,13 +123,14 @@ export function areaToScene(
   const groups = groupByColor(areaPoints);
   if (groups) {
     groups.forEach((groupPoints, key) => {
-      const color = colorScale ? colorScale(String(key)) : defaultColor;
+      const color = markColour(config.color, key, colorScale, defaultColor);
       result.push(...buildNodes(groupPoints, color));
     });
   } else {
     result.push(...buildNodes(areaPoints, defaultColor));
   }
 
-  return result;
+  // Shares after every base, so no series area covers a share.
+  return shareNodes.length > 0 ? [...result, ...shareNodes] : result;
 }
 

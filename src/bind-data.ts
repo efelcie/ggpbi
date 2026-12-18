@@ -1,4 +1,5 @@
 import { DataPoint, AesMapping } from './types';
+import { crossHighlightShareOf, type CrossHighlightShare } from './cross-highlight';
 
 /**
  * A resolved aesthetic value for a single data point.
@@ -12,6 +13,8 @@ export interface BoundPoint {
   shape?: any;
   alpha?: any;
   fill?: any;
+  /** Pattern level (aes.pattern). */
+  pattern?: any;
   label?: any;
   weight?: any;
   group?: any;
@@ -28,6 +31,11 @@ export interface BoundPoint {
   yintercept?: any;
   /** Original data point for tooltips etc. */
   datum: DataPoint;
+  /**
+   * Cross-highlight: the share of x and y selected in another visual, and
+   * whether the row is selected. Unset when Power BI sent no highlights.
+   */
+  hl?: CrossHighlightShare;
 }
 
 /**
@@ -76,6 +84,7 @@ export function bindData(data: DataPoint[], aes: AesMapping): BoundPoint[] {
     if (aes.shape) bound.shape = datum[aes.shape];
     if (aes.alpha) bound.alpha = datum[aes.alpha];
     if (aes.fill) bound.fill = datum[aes.fill];
+    if (aes.pattern) bound.pattern = datum[aes.pattern];
     if (aes.label) bound.label = datum[aes.label];
     if (aes.weight) bound.weight = datum[aes.weight];
     if (aes.group) bound.group = datum[aes.group];
@@ -87,6 +96,9 @@ export function bindData(data: DataPoint[], aes: AesMapping): BoundPoint[] {
     if (aes.ymax) bound.ymax = datum[aes.ymax];
     if (aes.xintercept) bound.xintercept = datum[aes.xintercept];
     if (aes.yintercept) bound.yintercept = datum[aes.yintercept];
+
+    const hl = crossHighlightShareOf(datum, aes);
+    if (hl) bound.hl = hl;
 
     return bound;
   });

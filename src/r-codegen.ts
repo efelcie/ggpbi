@@ -20,7 +20,7 @@ import { interceptAesOf } from './codegen';
 
 /** ggpbi aesthetic → ggplot2 aes() argument name. */
 const AES_TO_R: Array<[keyof AesMapping, string]> = [
-  ['x', 'x'], ['y', 'y'], ['color', 'colour'], ['fill', 'fill'],
+  ['x', 'x'], ['y', 'y'], ['color', 'colour'], ['fill', 'fill'], ['pattern', 'pattern'],
   ['size', 'size'], ['shape', 'shape'], ['alpha', 'alpha'], ['group', 'group'],
   ['label', 'label'], ['xend', 'xend'], ['yend', 'yend'],
   ['xmin', 'xmin'], ['xmax', 'xmax'], ['ymin', 'ymin'], ['ymax', 'ymax'],
@@ -42,7 +42,30 @@ const OPT_TO_R: Record<string, string> = {
   color: 'colour',
   lineend: 'lineend',
   linejoin: 'linejoin',
+  // ggpattern's pattern_* arguments. Units differ: ggpbi's spacing is px,
+  // ggpattern's a fraction of the panel — the values are written as they are.
+  patternAngle: 'pattern_angle',
+  patternSpacing: 'pattern_spacing',
+  patternDensity: 'pattern_density',
+  patternColour: 'pattern_colour',
 };
+
+/**
+ * ggpbi geom type → ggpattern geom function: the geoms that draw
+ * aes(pattern). A layer is written with its `_pattern` twin when the plot
+ * maps a pattern or the layer sets a pattern parameter — plain
+ * geom_col() ignores aes(pattern = …).
+ */
+export const GEOM_TO_R_PATTERN: Record<string, string> = {
+  bar: 'geom_bar_pattern', col: 'geom_col_pattern', crossbar: 'geom_crossbar_pattern',
+};
+
+/** The R function for one layer: its ggpattern twin when it draws a pattern. */
+function geomFunction(geom: GeomConfig, aes: AesMapping): string | undefined {
+  const pattern = GEOM_TO_R_PATTERN[geom.type];
+  if (pattern && (aes.pattern || Object.keys(geom).some(k => k.startsWith('pattern')))) return pattern;
+  return GEOM_TO_R[geom.type];
+}
 
 /** Options that never appear in R code — internals or host-owned. */
 const SKIP_OPT = new Set(['type', 'aes', 'stat', 'applyHighlight', 'naRm']);
@@ -265,7 +288,7 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
   // Layer labels make the legend only without a Color or Fill field.
   const layerLegend = !spec.aes.color && !spec.aes.fill;
   for (const layer of spec.layers) {
-    const fn = GEOM_TO_R[layer.geom.type];
+    const fn = geomFunction(layer.geom, spec.aes);
     if (!fn) continue;
     lines.push(`  ${fn}(${geomArgs(layer.geom, layerLegend, interceptAesOf(layer, spec.dataFieldNames))})`);
   }
@@ -274,9 +297,10 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
     const line = scaleLine(axis, spec.scales?.[axis], discreteAxis(spec, axis));
     if (line) lines.push(`  ${line}`);
   }
-  // scale_colour_manual() / scale_fill_manual(values = c(pos = "#…")).
+  // scale_colour_manual() / scale_fill_manual(values = c(pos = "#…")),
+  // and ggpattern's scale_pattern_manual(values = c(FC = "stripe")).
   const layerColours = layerLegend ? layerLegendValues(spec) : undefined;
-  for (const [key, rName] of [['color', 'colour'], ['fill', 'fill']] as const) {
+  for (const [key, rName] of [['color', 'colour'], ['fill', 'fill'], ['pattern', 'pattern']] as const) {
     if (key === 'color' && layerColours) {
       lines.push(`  ${layerColours}`);
       continue;

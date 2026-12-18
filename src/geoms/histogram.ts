@@ -2,8 +2,9 @@ import { HistogramGeomConfig, PositionType } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PositionedPoint } from '../position';
 import type { RectNode, NodeStyle, MarkValueText } from '../scene-types';
-import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, PLAIN_VALUE_TEXT } from './util';
+import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, PLAIN_VALUE_TEXT, markColour } from './util';
 import { STAT_BIN_XMIN, STAT_BIN_XMAX } from '../stats';
+import { barShares } from './shares';
 
 // ---------------------------------------------------------------------------
 // Histogram Scene Builder — pure geometry computation, no DOM
@@ -21,7 +22,7 @@ function computeHistStyle(
   const strokeWidth = config.strokeWidth ?? 0.5;
   const dasharray = linetypeToDasharray(config.linetype);
 
-  const fill = (d.color && colorScale) ? colorScale(d.color) : defaultColor;
+  const fill = markColour(config.color, d.color, colorScale, defaultColor);
   const opacity = d.alpha ?? defaultAlpha;
 
   const style: NodeStyle = { fill, opacity };
@@ -197,5 +198,6 @@ export function histogramToScene(
     nodes.push({ type: 'rect', class: 'ggpbi-bar', select: 'row', x, y, width, height, style, aria, data: d });
   }
 
-  return nodes;
+  // Cross-highlight: each bin's share of the count, after all bins.
+  return [...nodes, ...barShares(nodes, valScale, isHorizontal, position, config.selectedFill)];
 }

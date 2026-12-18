@@ -337,6 +337,15 @@ export class Visual implements IVisual {
         ? categorical.categories![fillCatIdx].source.displayName
         : undefined;
 
+      // Pattern: the same two ways as Fill — a column by its name, a
+      // (text) measure as the value key 'pattern'.
+      const patternCatIdx = categorical.categories?.findIndex(
+        c => (c.source as any).roles?.['pattern']
+      ) ?? -1;
+      const patternFieldName = patternCatIdx >= 0
+        ? categorical.categories![patternCatIdx].source.displayName
+        : undefined;
+
       const labelCatIdx = categorical.categories?.findIndex(
         c => (c.source as any).roles?.['label']
       ) ?? -1;
@@ -352,6 +361,8 @@ export class Visual implements IVisual {
           groupName: (v.source as { groupName?: string | number | boolean | null }).groupName,
         },
         values: v.values as (number | null)[],
+        // Cross-highlight: a selection in another visual (supportsHighlight).
+        ...(Array.isArray(v.highlights) && { highlights: v.highlights as (number | null)[] }),
       })) ?? [];
       // Only measures a mark draws decide the chart: a Tooltips-well
       // measure must leave counted bars, histograms and lone boxplots as
@@ -448,6 +459,7 @@ export class Visual implements IVisual {
         facetFieldName,
         labelBinding.remap ? undefined : labelBinding.aesLabel,
         fillFieldName,
+        patternFieldName,
       ]);
 
       if (data.length === 0) {
@@ -476,6 +488,7 @@ export class Visual implements IVisual {
           i !== labelCatIdx &&
           i !== colorCatIdx &&
           i !== fillCatIdx &&
+          i !== patternCatIdx &&
           i !== facetCatIdx
         );
         xFieldName = nonYCat?.source.displayName ?? 'x';
@@ -488,6 +501,7 @@ export class Visual implements IVisual {
       const hasSizeField = mappedValues.some(v => v.source.roles?.['size']) || sizeCatIdx >= 0;
       const hasLabelField = !!labelFieldName || mappedValues.some(v => v.source.roles?.['label']);
       const fillMeasure = mappedValues.find(v => v.source.roles?.['fill']);
+      const patternMeasure = mappedValues.find(v => v.source.roles?.['pattern']);
 
       // Did a column keep the delivered rows apart? Judged here, on the
       // rows as Power BI sent them, before counted bars replace them by
@@ -651,6 +665,8 @@ export class Visual implements IVisual {
       if (hasLabelField) aesMapping.label = labelBinding.aesLabel ?? 'label';
       if (fillFieldName) aesMapping.fill = fillFieldName;
       else if (fillMeasure) aesMapping.fill = 'fill';
+      if (patternFieldName) aesMapping.pattern = patternFieldName;
+      else if (patternMeasure) aesMapping.pattern = 'pattern';
 
       // Read layer settings from FormattingModel → build GeomConfig[]
       const s = this.formattingSettings;
@@ -732,6 +748,10 @@ export class Visual implements IVisual {
         const layerWidth = (layerSettings as any).width?.value as number | undefined;
         const layerNudgeX = (layerSettings as any).nudgeX?.value as number | undefined;
         const layerNudgeY = (layerSettings as any).nudgeY?.value as number | undefined;
+        const layerPatternAngle = (layerSettings as any).patternAngle?.value as number | undefined;
+        const layerPatternSpacing = (layerSettings as any).patternSpacing?.value as number | undefined;
+        const layerPatternDensity = (layerSettings as any).patternDensity?.value as number | undefined;
+        const layerPatternColour = extractFill((layerSettings as any).patternColour?.value, `layer${li + 1}`, 'patternColour');
         const layerStackVjust = (layerSettings as any).stackVjust?.value as number | undefined;
         // Nudge X / Y apply with Position Nudge, and to stacked text after
         // stacking (ggpp::position_stacknudge).
@@ -818,7 +838,11 @@ export class Visual implements IVisual {
             ...(layerPosition && layerPosition !== 'identity' && { position: layerPosition }),
             ...(layerShape && layerShape !== 'circle' && { shape: layerShape }),
             ...(layerPointFill && { fill: layerPointFill }),
-            ...(layerStrokeWidth != null && layerStrokeWidth !== 0.5 && { strokeWidth: layerStrokeWidth }),
+            // 0.5 is the slice default (the point outline); a bar draws no
+            // outline unless the report sets one — 0.5 included.
+            ...(layerStrokeWidth != null
+              && (layerStrokeWidth !== 0.5 || rawObjects[`layer${li + 1}`]?.strokeWidth !== undefined)
+              && { strokeWidth: layerStrokeWidth }),
             ...(layerJitterWidth != null && layerJitterWidth !== 0.4 && { jitterWidth: layerJitterWidth }),
             ...(layerJitterHeight != null && layerJitterHeight !== 0 && { jitterHeight: layerJitterHeight }),
             ...(layerLineEnd && layerLineEnd !== 'butt' && { lineend: layerLineEnd }),
@@ -835,6 +859,11 @@ export class Visual implements IVisual {
             // A stacked label's place in its segment (ggplot2 default 1, the top).
             ...(layerType === 'text' && (layerPosition === 'stack' || layerPosition === 'fill')
               && layerStackVjust != null && layerStackVjust !== 1 && { stackVjust: layerStackVjust }),
+            // aes(pattern) parameters — only what differs from the defaults.
+            ...(layerPatternAngle != null && layerPatternAngle !== 45 && { patternAngle: layerPatternAngle }),
+            ...(layerPatternSpacing != null && layerPatternSpacing !== 6 && layerPatternSpacing > 0 && { patternSpacing: layerPatternSpacing }),
+            ...(layerPatternDensity != null && layerPatternDensity !== 0.35 && layerPatternDensity > 0 && { patternDensity: layerPatternDensity }),
+            ...(layerPatternColour && { patternColour: layerPatternColour }),
             ...(layerOrientation && layerOrientation !== 'x' && { orientation: layerOrientation }),
             ...(layerRepel && { repel: true }),
             ...(layerType === 'text' && layerHjust !== undefined && { hjust: layerHjust }),
@@ -1112,6 +1141,8 @@ export class Visual implements IVisual {
         ...(labelFieldName && { label: labelFieldName }),
         ...(fillFieldName && { fill: fillFieldName }),
         ...(!fillFieldName && fillMeasure && { fill: fillMeasure.source.displayName }),
+        ...(patternFieldName && { pattern: patternFieldName }),
+        ...(!patternFieldName && patternMeasure && { pattern: patternMeasure.source.displayName }),
         ...(facetFieldName && { facetCol: facetFieldName }),
       };
 
@@ -1193,12 +1224,15 @@ export class Visual implements IVisual {
             // scale_colour_manual / scale_fill_manual from the scale cards.
             const colorValues = parseManualValues(String(s.scaleColor.values.value ?? ''));
             const fillValues = parseManualValues(String(s.scaleFill.values.value ?? ''));
-            return hasX || hasY || colorValues || fillValues
+            // scale_pattern_manual (ggpattern) from the Pattern scale card.
+            const patternValues = parseManualValues(String(s.scalePattern.values.value ?? ''));
+            return hasX || hasY || colorValues || fillValues || patternValues
               ? { scales: {
                   ...(hasX && { x }),
                   ...(hasY && { y }),
                   ...(colorValues && { color: { values: colorValues } }),
                   ...(fillValues && { fill: { values: fillValues } }),
+                  ...(patternValues && { pattern: { values: patternValues } }),
                 } }
               : {};
           })(),

@@ -48,9 +48,9 @@ export const sceneBuilders: Record<GeomType, SceneBuilder> = {
   point: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointsToScene(pts, xs, ys, cfg as any, cs, shared?.valueText),
   line: (pts, xs, ys, cfg, cs) => linesToScene(pts, xs, ys, cfg as any, cs),
   bar: (pts, xs, ys, cfg, cs, iw, _ih, shared) =>
-    barsToScene(pts, xs, ys, cfg as any, cs, iw, shared?.valueText, shared?.fillScale),
+    barsToScene(pts, xs, ys, cfg as any, cs, iw, shared?.valueText, shared?.fillScale, shared),
   col: (pts, xs, ys, cfg, cs, iw, _ih, shared) =>
-    barsToScene(pts, xs, ys, { ...(cfg as any), type: 'bar', stat: 'identity' }, cs, iw, shared?.valueText, shared?.fillScale),
+    barsToScene(pts, xs, ys, { ...(cfg as any), type: 'bar', stat: 'identity' }, cs, iw, shared?.valueText, shared?.fillScale, shared),
   area: (pts, xs, ys, cfg, cs) => areaToScene(pts, xs, ys, cfg as any, cs),
   text: (pts, xs, ys, cfg, cs, iw, ih, shared) => textToScene(pts, xs, ys, cfg as any, cs, iw, ih, shared),
   boxplot: (pts, xs, ys, cfg, cs, iw, _ih, shared) => boxplotToScene(pts, xs, ys, cfg as any, cs, iw, shared?.valueText),
@@ -70,6 +70,6 @@ export const sceneBuilders: Record<GeomType, SceneBuilder> = {
   errorbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) =>
     rangeToScene(pts, xs, ys, cfg as any, cs, iw, shared?.fillScale, shared?.valueText),
   crossbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) =>
-    rangeToScene(pts, xs, ys, cfg as any, cs, iw, shared?.fillScale, shared?.valueText),
+    rangeToScene(pts, xs, ys, cfg as any, cs, iw, shared?.fillScale, shared?.valueText, shared),
   blank: () => blankToScene(),
 };

@@ -84,6 +84,10 @@ const LAYER_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   width: { prop: 'width', map: (v) => (typeof v === 'number' && v > 0 && v <= 1 ? v : undefined) },
   nudgeX: { prop: 'nudgeX', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
   nudgeY: { prop: 'nudgeY', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
+  patternAngle: { prop: 'patternAngle', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
+  patternSpacing: { prop: 'patternSpacing', map: (v) => (typeof v === 'number' && v >= 2 ? v : undefined) },
+  patternDensity: { prop: 'patternDensity', map: (v) => (typeof v === 'number' && v > 0 && v <= 1 ? v : undefined) },
+  patternColour: { prop: 'patternColour', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
   stackVjust: { prop: 'stackVjust', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
   orientation: { prop: 'orientation', map: (v) => (v === 'x' || v === 'y' ? v : undefined) },
   repel: { prop: 'repel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
@@ -288,7 +292,7 @@ export function computePaneWriteback(
   scalePatch('x', 'scaleX');
   scalePatch('y', 'scaleY');
   // Discrete colour scales: manual values as the card's text.
-  for (const [key, objectName] of [['color', 'scaleColor'], ['fill', 'scaleFill']] as const) {
+  for (const [key, objectName] of [['color', 'scaleColor'], ['fill', 'scaleFill'], ['pattern', 'scalePattern']] as const) {
     const cfg = patch.scales?.[key];
     const liveCfg = live.scales?.[key];
     if (cfg !== undefined && typeof cfg === 'object') {
@@ -304,7 +308,7 @@ export function computePaneWriteback(
   }
   if (patch.scales) {
     for (const key of Object.keys(patch.scales)) {
-      if (key !== 'x' && key !== 'y' && key !== 'color' && key !== 'fill') residual = true;
+      if (key !== 'x' && key !== 'y' && key !== 'color' && key !== 'fill' && key !== 'pattern') residual = true;
     }
   }
 

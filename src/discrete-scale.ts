@@ -10,7 +10,7 @@
  * Levels without a colour are drawn in ggplot2's `na.value`, grey50.
  */
 import * as d3 from 'd3';
-import type { DataPoint, DiscreteScaleConfig } from './types';
+import type { DataPoint, DiscreteScaleConfig, PatternScaleConfig, PatternType } from './types';
 
 /** ggplot2's `na.value` for manual scales: grey50. */
 export const MANUAL_NA_VALUE = '#7F7F7F';
@@ -100,4 +100,51 @@ export function formatManualValues(values: Record<string, string> | string[] | u
   return Object.entries(values)
     .map(([name, color]) => `${name} = ${color}`)
     .join(', ');
+}
+
+// ---------------------------------------------------------------------------
+// Pattern scale — ggpattern's scale_pattern_manual(values =)
+// ---------------------------------------------------------------------------
+
+/** The patterns ggpbi draws. */
+export const PATTERN_TYPES: readonly PatternType[] = ['none', 'stripe', 'crosshatch'];
+
+/** The default cycle without values: the first level plain, then stripe, crosshatch. */
+const DEFAULT_PATTERN_CYCLE: readonly PatternType[] = ['none', 'stripe', 'crosshatch'];
+
+/** A known pattern name, or 'none' (unknown names draw plain, like a level without a value). */
+export function asPatternType(name: unknown): PatternType {
+  const s = typeof name === 'string' ? name.trim().toLowerCase() : '';
+  return (PATTERN_TYPES as readonly string[]).includes(s) ? s as PatternType : 'none';
+}
+
+/** The pattern of every level: manual values first, the default cycle otherwise. */
+export function patternRange(levels: string[], config?: PatternScaleConfig): PatternType[] {
+  const values = config?.values;
+  if (!values) return levels.map((_, i) => DEFAULT_PATTERN_CYCLE[i % DEFAULT_PATTERN_CYCLE.length]);
+  if (Array.isArray(values)) return levels.map((_, i) => asPatternType(values[i]));
+  const has = (name: string) => Object.prototype.hasOwnProperty.call(values, name);
+  return levels.map(level => {
+    if (has(level)) return asPatternType(values[level]);
+    if ((level === 'true' || level === 'false') && has(level.toUpperCase())) {
+      return asPatternType(values[level.toUpperCase()]);
+    }
+    return 'none';
+  });
+}
+
+/**
+ * An ordinal scale level → pattern for a mapped field. A level the
+ * training data did not have is drawn plain.
+ */
+export function createPatternScale(
+  data: DataPoint[],
+  field: string,
+  config?: PatternScaleConfig,
+): d3.ScaleOrdinal<string, PatternType, PatternType> {
+  const levels = discreteLevels(data, field);
+  return d3.scaleOrdinal<string, PatternType, PatternType>()
+    .domain(levels)
+    .range(patternRange(levels, config))
+    .unknown('none');
 }

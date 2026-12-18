@@ -2,8 +2,10 @@ import * as d3 from 'd3';
 import { BarGeomConfig, PositionType } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PositionedPoint } from '../position';
-import type { RectNode, NodeStyle, MarkValueText } from '../scene-types';
-import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, continuousBandPx, PLAIN_VALUE_TEXT } from './util';
+import type { RectNode, NodeStyle, MarkValueText, PanelSharedState } from '../scene-types';
+import { patternFillFor } from '../pattern';
+import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, continuousBandPx, PLAIN_VALUE_TEXT, markColour } from './util';
+import { barShares } from './shares';
 
 
 // ---------------------------------------------------------------------------
@@ -26,10 +28,14 @@ function computeBarStyle(
   // aes(fill) fills the bar; Color then draws the outline, as in ggplot2
   // (where colour is always the outline). Without a fill mapping Color
   // keeps filling, ggpbi's long-standing reading of one colour aesthetic.
+  // A colour set on the layer fills the bar over either mapping, as
+  // ggplot2's geom_col(fill = "grey") ignores aes(fill = …).
   const hasFill = d.fill !== undefined && d.fill !== null && !!fillScale;
-  const fill = hasFill
-    ? fillScale!(String(d.fill))
-    : (d.color && colorScale) ? colorScale(d.color) : defaultColor;
+  const fill = config.color !== undefined
+    ? config.color
+    : hasFill
+      ? fillScale!(String(d.fill))
+      : markColour(undefined, d.color, colorScale, defaultColor);
   const opacity = d.alpha ?? defaultAlpha;
 
   const style: NodeStyle = { fill, opacity };
@@ -95,6 +101,8 @@ export function barsToScene(
   innerWidth?: number,
   valueText: MarkValueText = PLAIN_VALUE_TEXT,
   fillScale?: (level: string) => string,
+  /** The pattern scale and default stripe colour (aes.pattern). */
+  pattern?: Pick<PanelSharedState, 'patternScale' | 'patternInk'>,
 ): RectNode[] {
   const isHorizontal = config.orientation === 'y';
   // The value aesthetic is x for horizontal bars, y for vertical ones
@@ -167,6 +175,9 @@ export function barsToScene(
   for (const d of barPoints) {
     const style = computeBarStyle(d, config, colorScale, fillScale);
     if (config.lastFill && isLast(d)) style.fill = config.lastFill;
+    // aes(pattern): stripes over the fill, which stays the background.
+    const hatch = patternFillFor(d, config, pattern?.patternScale, pattern?.patternInk);
+    if (hatch) style.pattern = hatch;
     const aria = { role: 'listitem', tabindex: '0', label: barAriaLabel(d, isHorizontal, position, valueText) };
     let x: number, y: number, width: number, height: number;
 
@@ -220,6 +231,7 @@ export function barsToScene(
     nodes.push({ type: 'rect', class: 'ggpbi-bar', select: 'row', x, y, width, height, style, aria, data: d });
   }
 
-  return nodes;
+  // Cross-highlight: shares after all bases, so no segment covers one.
+  return [...nodes, ...barShares(nodes, valScale, isHorizontal, position, config.selectedFill)];
 }
 

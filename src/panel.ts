@@ -11,12 +11,12 @@ import type { BoundPoint } from './bind-data';
 import type { GeomConfig } from './types';
 import { type ResolvedTheme, axisLabelPriority } from './theme';
 import { sceneBuilders } from './geoms';
-import { bandOffset, GEOM_DEFAULT_COLOR } from './geoms/util';
+import { bandOffset, GEOM_DEFAULT_COLOR, markColour } from './geoms/util';
 import { renderLabelTemplate } from './geoms/text';
-import type { PanelSharedState, ValueText } from './scene-types';
+import { CROSS_HIGHLIGHT_SHARE_CLASS, type PanelSharedState, type ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
 import { nudgeOffsetPx, layerNudge } from './position';
-import type { LabelFormat } from './types';
+import type { LabelFormat, PatternType } from './types';
 import { extendedBreaks, formatBreaksAs, minorBreaks } from './breaks';
 import {
   formatDates, autoDateFormat, markDateFormatter,
@@ -478,7 +478,7 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
       const sorted = [...groupPts].sort((a, b) => px(a) - px(b));
       const last = sorted[sorted.length - 1];
       if (!last) continue;
-      const color = key !== '' && colorScale ? colorScale(key) : (geom.color ?? GEOM_DEFAULT_COLOR);
+      const color = markColour(geom.color, key, colorScale, GEOM_DEFAULT_COLOR);
       group ??= panelG.append('g').attr('class', 'ggpbi-end-marks');
 
       // Where the marks go: the last point, the last point of every
@@ -623,6 +623,8 @@ export interface PanelInput {
   colorScaleBase?: any;
   /** Fill scale for aes.fill (bars fill by it). */
   fillScale?: (level: string) => string;
+  /** Pattern scale for aes.pattern (bars and crossbars hatch by it). */
+  patternScale?: (level: string) => PatternType;
   /** Geom configurations. */
   geoms: GeomConfig[];
   /** Pre-bound data per layer (same length as geoms). */
@@ -855,6 +857,8 @@ export function renderPanel(ctx: PanelInput): void {
     repelPlaced: [],
     repelAnchors: [],
     fillScale: ctx.fillScale,
+    patternScale: ctx.patternScale,
+    patternInk: theme.ink,
     valueText: {
       x: axisValueText(xScale, xTicks, valuesOf('x'), ctx.xLabelFormat, {
         ...ctx.format, dateFormat: ctx.xDateFormat, unit: ctx.xLabelUnit, unitSuffix: ctx.xUnitSuffix,
@@ -916,9 +920,10 @@ export function renderPanel(ctx: PanelInput): void {
 
   drawEndMarks(ctx, yTicks);
 
-  // High contrast: add visible strokes on bars and points
+  // High contrast: add visible strokes on bars and points, and on the
+  // solid share a selection in another visual draws over a bar or bin.
   if (theme.isHighContrast) {
-    panelG.selectAll('.ggpbi-bar')
+    panelG.selectAll(`.ggpbi-bar, rect.${CROSS_HIGHLIGHT_SHARE_CLASS}`)
       .attr('stroke', theme.ink)
       .attr('stroke-width', theme.highContrastStrokeWidth);
     panelG.selectAll('.ggpbi-point')

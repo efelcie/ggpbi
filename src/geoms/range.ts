@@ -1,7 +1,8 @@
 import type { RangeGeomConfig } from '../types';
 import type { BoundPoint } from '../bind-data';
-import type { LineNode, RectNode, NodeStyle, MarkValueText } from '../scene-types';
-import { GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT, continuousBandPx, linetypeToDasharray } from './util';
+import type { LineNode, RectNode, NodeStyle, MarkValueText, PanelSharedState } from '../scene-types';
+import { patternFillFor } from '../pattern';
+import { GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT, continuousBandPx, linetypeToDasharray, markColour } from './util';
 
 // ---------------------------------------------------------------------------
 // Interval Scene Builder — geom_linerange / geom_errorbar / geom_crossbar
@@ -30,6 +31,8 @@ export function rangeToScene(
   innerWidth?: number,
   fillScale?: (level: string) => string,
   valueText: MarkValueText = PLAIN_VALUE_TEXT,
+  /** The pattern scale and default stripe colour (aes.pattern; crossbars only). */
+  pattern?: Pick<PanelSharedState, 'patternScale' | 'patternInk'>,
 ): Array<LineNode | RectNode> {
   if (points.length === 0) return [];
   const kind = config.type;
@@ -90,9 +93,7 @@ export function rangeToScene(
     const v2 = Number(valScale(Number(hi(d))));
     if (![c, v1, v2].every(Number.isFinite)) continue;
 
-    const colour = d.color !== undefined && d.color !== null && colorScale
-      ? colorScale(String(d.color))
-      : defaultColor;
+    const colour = markColour(config.color, d.color, colorScale, defaultColor);
     const opacity = d.alpha ?? defaultAlpha;
     const ariaLabel = `${valueText.x(cat(d) as never)}: ${horizontal ? valueText.x(lo(d) as never) : valueText.y(lo(d) as never)} – ${horizontal ? valueText.x(hi(d) as never) : valueText.y(hi(d) as never)}`;
     const stroke: NodeStyle = {
@@ -104,6 +105,9 @@ export function rangeToScene(
       const hasFill = d.fill !== undefined && d.fill !== null && !!fillScale;
       const fill = hasFill ? fillScale!(String(d.fill)) : (config.fill ?? 'none');
       const box: NodeStyle = { fill, opacity };
+      // aes(pattern): stripes over the box fill (over nothing for fill = NA).
+      const hatch = patternFillFor(d, config, pattern?.patternScale, pattern?.patternInk);
+      if (hatch) box.pattern = hatch;
       if (lineWidth > 0) {
         box.stroke = colour;
         box.strokeWidth = lineWidth;
