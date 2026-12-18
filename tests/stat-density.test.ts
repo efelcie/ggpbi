@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { statDensity, STAT_DENSITY_X, STAT_DENSITY_Y } from '../src/stats';
 import { densityToScene } from '../src/geoms/density';
-import { ggpbi } from '../src/index';
+import { ggpbi, buildPlot } from '../src/index';
 import * as d3 from 'd3';
 
 /** Deterministic pseudo-normal sample (sum of uniforms, mulberry32 seed). */
@@ -145,5 +145,35 @@ describe('geom density (rendered)', () => {
     expect(curves.length).toBe(2);
     expect(areas.length).toBe(2);
     expect(svg.innerHTML).not.toMatch(/NaN/);
+  });
+});
+
+describe('stat_density in facets (computed per panel)', () => {
+  const data = [
+    ...normalSample(100, 0, 1, 3).map(v => ({ v, g: 'a' })),
+    ...normalSample(100, 50, 1, 5).map(v => ({ v, g: 'b' })),
+  ];
+
+  it('each panel gets its own curve from its own rows, keeping the facet field', () => {
+    const built = buildPlot({
+      data,
+      aes: { x: 'v' },
+      layers: [{ geom: { type: 'density' } }],
+      facet: { wrap: 'g' },
+      width: 500,
+      height: 350,
+    });
+    const rows = built.spec.data as Array<Record<string, unknown>>;
+    for (const [g, mean] of [['a', 0], ['b', 50]] as const) {
+      const curve = rows.filter(r => r.g === g);
+      expect(curve.length).toBe(512);
+      const peak = curve.reduce((best, r) =>
+        (r[STAT_DENSITY_Y] as number) > (best[STAT_DENSITY_Y] as number) ? r : best);
+      expect(Math.abs((peak[STAT_DENSITY_X] as number) - mean)).toBeLessThan(1);
+      // The bandwidth comes from the panel's own spread (sd 1), so the curve
+      // stays near its own data instead of spanning both panels.
+      const xs = curve.map(r => r[STAT_DENSITY_X] as number);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(15);
+    }
   });
 });

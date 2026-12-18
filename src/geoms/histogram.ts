@@ -1,8 +1,8 @@
 import { HistogramGeomConfig, PositionType } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PositionedPoint } from '../position';
-import type { RectNode, NodeStyle } from '../scene-types';
-import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA } from './util';
+import type { RectNode, NodeStyle, MarkValueText } from '../scene-types';
+import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, PLAIN_VALUE_TEXT } from './util';
 import { STAT_BIN_XMIN, STAT_BIN_XMAX } from '../stats';
 
 // ---------------------------------------------------------------------------
@@ -48,16 +48,15 @@ function computeHistStyle(
 }
 
 /** Compute aria label for a histogram bar. */
-function histAriaLabel(d: BoundPoint): string {
+function histAriaLabel(d: BoundPoint, valueText: MarkValueText): string {
   const datum = d.datum ?? {};
   const xmin = datum[STAT_BIN_XMIN];
   const xmax = datum[STAT_BIN_XMAX];
-  const count = typeof d.y === 'number' ? d.y.toLocaleString() : String(d.y);
+  const count = valueText.y(d.y);
   if (xmin != null && xmax != null) {
-    return `${Number(xmin).toLocaleString()}–${Number(xmax).toLocaleString()}: ${count}`;
+    return `${valueText.x(Number(xmin), true)}–${valueText.x(Number(xmax), true)}: ${count}`;
   }
-  const xVal = typeof d.x === 'number' ? d.x.toLocaleString() : String(d.x);
-  return `${xVal}: ${count}`;
+  return `${valueText.x(d.x)}: ${count}`;
 }
 
 /**
@@ -76,6 +75,7 @@ export function histogramToScene(
   config: HistogramGeomConfig,
   colorScale?: any,
   _innerWidth?: number,
+  valueText: MarkValueText = PLAIN_VALUE_TEXT,
 ): RectNode[] {
   const isHorizontal = config.orientation === 'y';
   // The value aesthetic is x for horizontal bars, y for vertical ones
@@ -98,7 +98,7 @@ export function histogramToScene(
 
   for (const d of histPoints) {
     const style = computeHistStyle(d, config, colorScale);
-    const aria = { role: 'listitem', tabindex: '0', label: histAriaLabel(d) };
+    const aria = { role: 'listitem', tabindex: '0', label: histAriaLabel(d, valueText) };
 
     // Get bin edges from stat_bin computed variables
     const datum = d.datum ?? {};

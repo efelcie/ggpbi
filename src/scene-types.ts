@@ -148,4 +148,22 @@ export interface PanelSharedState {
   repelPlaced: Array<{ x: number; y: number; w: number; h: number }>;
   /** Data-point positions labels must not cover. */
   repelAnchors: Array<{ x: number; y: number }>;
+  /** How marks write their values into their accessible names. */
+  valueText?: MarkValueText;
+}
+
+/** One axis's value as a mark's accessible name reads it. */
+export type ValueText = (
+  value: unknown,
+  /** Keep a number unrounded (a bin edge), not at the axis's precision. */
+  exact?: boolean,
+) => string;
+
+/**
+ * Value text for both axes, built once per panel from its scales: dates
+ * in the report language, numbers the way the axis prints them.
+ */
+export interface MarkValueText {
+  x: ValueText;
+  y: ValueText;
 }

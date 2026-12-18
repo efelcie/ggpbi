@@ -13,11 +13,14 @@ import { type ResolvedTheme, axisLabelPriority } from './theme';
 import { sceneBuilders } from './geoms';
 import { bandOffset, GEOM_DEFAULT_COLOR } from './geoms/util';
 import { renderLabelTemplate } from './geoms/text';
-import type { PanelSharedState } from './scene-types';
+import type { PanelSharedState, ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
 import type { LabelFormat } from './types';
 import { extendedBreaks, formatBreaksAs, minorBreaks } from './breaks';
-import { formatDates, type FormatOptions, type DateFormat, type LabelUnit, type UnitSuffix } from './format';
+import {
+  formatDates, autoDateFormat, markDateFormatter,
+  type FormatOptions, type DateFormat, type LabelUnit, type UnitSuffix,
+} from './format';
 
 /**
  * ggplot2's `date_breaks` ("6 months", "1 year", "2 weeks") as a d3
@@ -219,6 +222,21 @@ export function formatLikeAxis(
   /** Values labelled alongside (year ends): all share one precision. */
   peers: number[] = [],
 ): string {
+  return likeAxis(ticks, labelFormat, fmt, peers)(value);
+}
+
+/**
+ * `formatLikeAxis` for many values on one axis: the precision is worked
+ * out once, and each rounded value is formatted once. Formatting builds
+ * an `Intl.NumberFormat`, far too slow to repeat for every mark of a
+ * large scatter plot; the rounded values of one axis are few.
+ */
+function likeAxis(
+  ticks: number[],
+  labelFormat: LabelFormat | undefined,
+  fmt: FormatOptions & { unit?: LabelUnit },
+  peers: number[] = [],
+): (value: number) => string {
   const finite = [...new Set(ticks.filter(Number.isFinite))].sort((a, b) => a - b);
   let p = 0;
   if (finite.length >= 2) {
@@ -233,8 +251,120 @@ export function formatLikeAxis(
     }
   }
   const round = (v: number) => (p > 0 ? Math.round(v / p) * p : v);
-  const labels = formatBreaksAs([...finite, ...peers.map(round), round(value)], labelFormat, fmt);
-  return labels[labels.length - 1];
+  const alongside = [...finite, ...peers.map(round)];
+  const seen = new Map<number, string>();
+  return (value: number): string => {
+    const rounded = round(value);
+    let text = seen.get(rounded);
+    if (text === undefined) {
+      const labels = formatBreaksAs([...alongside, rounded], labelFormat, fmt);
+      text = labels[labels.length - 1];
+      seen.set(rounded, text);
+    }
+    return text;
+  };
+}
+
+/**
+ * A number in a mark's accessible name: like the axis, one digit finer
+ * (`likeAxis`), but read on its own rather than in a column of labels.
+ *
+ * - A whole number carries no padding: a count of 10 reads "10" although
+ *   the axis steps by 2.5 (an end label would print "10.0" to line up
+ *   with its peers). Decimals the author pinned stay.
+ * - `exact` keeps the value unrounded: a bin edge at 7.5 on an axis of
+ *   10, 20, 30 reads "7.5", not "8".
+ */
+function markNumberText(
+  ticks: number[],
+  labelFormat: LabelFormat | undefined,
+  fmt: FormatOptions & { unit?: LabelUnit },
+): (value: number, exact?: boolean) => string {
+  const rounded = likeAxis(ticks, labelFormat, fmt);
+  const wholeTicks = ticks.filter(Number.isInteger);
+  const pinned = fmt.decimals != null;
+  const seen = new Map<number, string>();
+  const alone = (value: number, alongside: number[]): string => {
+    let text = seen.get(value);
+    if (text === undefined) {
+      const labels = formatBreaksAs([...alongside, value], labelFormat, fmt);
+      text = labels[labels.length - 1];
+      seen.set(value, text);
+    }
+    return text;
+  };
+  return (value: number, exact = false): string => {
+    // Binning leaves float noise (7.500000000000001): twelve digits are exact enough.
+    const v = exact ? Number(value.toPrecision(12)) : value;
+    if (!pinned && Number.isInteger(v)) return alone(v, wholeTicks);
+    return exact ? alone(v, [Math.trunc(v)]) : rounded(value);
+  };
+}
+
+/**
+ * How the marks on one axis write its values into their accessible names,
+ * so a screen reader hears what the axis shows instead of
+ * `Date.toString()` and a long float:
+ *
+ * - dates in the report language at the axis's granularity, never coarser
+ *   than the data are spaced (`markDateFormatter`): "Dez. 2025";
+ * - numbers the way the axis prints them, one digit finer, like an end
+ *   label (`formatLikeAxis`): "5,1" on an axis of whole numbers;
+ * - categories as the axis shows them.
+ *
+ * `values` (the axis's data values) is read only when the axis carries
+ * dates.
+ */
+export function axisValueText(
+  scale: any,
+  ticks: Array<number | Date>,
+  values: () => unknown[],
+  labelFormat: LabelFormat | undefined,
+  fmt: FormatOptions & { dateFormat?: DateFormat; unit?: LabelUnit },
+): ValueText {
+  const isBand = typeof scale?.bandwidth === 'function';
+  const dom: unknown[] = typeof scale?.domain === 'function' ? scale.domain() : [];
+  const isTime = !isBand && dom.some(v => v instanceof Date);
+  const numericTicks = ticks.filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
+  const numberText = numericTicks.length >= 2 ? markNumberText(numericTicks, labelFormat, fmt) : undefined;
+  let plainNumber: Intl.NumberFormat | undefined;
+
+  let readDate: ((d: Date) => string) | undefined;
+  const dateText = (d: Date): string => {
+    if (!Number.isFinite(d.getTime())) return String(d);
+    if (!readDate) {
+      const dateTicks = ticks.filter((t): t is Date => t instanceof Date);
+      // Without ticks to go by (a band axis of dates) the data decide,
+      // starting from the full date.
+      const axisFormat = fmt.dateFormat && fmt.dateFormat !== 'auto'
+        ? fmt.dateFormat
+        : dateTicks.length >= 2 ? autoDateFormat(dateTicks) : 'monthDay';
+      const dates = values().filter((v): v is Date => v instanceof Date);
+      readDate = markDateFormatter(axisFormat, dates, fmt);
+    }
+    return readDate(d);
+  };
+
+  return (v: unknown, exact?: boolean): string => {
+    if (v instanceof Date) return dateText(v);
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      // Bin edges on a time axis are epoch milliseconds.
+      if (isTime) return dateText(new Date(v));
+      if (isBand) return String(v);
+      if (numberText) return numberText(v, exact);
+      // No breaks to take the precision from: the report locale's plain
+      // number, as toLocaleString() would write it.
+      if (!plainNumber) {
+        try {
+          plainNumber = new Intl.NumberFormat(fmt.locale);
+        } catch {
+          plainNumber = new Intl.NumberFormat();
+        }
+      }
+      return plainNumber.format(v);
+    }
+    return String(v);
+  };
 }
 
 interface Box { x0: number; x1: number; y0: number; y1: number }
@@ -508,6 +638,9 @@ export interface PanelInput {
   /** Tick label colours; default the theme's axis text colour. */
   xLabelColor?: string;
   yLabelColor?: string;
+  /** false = no tick labels (ggplot2 axis.text = element_blank()); ticks stay. */
+  xShowLabels?: boolean;
+  yShowLabels?: boolean;
   /** Fixed spacing of time-axis breaks, ggplot2's date_breaks ("6 months"). */
   xDateBreaks?: string;
   /** 'period' centres time labels over the data between two breaks. */
@@ -636,6 +769,7 @@ export function renderPanel(ctx: PanelInput): void {
   xAxisGroup.selectAll('.tick line')
     .style('stroke', theme.axisTickColor);
   xAxisGroup.select('.domain').style('display', 'none');
+  if (ctx.xShowLabels === false) xAxisGroup.selectAll('.tick text').remove();
 
   const yAxisGroup = panelG.append('g')
     .attr('class', 'ggpbi-axis-y')
@@ -650,6 +784,7 @@ export function renderPanel(ctx: PanelInput): void {
   yAxisGroup.selectAll('.tick line')
     .style('stroke', theme.axisTickColor);
   yAxisGroup.select('.domain').style('display', 'none');
+  if (ctx.yShowLabels === false) yAxisGroup.selectAll('.tick text').remove();
 
   // Label overlap handling (ggplot2 strategy)
   if (theme.axisTextOverlap === 'hide') {
@@ -667,7 +802,21 @@ export function renderPanel(ctx: PanelInput): void {
   // Layer-level error recovery: a failing layer is skipped instead of crashing the whole chart
   // Repel text layers coordinate through shared per-panel state: labels
   // avoid earlier layers' labels and the positions of point-layer marks.
-  const repelShared: PanelSharedState = { repelPlaced: [], repelAnchors: [] };
+  const valuesOf = (key: 'x' | 'y') => () => layerData.flatMap(pts => pts.map(p => p[key]));
+  const repelShared: PanelSharedState = {
+    repelPlaced: [],
+    repelAnchors: [],
+    valueText: {
+      x: axisValueText(xScale, xTicks, valuesOf('x'), ctx.xLabelFormat, {
+        ...ctx.format, dateFormat: ctx.xDateFormat, unit: ctx.xLabelUnit, unitSuffix: ctx.xUnitSuffix,
+        decimals: ctx.xLabelDecimals,
+      }),
+      y: axisValueText(yScale, yTicks, valuesOf('y'), ctx.yLabelFormat, {
+        ...ctx.format, dateFormat: ctx.yDateFormat, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix,
+        decimals: ctx.yLabelDecimals,
+      }),
+    },
+  };
   for (let li = 0; li < geoms.length; li++) {
     const geom = geoms[li];
     const layerBound = layerData[li] ?? [];

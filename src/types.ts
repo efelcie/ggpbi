@@ -123,11 +123,40 @@ export interface AxisScaleConfig {
   /** Tick label colour (ggplot2 `axis.text.x/y = element_text(colour =)`). */
   labelColor?: string;
   /**
+   * Draw the tick labels. `false` is ggplot2's
+   * `theme(axis.text.y = element_blank())`: no labels and no room for
+   * them — the ticks and grid stay. Default true.
+   */
+  showLabels?: boolean;
+  /**
    * Which side the axis sits on — ggplot2's `position`. Y: 'left' (default)
    * or 'right'.
    */
   position?: 'left' | 'right';
+  /**
+   * X axis only: how far the scale reaches past the data — ggplot2's
+   * `expand`. See {@link AxisExpand}. Default 'auto'.
+   */
+  expand?: AxisExpand;
 }
+
+/**
+ * How far a position scale reaches past its data (ggplot2 `expand`).
+ *
+ * - 'auto': 5 % of the range on each side (ggplot2's
+ *   `expansion(mult = 0.05)`), widened where points, line ends, text or
+ *   bars need more room — so the mapping depends on the chart's geoms.
+ * - 'halfStep': half the smallest gap between x values on each side
+ *   (`expansion(add = resolution(x) / 2)`), the room a band of bars takes;
+ *   on a category axis the bands split the width evenly.
+ * - 'none': the data range exactly (`expansion(0)`); the first and last
+ *   value (or category) sit on the panel edges.
+ *
+ * Every setting except 'auto' depends only on the data range and the
+ * panel width, so charts stacked on a page map the same dates to the same
+ * pixels whatever geoms they draw.
+ */
+export type AxisExpand = 'auto' | 'halfStep' | 'none';
 
 export interface ScaleConfig {
   /** Scale type or extended config with limits. E.g. 'log' or { type: 'log', min: 1 } */

@@ -1,5 +1,75 @@
 # ggpbi Development Log
 
+## 2026-12-18 - v0.9.0
+
+- Power BI tooltips name each row by the field you dragged in, not by the
+  visual's internal key: `mpg` instead of `yRaw1`, `Average of mpg`
+  instead of `y1`, `hp` instead of `size`. This covers X and Y measures,
+  "Don't summarize" fields, Size, Label and the colour series. Counted bars
+  name their height `count` instead of `__count`.
+- Histograms bin exactly like ggplot2's `stat_bin()`. The last bar no longer
+  trails an empty bin: `bins: 30` draws 30 bins, not 31, and `binwidth: 5`
+  on 1–10 ends at 10. Without `boundary` or `center` the bins line up as
+  in ggplot2. With `bins`, the first bin is centred on the minimum and the
+  last on the maximum. With `binwidth`, the edges fall on odd multiples of
+  half the width. Before, every edge sat on a multiple of the width, so
+  bars can shift by half a bin. For the old edges with a bin width, set
+  `boundary: 0` (in the Format Pane, where 0 means "not set": Boundary =
+  the bin width).
+- `bins` with a `boundary` whose grid the data's minimum or maximum lies
+  on uses the width (max − min) / bins, like ggplot2 4.0. `bins: 1`
+  ignores `center`, and a range that is zero up to rounding gets
+  ggplot2's 0.1-wide bin.
+- Screen readers hear dates and values the way the axes print them, in
+  the report language. A bar on a time axis used to announce JavaScript's
+  raw date and an unformatted float ("Wed Dec 31 2025 00:00:00 GMT+0100
+  (…): 5.142"); it now reads "Dez. 2025: 5,1" in a German report. Dates
+  follow the axis's date format but are never coarser than the data
+  (monthly bars under a yearly axis still name their month, a day always
+  comes with its year); numbers use the axis's label format and display
+  unit, one digit finer, like end labels; a filled bar reads its share
+  ("25%"), not the raw value. Applies to bars, columns, points, text,
+  pointranges, segments, histogram bins and boxplots.
+- Accessible names read a whole number without padding (a count of 10 is
+  "10", also on an axis that steps by 2.5) and histogram bin edges
+  unrounded ("7,5–12,5" under ticks of 10, 20, 30).
+- Fields in the **Tooltips** well show up in the Power BI tooltip. Until
+  now they never did: each one now adds a row after the mapped fields,
+  named by its field ("Don't summarize" columns first, then measures). A
+  field that already has a row is listed once.
+- A measure in the **Tooltips** well no longer changes the chart. A
+  category in X plus a Tooltips measure showed the error
+  `"Sum of …" is missing from the data` instead of counted bars, and a
+  numeric column in X lost its histogram the same way. With a field in
+  Color as well, each row is still counted once, in its own colour.
+  Counted bars and histogram bins list no Tooltips field in their
+  tooltip, since each stands for many rows. A visual with nothing but
+  Tooltips fields shows the landing page instead of that error.
+- Histograms and density curves work in facets. Every stat now runs per
+  facet panel, like ggplot2: before, binning and density ran over all rows
+  at once, lost the facet field and collapsed the chart into one panel
+  labelled "undefined". Histogram bins are shared across panels (ggplot2's
+  default fixed scales), or per panel when the binned axis is free.
+- A horizontal histogram with only Y mapped (`orientation: 'y'`) draws its
+  bars: the bins run up the y axis and the count goes to x. Before, it drew
+  nothing.
+- Stacked charts line up. Visuals stacked on a page with the same left
+  edge, width and dates — a line, a monthly bar strip, a row of year
+  labels — can now put every date on the same pixel. Two new axis options:
+  - **Show labels** (`showLabels`, X and Y axis): off is ggplot2's
+    `theme(axis.text.y = element_blank())` — no tick labels and no room for
+    them; the ticks stay. A label colour matching the background still
+    reserved room by the width of the label text.
+  - **Expand** (`expand`, X axis): ggplot2's `expand`. `Half a step` adds
+    half the smallest gap between x values on each side
+    (`expansion(add = resolution(x) / 2)`), `None` runs the data to the
+    panel edges (`expansion(0)`). Both replace the room each chart used to
+    add for its own marks (points, line caps, text, half a bar), so the
+    mapping depends only on the data and the width. `Auto` (default) keeps
+    today's behaviour.
+  The R code view writes `labels = NULL` and `expand = c(0, 0)`; see
+  *Stacking Charts on One Page* in the guide.
+
 ## 2026-12-02 - v0.8.2
 
 - New switch **Theme › Tooltips** (on by default). Off, pointing at or

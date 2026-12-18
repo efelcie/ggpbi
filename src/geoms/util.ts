@@ -1,9 +1,26 @@
 import * as d3 from 'd3';
 import type { BoundPoint } from '../bind-data';
 import type { LinetypeType, ShapeType } from '../types';
+import type { MarkValueText } from '../scene-types';
 
 /** Default geom colour — ggplot2 Steel Blue (pch 19 default). */
 export const GEOM_DEFAULT_COLOR = '#4682B4';
+
+const PLAIN_DATE = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+/**
+ * A value in an accessible name when no panel supplied its axis format
+ * (a scene builder called on its own): a date as a full date, never
+ * `Date.toString()`; a number the runtime's way.
+ */
+export function plainValueText(v: unknown): string {
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? PLAIN_DATE.format(v) : String(v);
+  if (typeof v === 'number') return v.toLocaleString();
+  return String(v);
+}
+
+/** Fallback value text for both axes. */
+export const PLAIN_VALUE_TEXT: MarkValueText = { x: plainValueText, y: plainValueText };
 
 /** Default reference-line colour — near-black ink, like ggplot2 geom_hline/vline/abline. */
 export const REFLINE_DEFAULT_COLOR = '#333333';

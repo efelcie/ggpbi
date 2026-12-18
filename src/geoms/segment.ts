@@ -1,7 +1,7 @@
 import { SegmentGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
-import type { LineNode, MarkerSpec, NodeStyle } from '../scene-types';
-import { bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR } from './util';
+import type { LineNode, MarkerSpec, NodeStyle, MarkValueText } from '../scene-types';
+import { bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT } from './util';
 
 // ---------------------------------------------------------------------------
 // Segment Scene Builder — pure geometry computation, no DOM
@@ -21,6 +21,7 @@ export function segmentsToScene(
   yScale: any,
   config: SegmentGeomConfig,
   colorScale?: any,
+  valueText: MarkValueText = PLAIN_VALUE_TEXT,
 ): LineNode[] {
   if (points.length === 0) return [];
 
@@ -74,7 +75,7 @@ export function segmentsToScene(
       select: 'row',
       x1, y1, x2, y2,
       style,
-      aria: { role: 'listitem', tabindex: '0', label: `${String(d.x)} → ${String(d.xend ?? d.x)}` },
+      aria: { role: 'listitem', tabindex: '0', label: `${valueText.x(d.x)} → ${valueText.x(d.xend ?? d.x)}` },
       data: d,
     };
     if (showArrow) {

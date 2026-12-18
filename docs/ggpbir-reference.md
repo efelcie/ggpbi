@@ -436,10 +436,16 @@ Up to **3 layers** can be composed. `layer1` is enabled by default.
 | `dateBreaks` | text | `""` | e.g. `6 months`, `1 year`, `3 months`, `2 weeks` | Fixed spacing of a time axis's labels, ggplot2 `date_breaks`; empty = automatic |
 | `dateLabelPosition` | enum | `break` | `break`, `period` | **scaleX only.** Where a time axis puts its labels: `break` on the break (ggplot2: "2025" under 1 January), `period` in the middle of the data between two breaks, like a Power BI hierarchy axis ("2025" over the months of 2025; a partial first year gets its own label). Tick marks stay on the breaks. Tapping a period label selects all rows of that period, tapping again clears |
 | `labelColor` | color | `""` | any colour | Tick label colour (ggplot2 `axis.text = element_text(colour =)`); empty = theme |
+| `showLabels` | bool | `true` | true/false | `false` = no tick labels *and no room for them*, ggplot2 `theme(axis.text.y = element_blank())`; the ticks and grid stay |
 | `position` | enum | `left` | `left`, `right` | **scaleY only.** Side of the y axis, ggplot2 `position = "right"` |
+| `expand` | enum | `auto` | `auto`, `halfStep`, `none` | **scaleX only.** How far the axis reaches past the data, ggplot2 `expand`. `auto`: 5 % of the range, widened where points, lines, text or bars need room. `halfStep`: half the smallest gap between x values on each side, `expansion(add = resolution(x) / 2)`; on a category axis the bands split the width evenly. `none`: the first and last value on the panel edges, `expansion(0)`. `halfStep` and `none` depend only on the data and the width — see [Stacking charts](guide.md#stacking-charts-on-one-page) |
 
 A `label` of a single space (`"' '"`) removes the axis title *and its room*
 — ggplot2's `labs(y = NULL)`. An empty label falls back to the field name.
+
+A `labelColor` that matches the background hides the labels but keeps
+their room, which depends on the label text. Use `showLabels: false` when
+charts must line up.
 
 ---
 
@@ -632,7 +638,7 @@ Only relevant when a layer uses `type: "histogram"`.
 |----------|------|---------|---------|--------|-------------|
 | `bins` | number | `30` | `bins` | 1–500 | Number of bins |
 | `binwidth` | number | `0` | `binwidth` | 0–∞ | Bin width in data units (overrides bins; 0 = use bins) |
-| `boundary` | number | `0` | `boundary` | any | Boundary between two bins (determines alignment) |
+| `boundary` | number | `0` | `boundary` | any | Boundary between two bins (determines alignment; ignored when 0 — for edges on multiples of `binwidth`, use `binwidth` itself) |
 | `center` | number | `0` | `center` | any | Center of one bin (determines alignment; ignored when 0) |
 | `closed` | enum | `right` | `closed` | `right`, `left` | Which side of the interval is closed |
 | `pad` | bool | `false` | `pad` | `true` / `false` | Add zero-count bins at range boundaries |
@@ -2071,6 +2077,8 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `scaleX.dateBreaks` | `scale_x_date(date_breaks=)` | Label spacing on a time axis |
 | `scaleX.dateLabelPosition` | — (ggpbi; in ggplot2, labels at mid-period `breaks` with ticks on the period bounds) | `period` = labels centred over each period's data, tappable; R code view: `date_label_position = "period"` |
 | `scaleX.labelColor` / `scaleY.labelColor` | `theme(axis.text.x/y = element_text(colour=))` | Tick label colour |
+| `scaleX.showLabels` / `scaleY.showLabels` | `theme(axis.text.x/y = element_blank())`, `scale_*(labels = NULL)` | `false` = no labels, no room; R code view: `labels = NULL` (with a label format: `show_labels = FALSE`) |
+| `scaleX.expand` | `scale_x_*(expand=)` | `none` = `expansion(0)` (R code view: `expand = c(0, 0)`); `halfStep` = `expansion(add = resolution(x) / 2)` (R code view: `expand = "halfStep"`) |
 | `theme.gridX` / `theme.gridY` / `theme.gridMinor` | `panel.grid.major.x/y`, `panel.grid.minor` | Grid switches |
 | `theme.ticks` | `axis.ticks` | Tick marks |
 | `theme.fontFamily` | `base_family` | Font |
@@ -2086,6 +2094,11 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 ### Accessibility
 
 - **ARIA**: SVG `role="img"`, data points `role="listitem"` with `aria-label`
+  — position and value as the axes print them, in the report language: a
+  monthly bar reads "Dez. 2025: 5,1", never the raw date or a long float.
+  Dates are never coarser than the data are spaced; numbers are one digit
+  finer than the axis, like an end label. Full rules in the guide's
+  *Accessibility* section
 - **Keyboard**: Tab → Enter/Space (select) → Arrow keys (navigate) → Escape (clear)
 - **High contrast**: Automatically detected via `host.colorPalette.isHighContrast`
 - **Focus ring**: Blue outline on keyboard-focused elements, never on a mouse click or tap; mobile webviews show no grey tap flash

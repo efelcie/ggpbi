@@ -26,7 +26,7 @@ import { parseR } from './r-parse';
 import { computePaneWriteback } from './pane-writeback';
 import { specToCode } from './codegen';
 import { ggpbirText, parseGgpbir, ggpbirReadOnlyMatches, type GgpbirContext } from './ggpbir-codegen';
-import { fromDataView, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, resolveReferencePositions, isDataTruncated, resolveColor, countRows } from './powerbi';
+import { fromDataView, fieldDisplayNames, roleDataKeys, withFieldNames, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, isPlottedValueColumn, resolveReferencePositions, isDataTruncated, resolveColor, countRows } from './powerbi';
 import { inferGeom } from './auto-geom';
 import { parseHeights, parseRowAxesText } from './facet-layout';
 import { themeDark, themeMinimal, GREY_DEFAULTS } from './theme';
@@ -337,6 +337,10 @@ export class Visual implements IVisual {
         },
         values: v.values as (number | null)[],
       })) ?? [];
+      // Only measures a mark draws decide the chart: a Tooltips-well
+      // measure must leave counted bars, histograms and lone boxplots as
+      // they are without it.
+      const hasAnyValues = mappedValues.some(v => isPlottedValueColumn(v.source.roles));
 
       // Build SelectionId factory: prefer Detail for row-level point identity,
       // then X, then first available category.
@@ -389,17 +393,32 @@ export class Visual implements IVisual {
         catFieldMapping[labelFieldName] = 'label';
       }
 
-      const data = fromDataView({
+      const converterInput = {
         categorical: {
           categories: categorical.categories?.map(c => ({
-            source: { displayName: c.source.displayName },
+            source: {
+              displayName: c.source.displayName,
+              roles: (c.source as any).roles as { [key: string]: boolean } | undefined,
+            },
             values: c.values as (string | number | boolean | Date | null)[],
           })),
           values: Object.assign(mappedValues, {
             source: (categorical.values as { source?: { displayName: string } } | undefined)?.source,
           }),
         },
-      }, { fieldMapping: catFieldMapping, roleMapping: DEFAULT_ROLE_MAPPING, numberedRoles: NUMBERED_ROLES, createSelectionId });
+      };
+      const conversion = { fieldMapping: catFieldMapping, roleMapping: DEFAULT_ROLE_MAPPING, numberedRoles: NUMBERED_ROLES };
+      const data = fromDataView(converterInput, {
+        ...conversion, createSelectionId,
+        // Only Tooltips measures: Power BI still sends Color as a series
+        // and fills every category × colour pair. Empty pairs are not rows.
+        dropEmptySeriesCells: !hasAnyValues,
+      });
+      // Data keys → the fields the author dragged in, for the tooltip rows
+      // ("mpg", not "yRaw1").
+      const fieldNames = fieldDisplayNames(converterInput, conversion);
+      // The Tooltips well: extra rows after the mapped fields.
+      const tooltipFieldKeys = roleDataKeys(converterInput, 'tooltip', conversion);
 
       // Power BI reduces large results before we see them — say so rather
       // than presenting a sample as the whole picture.
@@ -469,7 +488,16 @@ export class Visual implements IVisual {
 
       // Detect if X values are numeric (scatter mode) by checking actual data
       const hasAnyCategory = (categorical.categories?.length ?? 0) > 0;
-      const hasAnyValues = (categorical.values?.length ?? 0) > 0;
+
+      // Nothing but Tooltips fields: there is nothing to draw — the same
+      // landing page as an empty visual, not a "missing field" error.
+      if (!hasAnyCategory && !hasAnyValues) {
+        this.container.replaceChildren();
+        this.container.appendChild(createLandingPage());
+        this.events.renderingFinished(options);
+        return;
+      }
+
       const soloMode = resolveSoloMeasureMode({
         hasCategories: hasAnyCategory,
         hasValues: hasAnyValues,
@@ -499,10 +527,17 @@ export class Visual implements IVisual {
           // groups ggplot2's stat_count counts in: bars stack per colour
           // and each panel counts its own rows. Detail only keeps rows
           // apart (it is the row identity) and is not a group.
+          // Colour is a category column, or — with a Tooltips measure —
+          // Power BI's series grouping (categorical.values.source).
+          const countSeriesName = mappedValues.length > 0
+            ? (categorical.values as { source?: { displayName: string } } | undefined)?.source?.displayName
+            : undefined;
           const groupFields = [...new Set(
-            [xFieldName, colorFieldName, facetFieldName].filter((f): f is string => !!f),
+            [xFieldName, countSeriesName ?? colorFieldName, facetFieldName].filter((f): f is string => !!f),
           )];
           data.splice(0, data.length, ...countRows(data, groupFields));
+          // Named like the y axis and ggplot2's computed variable.
+          fieldNames.__count = 'count';
         }
         // Numeric: leave data as-is; stat_bin in the pipeline will bin it
       }
@@ -1022,6 +1057,8 @@ export class Visual implements IVisual {
                 ...((suffix === 'shortSpace' || suffix === 'locale') && { unitSuffix: suffix as 'shortSpace' | 'locale' }),
                 ...(color && { labelColor: color }),
                 ...(breaks && { dateBreaks: breaks }),
+                // On is the default; only off (element_blank) reaches the spec.
+                ...(card.showLabels.value === false && { showLabels: false }),
                 // Auto (the breaks decide) stays out of the spec.
                 ...(/^\d$/.test(extractDropdown(card.labelDecimals.value)) && { labelDecimals: Number(extractDropdown(card.labelDecimals.value)) }),
               };
@@ -1031,6 +1068,10 @@ export class Visual implements IVisual {
               ...(labelFormatX && { labels: labelFormatX }),
               ...(dateFormatX && { dateLabels: dateFormatX }),
               ...axisExtras(s.scaleX, 'scaleX'),
+              ...((): { expand?: 'halfStep' | 'none' } => {
+                const expand = extractDropdown(s.scaleX.expand.value);
+                return expand === 'halfStep' || expand === 'none' ? { expand } : {};
+              })(),
               ...(extractDropdown(s.scaleX.dateLabelPosition.value) === 'period' && { dateLabelPosition: 'period' as const }),
             };
             const y = {
@@ -1050,7 +1091,10 @@ export class Visual implements IVisual {
           yLabel,
           showLegend,
           legendPosition: legendPosition as any,
-          tooltipService: this.host.tooltipService,
+          tooltipService: this.host.tooltipService && {
+            ...withFieldNames(this.host.tooltipService, fieldNames),
+            extraFields: tooltipFieldKeys,
+          },
           ...(!s.theme.tooltips.value && { tooltip: { enabled: false } }),
           ...(s.highlight.enabled.value && String(s.highlight.values.value ?? '').trim() !== '' && colorFieldName ? (() => {
             const wanted = String(s.highlight.values.value ?? '')

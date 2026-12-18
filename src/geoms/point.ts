@@ -1,8 +1,8 @@
 import * as d3 from 'd3';
 import { PointGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
-import type { PathNode, NodeStyle } from '../scene-types';
-import { getShapeInfo, bandOffset, GEOM_DEFAULT_COLOR, filterNA } from './util';
+import type { PathNode, NodeStyle, MarkValueText } from '../scene-types';
+import { getShapeInfo, bandOffset, GEOM_DEFAULT_COLOR, filterNA, PLAIN_VALUE_TEXT } from './util';
 
 /**
  * Simple seeded pseudo-random number generator (mulberry32).
@@ -74,6 +74,7 @@ export function pointsToScene(
   yScale: any,
   config: PointGeomConfig,
   colorScale?: any,
+  valueText: MarkValueText = PLAIN_VALUE_TEXT,
 ): PathNode[] {
   if (points.length === 0) return [];
 
@@ -142,8 +143,8 @@ export function pointsToScene(
     if (strokeWidth != null) style.strokeWidth = strokeWidth;
 
     // Aria
-    const xVal = typeof d.x === 'number' ? d.x.toLocaleString() : String(d.x);
-    const yVal = typeof d.y === 'number' ? d.y.toLocaleString() : String(d.y);
+    const xVal = valueText.x(d.x);
+    const yVal = valueText.y(d.y);
 
     nodes.push({
       type: 'path',
