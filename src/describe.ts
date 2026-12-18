@@ -37,6 +37,9 @@ const GEOM_NOUN: Partial<Record<GeomType, string>> = {
   smooth: 'Trend',
   segment: 'Segments',
   pointrange: 'Ranges',
+  linerange: 'Ranges',
+  errorbar: 'Error bars',
+  crossbar: 'Ranges',
   text: 'Labels',
 };
 
@@ -80,6 +83,8 @@ export function describePlot(
   labels: FieldLabels,
   options: { rowCount?: number; showRowCount?: boolean } = {},
 ): string | null {
+  // geom_blank draws nothing, so there is nothing to describe.
+  layers = layers.filter(l => l.geom !== 'blank');
   if (layers.length === 0) return null;
   if (!labels.x && !labels.y) return null;
 

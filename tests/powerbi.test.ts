@@ -372,6 +372,7 @@ describe('DEFAULT_ROLE_MAPPING', () => {
       y: 'y',
       size: 'size',
       label: 'label',
+      fill: 'fill',
       tooltip: 'tooltip',
     });
   });

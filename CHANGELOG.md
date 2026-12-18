@@ -1,5 +1,138 @@
 # ggpbi Development Log
 
+## 2026-12-18 - v0.10.0
+
+- **Business charts**: a theme preset for management reports, based on
+  ISO 24896, with its own page [Business charts](docs/business-charts.md).
+  It is a first version: later versions will set more of the rules by
+  themselves, so charts on this preset can change their look.
+- **Legend rows, columns and order**, ggplot2's
+  `guides(colour = guide_legend(nrow =, ncol =, byrow =, reverse =))`:
+  Legend → **Rows**, **Columns** (0 = automatic), **Fill by row** and
+  **Reverse order** (`nrow`, `ncol`, `byrow`, `reverse`). A top or bottom
+  legend can break into two or more rows — the room below or above the
+  panel grows with them, facets included — and a side or inside legend
+  into columns; each column is as wide as its longest label. As in
+  ggplot2 the grid fills column by column unless Fill by row is on.
+  Reverse lists the last layer (drawn on top) first, and turns a Color
+  field's levels around too. Code views: `.legend({ nrow: 2, reverse:
+  true })` and `guides(colour = guide_legend(nrow = 2, reverse = TRUE))`
+  (`fill =` / `color =` read the same).
+- A **legend label from the data**: `legendLabel` may name a field in
+  braces, `{Plan basis}`, with text around it and an optional d3 format
+  for numbers (`Plan ({Plan growth:+.0%} vs PY)`). In Power BI the field
+  sits in the Tooltips well — typically a text measure — and is named as
+  the well shows it. The value is the first non-blank one on the layer's
+  rows (else any row); a blank result drops the key, like a layer
+  without data. New gallery sample *Legend in two rows, reversed, one
+  label from the data* on the invented `sales` table, also on the demo
+  page *Gallery: Legend & Direct Labels* (new measure `Stats[Plan
+  growth]`).
+- A **legend from layer labels**: layers that each draw their own
+  measure in a fixed colour get a legend without a Color field. Layer →
+  General → **Legend label** (`legendLabel`) on each layer is ggplot2's
+  constant mapped to colour, `geom_line(aes(colour = "Plan"))`. One key
+  per label, in layer order, in the layer colour, with the layer's key
+  shape (line, square for bars, circle for points); a dashed layer has a
+  dashed key. Two layers with the same label share a key, and a layer
+  whose values are all blank — a measure empty under the current filter
+  — has none. No title; the keys select nothing on click. Works with
+  every legend position, inside included. A Color or Fill field still
+  makes the legend on its own; labels never mix with it. The ggplot2
+  code view writes and reads `aes(colour = "…")` per geom with the
+  colours in `scale_colour_manual(values = c(…))` (plus `breaks =` when
+  layer order is not alphabetical); the ggpbi view `legendLabel: '…'`.
+  New gallery sample *Legend from layers* on the invented `sales` table,
+  also on the demo page *Gallery: Legend & Direct Labels*.
+- **Same scale across visuals** (#352). X Axis and Y Axis get **Min**
+  and **Max** (ggplot2 `limits = c(min, max)`): empty is automatic, one
+  end may stay empty, Min not below Max and date axes ignore them, and
+  numeric limits from the code views now write back to these slices. A
+  new layer type **Blank (scale only)**, ggplot2's `geom_blank()`, draws
+  nothing but its Y field trains the scale: with a "scale max" measure on
+  a Blank layer in each visual, all of them end at the same number and
+  follow slicers. New gallery samples *Same scale across charts* on an
+  invented `units` table (two business units), also on the demo page
+  *Gallery: Business Charts* with the measure `Stats[Scale max]`.
+- Bar value axes are trained the ggplot2 way: zero and the stack tops
+  join the data before the 5 % expansion, and the expansion runs once.
+  Before, the top depended on the smallest bar (bars of 5 to 120 got an
+  axis from −7 to 132, bars of 40 to 120 one from 0 to 130) and a set
+  max was widened by 5 %. Now any bars up to 120 get 0–126, and limits
+  are exact. Unfaceted bar charts are a few percent taller.
+- Three interval geoms from ggplot2, all reading `ymin`/`ymax` (or
+  `xmin`/`xmax`) like `pointrange`: **Line range** (`geom_linerange`),
+  **Error bar** (`geom_errorbar`, with caps) and **Crossbar**
+  (`geom_crossbar`, a box with a middle line at y). Caps and boxes are as
+  wide as a bar of the same `width`. With two measures in Y, a crossbar
+  floats from the first to the second without a middle line. That is a
+  waterfall step: a waterfall is a crossbar per step, from its start to
+  its end, filled by kind, with no waterfall geom. New gallery sample
+  *Waterfall from ymin/ymax* on an invented `bridge` table, also on the
+  demo page *Gallery: Business Charts*. Part of #213; `stat_summary()`
+  and dodged error bars are still open.
+- A new **Fill** well and two new cards, **Color scale** and **Fill
+  scale**, bring ggplot2's `aes(fill =)` and
+  `scale_colour_manual()` / `scale_fill_manual()`. Bars fill by the
+  Fill field — a column, or a measure returning a text such as `"pos"` /
+  `"neg"` — and Values names a colour per level
+  (`pos = #8CB400, neg = #E0301E`) or lists colours in level order;
+  levels without a colour are grey50, ggplot2's `na.value`. With Color
+  bound as well, Color draws the bar outline. A Fill field other than the
+  Color field gets its own legend. Variances coloured by sign need no
+  special switch. `lastFill` stays and recolours the last bar after the
+  Fill scale. The code views write and read
+  `.scale({ fill: { values } })` and `scale_fill_manual(values = c(…))`;
+  a Fill field only reaches bars for now. New gallery sample *Variance
+  coloured by sign* on an invented `sales` table, also on the demo page
+  *Gallery: Business Charts*.
+- The legend can sit **inside the panel**, as in ggplot2's
+  `theme(legend.position = "inside")`. Legend → Position *Inside the
+  panel*, then **Inside: corner** (`legend.justification`) and
+  optionally **Inside: x, y** (`legend.position.inside`, e.g.
+  `0.95, 0.9`). The panel keeps its full size, and the legend has a
+  paper-coloured background. In code: `.legend({ position: 'inside',
+  justification: 'top right' })`; the ggplot2 code view writes and reads
+  `theme(legend.position = …, legend.position.inside = …,
+  legend.justification = …)`, and `.legend(false)` /
+  `theme(legend.position = "none")` now reach the code views too.
+- **Fix:** A label lifted above its bar (`dy: '-0.5em'`) is no longer cut
+  off at the highest bar; the value axis makes room for it.
+- **Fix:** Legend → Position *Bottom*, *Top* and *Left* now do what they
+  say. Before, the legend was always drawn on the right. Top and bottom
+  lay the keys out in one row.
+- New gallery samples *Legend inside the panel* and *Direct labels at the
+  line ends* (the existing `endLabel` / `labelTemplate`), on the demo page
+  *Gallery: Legend & Direct Labels*.
+- Layers take a **Width** and a new position, **Nudge**, with **Nudge X**
+  and **Nudge Y** — ggplot2's `width` and `position_nudge()`. Two
+  narrower bar layers, each nudged half the offset to its side, draw the
+  business-chart pair of columns: the actual in front of the shifted
+  previous year. On a category axis a nudge counts in category
+  distances (`0.08` = 8 % of the step), on a numeric axis in data units,
+  on a time axis in days. Nudge works on every geom (labels above bars,
+  dots beside them); a continuous axis widens to keep nudged marks
+  inside. The ggplot2 code view writes and reads
+  `position = position_nudge(x = …)`. New gallery sample and demo page
+  *Gallery: Business Charts*, on an invented `sales` table.
+- A business-chart theme: Theme → Preset **Business charts**, or
+  `themeBusiness()` in code, or the style preset of the same name. It is
+  built from ordinary theme elements: white panel, no grid, no ticks,
+  black ink and an x axis line. The axis lines are new theme elements,
+  ggplot2's `axis.line.x` / `axis.line.y`, with their own switches
+  (**X axis line**, **Y axis line**); they are off by default as in
+  `theme_grey()`. New gallery sample *Business-chart theme* on an
+  invented `sales` table, also on the demo page *Gallery: Business
+  Charts*.
+- A visual now holds up to **six layers** instead of three, and the **Y**
+  well takes six fields. Layers 4 to 6 are for report files and the code
+  editor: set `layer4` (to `layer6`) with `enabled: true` in the report
+  file, or write a fourth `.geom(…)` in the editor, which is now saved to
+  the report like the first three. The Format Pane still shows three
+  layer cards; the card of a later layer appears only while that layer is
+  on. This makes charts possible that needed one layer too many, such as
+  two lines, a dashed baseline and bars per month in a second panel.
+
 ## 2026-12-18 - v0.9.0
 
 - Power BI tooltips name each row by the field you dragged in, not by the

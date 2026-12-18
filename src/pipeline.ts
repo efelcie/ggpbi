@@ -16,11 +16,13 @@ import { bindData, validateAes, type BoundPoint } from './bind-data';
 import { createScale, inferScaleType, createSizeScale, type GgpbiScale, type BandScaleOptions } from './scales';
 import { stats, DEFAULT_GEOM_STAT, statBinAxis, type StatResult } from './stats';
 import { inferGeom } from './auto-geom';
-import { computePosition } from './position';
+import { computePosition, nudgeExtentPx } from './position';
+import { createDiscreteScale, asDiscreteConfig } from './discrete-scale';
 import { continuousBandPx } from './geoms/util';
 import type { ResolvedTheme } from './theme';
 import { resolveTheme } from './theme';
-import { estimateLegendWidth, type LegendEntry } from './legend';
+import { estimateLegendWidth, keyShapeOf, legendRowsHeight, legendGridOf, resolveLegendLabel, type LegendEntry } from './legend';
+import { GEOM_DEFAULT_COLOR } from './geoms/util';
 import { extendedBreaks, formatBreaksAs } from './breaks';
 import { formatDates } from './format';
 import { describePlot, hasHiddenTransform, fieldLabelsFor, type LayerDescription } from './describe';
@@ -40,6 +42,8 @@ export interface ScaleSet {
   color?: d3.ScaleOrdinal<string, string>;
   /** Unwrapped colour scale for layers exempted from highlighting. */
   colorBase?: d3.ScaleOrdinal<string, string>;
+  /** Fill scale for `aes.fill` (scale_fill_discrete / scale_fill_manual). */
+  fill?: d3.ScaleOrdinal<string, string>;
   xType: ScaleType;
   yType: ScaleType;
   geomPad: { x: number; y: number };
@@ -64,12 +68,33 @@ export interface PlotLayout {
    * side (left, or right for a right-hand axis). 0 with an explicit margin.
    */
   yAxisRoom?: number;
+  /** Room the margin holds for the legend on each side (0 inside the panel). */
+  legendRoom?: { top: number; right: number; bottom: number; left: number };
 }
 
 /** Legend info computed from data + theme. */
 export interface LegendInfo {
   entries: LegendEntry[];
   width: number;
+  /**
+   * Height of the keys laid out in rows for a top or bottom legend
+   * (`guide_legend(nrow =)` makes it more than one row). Default: one row.
+   */
+  height?: number;
+  /**
+   * A second guide for `aes.fill` when it maps a different field than
+   * Color (ggplot2 draws one legend per scale). With Fill alone, the fill
+   * entries are `entries` and `title` names the field.
+   */
+  fill?: { title: string; entries: LegendEntry[] };
+  /** Title of `entries`; default the Color field. Empty: no title. */
+  title?: string;
+  /**
+   * Which aesthetic `entries` belongs to (for click-to-select). 'layer':
+   * the entries name layers (`legendLabel`), not values of a field —
+   * nothing to select by.
+   */
+  aes?: 'color' | 'fill' | 'layer';
 }
 
 /** Result of the pure data pipeline — everything needed to render. */
@@ -293,7 +318,7 @@ function hasMultipleRowsPerGroup(
   if (!data || data.length === 0) return false;
   const catField = horizontal ? aes.y : aes.x;
   if (!catField) return false;
-  const keyFields = [catField, aes.color, aes.group, aes.facetRow, aes.facetCol, ...facetFields]
+  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol, ...facetFields]
     .filter((f): f is string => !!f);
   const seen = new Set<string>();
   for (const d of data) {
@@ -632,6 +657,7 @@ export function applyExpandAndLimits(
   extraPadPx: number = 0,
   expand?: AxisScaleConfig['expand'],
   positions?: readonly unknown[],
+  pinZero = false,
 ): void {
   if (scaleType === 'ordinal' || scaleType === 'category') return;
 
@@ -693,41 +719,66 @@ export function applyExpandAndLimits(
     }
   }
 
+  // Bars stand on the panel edge: a zero end of the trained range is not
+  // expanded (ggplot2 would leave 5 % below it).
+  if (pinZero && Number(dom[0]) === 0) newMin = 0;
+  if (pinZero && Number(dom[1]) === 0) newMax = 0;
+
   if (limits?.min !== undefined) newMin = limits.min;
   if (limits?.max !== undefined) newMax = limits.max;
 
   (scale as any).domain([newMin, newMax]);
 }
 
-/** Apply zero-baseline semantics for bar/area charts (like ggplot2). */
-function applyBaselineSemantics(
+/**
+ * The value axes of bars and areas, trained the ggplot2 way: a bar's
+ * ymin = 0 and its stack edges join the data range BEFORE the 5 %
+ * expansion, so the domain depends on zero and the largest value only.
+ * Mutates the unexpanded domain; returns the axes that stand on zero.
+ */
+function trainBaselineAxes(
   spec: PlotSpec,
+  layerBindings: BoundPoint[][],
   xScale: GgpbiScale,
   yScale: GgpbiScale,
   xType: ScaleType,
   yType: ScaleType,
-): void {
+): { x: boolean; y: boolean } {
   const geoms = spec.layers.map(l => l.geom);
   const isBarLike = (g: GeomConfig) => g.type === 'bar' || g.type === 'col' || g.type === 'histogram';
   const hasFillPosition = geoms.some(g => isBarLike(g) && g.position === 'fill');
   const hasHorizontalBars = geoms.some(g => isBarLike(g) && ('orientation' in g ? g.orientation : undefined) === 'y');
   const needsZeroBaseline = geoms.some(g => isBarLike(g) || g.type === 'area');
+  const linear = (t: ScaleType) => t === 'linear' || t === 'sqrt';
 
-  if (needsZeroBaseline && !hasHorizontalBars && (yType === 'linear' || yType === 'sqrt')) {
-    const continuous = yScale as d3.ScaleLinear<number, number>;
-    if (hasFillPosition) {
-      continuous.domain([0, 1]);
-    } else {
-      const dom = continuous.domain();
-      continuous.domain([Math.min(dom[0], 0), Math.max(dom[1], 0)]);
+  // Stack edges (_v0/_v1) of bars: a stack's top, not its single values.
+  let stackMin = Infinity;
+  let stackMax = -Infinity;
+  layerBindings.forEach((points, li) => {
+    if (!geoms[li] || !isBarLike(geoms[li])) return;
+    for (const pt of points as Array<BoundPoint & { _v0?: number; _v1?: number }>) {
+      for (const v of [pt._v0, pt._v1]) {
+        if (v !== undefined && Number.isFinite(v)) {
+          stackMin = Math.min(stackMin, v);
+          stackMax = Math.max(stackMax, v);
+        }
+      }
     }
-  }
+  });
+  const widen = (scale: GgpbiScale): void => {
+    const continuous = scale as d3.ScaleLinear<number, number>;
+    const [d0, d1] = continuous.domain();
+    continuous.domain([Math.min(d0, 0, stackMin), Math.max(d1, 0, stackMax)]);
+  };
 
-  if (hasHorizontalBars && (xType === 'linear' || xType === 'sqrt')) {
-    const continuous = xScale as d3.ScaleLinear<number, number>;
-    const dom = continuous.domain();
-    continuous.domain([Math.min(dom[0], 0), Math.max(dom[1], 0)]);
+  const y = needsZeroBaseline && !hasHorizontalBars && linear(yType);
+  if (y) {
+    if (hasFillPosition) (yScale as d3.ScaleLinear<number, number>).domain([0, 1]);
+    else widen(yScale);
   }
+  const x = hasHorizontalBars && linear(xType);
+  if (x) widen(xScale);
+  return { x, y };
 }
 
 /**
@@ -775,7 +826,11 @@ export function computeGeomPadding(
       case 'text': {
         const fontSize = geom.size ?? 12;
         xPad = Math.max(xPad, fontSize * 2);
-        yPad = Math.max(yPad, fontSize / 2);
+        // The digits run from 0.8 em above the baseline to 0.2 em below it,
+        // and dy moves the baseline: a label lifted off its bar needs more.
+        const em = /^(-?[\d.]+)em$/.exec((geom.dy ?? '0.35em').trim());
+        const baseline = em && !geom.repel && geom.vjust !== 'inward' ? Number(em[1]) : 0.35;
+        yPad = Math.max(yPad, fontSize * Math.max(0.5, 0.8 - baseline, baseline + 0.2));
         break;
       }
       case 'bar':
@@ -821,21 +876,46 @@ export function computeGeomPadding(
         break;
       }
     }
+
+    // position_nudge moves the layer's marks; like ggplot2, a continuous
+    // scale makes room for where they land (a band axis has its own
+    // outer padding).
+    if (geom.position === 'nudge') {
+      const rows = layerBindings[gi] ?? [];
+      if (xType !== 'ordinal' && xType !== 'category') {
+        xPad += nudgeExtentPx(rows.map(d => d.x), xType, geom.nudgeX, innerWidth);
+      }
+      if (yType !== 'ordinal' && yType !== 'category') {
+        yPad += nudgeExtentPx(rows.map(d => d.y), yType, geom.nudgeY, innerHeight);
+      }
+    }
   }
   return { x: xPad, y: yPad };
 }
 
-/** Create an ordinal color scale from data + theme palette. */
+/**
+ * Create the ordinal colour scale (aes.color) from data + theme palette,
+ * or from manual values (scale_colour_manual).
+ */
 function createColorScale(
   data: DataPoint[],
   aes: AesMapping,
   theme: ResolvedTheme,
+  scales?: PlotSpec['scales'],
 ): d3.ScaleOrdinal<string, string> | undefined {
   if (!aes.color) return undefined;
-  const unique = Array.from(new Set(data.map(d => d[aes.color!])));
-  return d3.scaleOrdinal<string, string>()
-    .domain(unique.map(String))
-    .range(theme.colorPalette);
+  return createDiscreteScale(data, aes.color, theme.colorPalette, asDiscreteConfig(scales?.color));
+}
+
+/** The fill scale (aes.fill): palette or manual values (scale_fill_manual). */
+function createFillScale(
+  data: DataPoint[],
+  aes: AesMapping,
+  theme: ResolvedTheme,
+  scales?: PlotSpec['scales'],
+): d3.ScaleOrdinal<string, string> | undefined {
+  if (!aes.fill) return undefined;
+  return createDiscreteScale(data, aes.fill, theme.colorPalette, scales?.fill);
 }
 
 /**
@@ -984,9 +1064,6 @@ export function trainScales(
       (xScale as any).domain([xMin, xMax]);
     }
   }
-  applyExpandAndLimits(xScale, xType, xCfg, geomPad.x, xCfg.expand,
-    isFixedExpand(xCfg.expand) ? data.map(d => d[spec.aes.x!]) : undefined);
-
   // Y scale: union domain across all y-fields
   const allYFields = new Set<string>();
   if (spec.aes.y) allYFields.add(spec.aes.y);
@@ -1025,58 +1102,18 @@ export function trainScales(
   } else {
     yScale = createScale(data, spec.aes.y!, yType, [innerHeight, 0]);
   }
-  applyExpandAndLimits(yScale, yType, yCfg, geomPad.y);
-
-  // Baseline semantics (bar/area zero baseline)
-  applyBaselineSemantics(spec, xScale, yScale, xType, yType);
-
-  // Expand scale domains to cover stacked position values (_v0, _v1).
-  // Without this, stacked bars can exceed the y-axis range because the scale
-  // was trained on raw values, not cumulative stacked totals.
-  const barLikeGeoms = geoms.filter(g =>
-    g.type === 'bar' || g.type === 'col' || g.type === 'histogram',
-  );
-  if (barLikeGeoms.length > 0) {
-    const hasHorizBars = barLikeGeoms.some(g => ('orientation' in g ? g.orientation : undefined) === 'y');
-    let stackMin = Infinity;
-    let stackMax = -Infinity;
-    for (const layer of layerBindings) {
-      for (const pt of layer as any[]) {
-        if (pt._v0 !== undefined && Number.isFinite(pt._v0)) {
-          stackMin = Math.min(stackMin, pt._v0);
-          stackMax = Math.max(stackMax, pt._v0);
-        }
-        if (pt._v1 !== undefined && Number.isFinite(pt._v1)) {
-          stackMin = Math.min(stackMin, pt._v1);
-          stackMax = Math.max(stackMax, pt._v1);
-        }
-      }
-    }
-    if (isFinite(stackMin) && isFinite(stackMax)) {
-      // ggplot2-style 5% expansion on the value axis so stacks never
-      // touch the panel edge — the zero baseline stays pinned.
-      const expand = (lo: number, hi: number): [number, number] => {
-        const pad = (hi - lo) * 0.05;
-        return [lo === 0 ? 0 : lo - pad, hi === 0 ? 0 : hi + pad];
-      };
-      if (hasHorizBars && (xType === 'linear' || xType === 'sqrt')) {
-        const dom = (xScale as d3.ScaleLinear<number, number>).domain();
-        (xScale as d3.ScaleLinear<number, number>).domain(
-          expand(Math.min(dom[0], stackMin), Math.max(dom[1], stackMax)),
-        );
-      } else if (!hasHorizBars && (yType === 'linear' || yType === 'sqrt')) {
-        const dom = (yScale as d3.ScaleLinear<number, number>).domain();
-        (yScale as d3.ScaleLinear<number, number>).domain(
-          expand(Math.min(dom[0], stackMin), Math.max(dom[1], stackMax)),
-        );
-      }
-    }
-  }
+  // Bars and areas stand on zero: the baseline and the stack edges join
+  // the trained range first, then both axes expand (and limits apply) once.
+  const onZero = trainBaselineAxes(spec, layerBindings, xScale, yScale, xType, yType);
+  applyExpandAndLimits(xScale, xType, xCfg, geomPad.x, xCfg.expand,
+    isFixedExpand(xCfg.expand) ? data.map(d => d[spec.aes.x!]) : undefined, onZero.x);
+  applyExpandAndLimits(yScale, yType, yCfg, geomPad.y, undefined, undefined, onZero.y);
 
   // Color scale
-  const colorScale = createColorScale(data, spec.aes, theme);
+  const colorScale = createColorScale(data, spec.aes, theme, spec.scales);
+  const fillScale = createFillScale(data, spec.aes, theme, spec.scales);
 
-  return { x: xScale, y: yScale, color: colorScale, xType, yType, geomPad };
+  return { x: xScale, y: yScale, color: colorScale, fill: fillScale, xType, yType, geomPad };
 }
 
 // ---------------------------------------------------------------------------
@@ -1089,18 +1126,124 @@ export function computeLegendInfo(
   data: DataPoint[],
   theme: ResolvedTheme,
 ): LegendInfo {
-  const showLegend = spec.showLegend !== false;
-  if (!showLegend || !spec.aes.color || data.length === 0) {
-    return { entries: [], width: 0 };
+  const info = legendGuides(spec, data, theme);
+  // guide_legend(reverse = TRUE): the keys in reverse order.
+  if (spec.legendReverse) {
+    info.entries = [...info.entries].reverse();
+    if (info.fill) info.fill = { ...info.fill, entries: [...info.fill.entries].reverse() };
   }
-  const unique = Array.from(new Set(data.map(d => d[spec.aes.color!])));
-  const palette = theme.colorPalette;
-  const entries = unique.map((val, i) => ({
-    label: String(val),
-    color: palette[i % palette.length],
-  }));
-  const width = estimateLegendWidth(entries, spec.aes.color, theme);
-  return { entries, width };
+  return sizeLegend(info, spec, theme);
+}
+
+/**
+ * The legend's width (right/left: the widest guide, its columns added
+ * up) and, for a top or bottom legend, the height of its rows.
+ */
+export function sizeLegend(info: LegendInfo, spec: PlotSpec, theme: ResolvedTheme): LegendInfo {
+  if (info.entries.length === 0) return { ...info, width: 0, height: undefined };
+  const grid = legendGridOf(spec);
+  const title = info.title ?? spec.aes.color ?? '';
+  const width = Math.max(
+    estimateLegendWidth(info.entries, title, theme, grid),
+    info.fill && info.fill.entries.length > 0 ? estimateLegendWidth(info.fill.entries, info.fill.title, theme, grid) : 0,
+  );
+  const height = legendRowsHeight(info.entries, title, theme, grid);
+  return { ...info, width, height };
+}
+
+/** The legend's guides — entries and titles — before layout. */
+function legendGuides(
+  spec: PlotSpec,
+  data: DataPoint[],
+  theme: ResolvedTheme,
+): LegendInfo {
+  const showLegend = spec.showLegend !== false;
+  const { color, fill } = spec.aes;
+  if (!showLegend || data.length === 0) return { entries: [], width: 0 };
+  if (!color && !fill) {
+    const entries = layerLegendEntries(spec, data);
+    return entries.length > 0
+      ? { entries, width: 0, title: '', aes: 'layer' }
+      : { entries: [], width: 0 };
+  }
+  // One guide per scale; the same field in Color and Fill shares one
+  // (ggplot2 merges guides with the same title and levels).
+  const entriesOf = (scale: d3.ScaleOrdinal<string, string>): LegendEntry[] =>
+    scale.domain().map(level => ({ label: level, color: scale(level) }));
+  // A Fill measure binds as the key 'fill'; its guide names the field the
+  // author dragged in.
+  const fillTitle = spec.fieldLabels?.fill ?? fill ?? '';
+  const colorScale = createColorScale(data, spec.aes, theme, spec.scales);
+  const fillScale = fill && fill !== color ? createFillScale(data, spec.aes, theme, spec.scales) : undefined;
+  if (colorScale && color) {
+    // Same field in both: the marks take the fill scale's colours when it
+    // has its own values, so the shared guide shows those.
+    const shared = fill === color && spec.scales?.fill?.values
+      ? createFillScale(data, spec.aes, theme, spec.scales)
+      : undefined;
+    const entries = entriesOf(shared ?? colorScale);
+    const fillGuide = fillScale && fill ? { title: fillTitle, entries: entriesOf(fillScale) } : undefined;
+    return { entries, width: 0, title: color, aes: 'color', ...(fillGuide && { fill: fillGuide }) };
+  }
+  const entries = entriesOf(fillScale!);
+  return { entries, width: 0, title: fillTitle, aes: 'fill' };
+}
+
+/**
+ * Legend entries from layer labels — ggplot2's constant mapped to colour,
+ * `geom_line(aes(colour = "Plan"))`, one per layer. In layer order; a label
+ * two layers share is one entry (the first layer's look); a layer whose
+ * values are all missing has none, so a measure that is blank under the
+ * current filter leaves no key for a line that is not drawn.
+ */
+export function layerLegendEntries(spec: PlotSpec, data: DataPoint[]): LegendEntry[] {
+  const entries: LegendEntry[] = [];
+  const seen = new Set<string>();
+  for (const layer of spec.layers) {
+    const geom = layer.geom;
+    const template = geom.legendLabel?.trim();
+    if (!template) continue;
+    if (!layerHasData(layer, spec, data)) continue;
+    // A label from the data: '{Plan basis}' → the field's value.
+    const label = template.includes('{')
+      ? resolveLegendLabel(template, layerRows(layer, spec, data), data, spec.dataFieldNames)?.trim()
+      : template;
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    const shape = keyShapeOf(geom.type);
+    const linetype = shape === 'line' && geom.linetype && geom.linetype !== 'solid' ? geom.linetype : undefined;
+    entries.push({
+      label,
+      color: geom.color ?? GEOM_DEFAULT_COLOR,
+      shape,
+      ...(linetype && { linetype }),
+    });
+  }
+  return entries;
+}
+
+/**
+ * Whether a layer has anything to draw: some row with a value in its y
+ * (x for horizontal bars). A layer whose field the data does not carry
+ * (a stat output, a reference line) counts as drawn.
+ */
+/** The rows a layer draws: those with a value in its y (x for horizontal bars). */
+function layerRows(layer: Layer, spec: PlotSpec, data: DataPoint[]): DataPoint[] {
+  const field = layerValueField(layer, spec);
+  if (!field || !data.some(d => field in d)) return data;
+  return data.filter(d => !isMissingValue(d[field]));
+}
+
+function layerValueField(layer: Layer, spec: PlotSpec): string | undefined {
+  const aes = { ...spec.aes, ...(layer.geom.aes ?? {}), ...(layer.aes ?? {}) };
+  const horizontal = (layer.geom as { orientation?: string }).orientation === 'y';
+  return horizontal ? aes.x : aes.y;
+}
+
+function layerHasData(layer: Layer, spec: PlotSpec, data: DataPoint[]): boolean {
+  const field = layerValueField(layer, spec);
+  if (!field || !data.some(d => field in d)) return true;
+  return data.some(d => !isMissingValue(d[field]));
 }
 
 /** Approximate rendered text width in px (char count × average glyph width). */
@@ -1177,6 +1320,8 @@ export function computeLayout(
   margin?: { top: number; right: number; bottom: number; left: number },
   /** Whether a subtitle/notice line will be drawn above the panel. */
   hasSubtitle?: boolean,
+  /** Height of a top or bottom legend's rows of keys; default one row. */
+  legendHeight?: number,
 ): PlotLayout {
   const width = spec.width ?? 600;
   const height = spec.height ?? 400;
@@ -1230,11 +1375,26 @@ export function computeLayout(
       : { ...theme.margin, left: side, bottom };
   }
 
+  // The legend takes room on its own side; a top or bottom legend is its
+  // rows of keys high (one, unless guide_legend(nrow =) asks for more);
+  // an inside legend takes none.
+  const legendSide = spec.legendPosition ?? 'right';
+  const legendRowHeight = legendWidth > 0
+    ? Math.ceil((legendHeight ?? theme.legendTextSize * 1.2) + theme.halfLine * 2)
+    : 0;
+  const legendRoom = {
+    top: legendSide === 'top' ? legendRowHeight : 0,
+    right: legendSide === 'right' ? legendWidth : 0,
+    bottom: legendSide === 'bottom' ? legendRowHeight : 0,
+    left: legendSide === 'left' ? legendWidth : 0,
+  };
   const effectiveMargin = {
     ...baseMargin,
-    right: baseMargin.right + legendWidth,
+    left: baseMargin.left + legendRoom.left,
+    right: baseMargin.right + legendRoom.right,
+    bottom: baseMargin.bottom + legendRoom.bottom,
     // Subtitle sits above the panel — reserve a line plus breathing room.
-    top: baseMargin.top
+    top: baseMargin.top + legendRoom.top
       + (hasSubtitle ?? !!spec.subtitle ? Math.round(theme.plotCaptionSize * 1.9) : 0),
   };
   return {
@@ -1244,6 +1404,7 @@ export function computeLayout(
     innerHeight: height - effectiveMargin.top - effectiveMargin.bottom,
     margin: effectiveMargin,
     yAxisRoom,
+    legendRoom,
   };
 }
 
@@ -1452,7 +1613,7 @@ export function buildPlot(
   // Early exit for empty data
   if (data.length === 0) {
     const legend = computeLegendInfo(inputSpec, data, theme);
-    const layout = computeLayout(inputSpec, theme, legend.width, externalMargin);
+    const layout = computeLayout(inputSpec, theme, legend.width, externalMargin, undefined, legend.height);
     return {
       spec: inputSpec,
       data,
@@ -1510,9 +1671,7 @@ export function buildPlot(
       statData.filter(spec.highlight.filter).map(d => String(d[colorField])),
     );
     legend.entries = legend.entries.filter(e => hlGroups.has(e.label));
-    legend.width = legend.entries.length > 0
-      ? estimateLegendWidth(legend.entries, colorField, theme)
-      : 0;
+    Object.assign(legend, sizeLegend(legend, spec, theme));
   }
 
   // 5. Compute layout. The subtitle has to be resolved first: a data
@@ -1529,7 +1688,7 @@ export function buildPlot(
         fieldLabelsFor(preStatSpec, spec.fieldLabels ?? {}),
       )
     : undefined;
-  const layout = computeLayout(spec, theme, legend.width, externalMargin, !!subtitleText);
+  const layout = computeLayout(spec, theme, legend.width, externalMargin, !!subtitleText, legend.height);
 
   // 6. Bind data to aesthetics per layer
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);

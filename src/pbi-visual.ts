@@ -26,14 +26,20 @@ import { parseR } from './r-parse';
 import { computePaneWriteback } from './pane-writeback';
 import { specToCode } from './codegen';
 import { ggpbirText, parseGgpbir, ggpbirReadOnlyMatches, type GgpbirContext } from './ggpbir-codegen';
+import { parseManualValues } from './discrete-scale';
 import { fromDataView, fieldDisplayNames, roleDataKeys, withFieldNames, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, isPlottedValueColumn, resolveReferencePositions, isDataTruncated, resolveColor, countRows } from './powerbi';
 import { inferGeom } from './auto-geom';
 import { parseHeights, parseRowAxesText } from './facet-layout';
-import { themeDark, themeMinimal, GREY_DEFAULTS } from './theme';
+import { themeDark, themeMinimal, themeBusiness, GREY_DEFAULTS } from './theme';
+import { readLegacyPreset } from './business-defaults';
 import { explainError } from './friendly-errors';
 import { hasHostRowIdentity } from './row-identity';
 import type { Selection } from './selection';
-import type { GeomType, GeomConfig, Layer, ScaleType, PositionType, LinetypeType, ShapeType, DataPoint, PlotSpec } from './types';
+import { parseScaleLimit, resolveLimits } from './scales';
+import type { GeomType, GeomConfig, Layer, ScaleType, PositionType, LinetypeType, ShapeType, DataPoint, PlotSpec, LegendPosition } from './types';
+
+/** Interval geoms that read ymin/ymax (xmin/xmax) from extra measures. */
+const RANGE_GEOMS: ReadonlySet<string> = new Set(['linerange', 'errorbar', 'crossbar']);
 
 /** Build landing page DOM — shown when no data fields are assigned. */
 function createLandingPage(): DocumentFragment {
@@ -269,6 +275,7 @@ export class Visual implements IVisual {
       // Populate formatting settings from DataView (reads persisted user values)
       this.formattingSettings = this.formattingSettingsService
         .populateFormattingSettingsModel(GgpbiFormattingSettings, dataView);
+      readLegacyPreset(this.formattingSettings);
 
       // Update card visibility based on active layer geom types
       this.formattingSettings.updateCardVisibility();
@@ -319,6 +326,15 @@ export class Visual implements IVisual {
       ) ?? -1;
       const sizeCatFieldName = sizeCatIdx >= 0
         ? categorical.categories![sizeCatIdx].source.displayName
+        : undefined;
+
+      // Fill: a column (row-level, e.g. a sign column) binds by its name;
+      // a measure arrives as the value key 'fill'.
+      const fillCatIdx = categorical.categories?.findIndex(
+        c => (c.source as any).roles?.['fill']
+      ) ?? -1;
+      const fillFieldName = fillCatIdx >= 0
+        ? categorical.categories![fillCatIdx].source.displayName
         : undefined;
 
       const labelCatIdx = categorical.categories?.findIndex(
@@ -431,6 +447,7 @@ export class Visual implements IVisual {
         colorFieldName,
         facetFieldName,
         labelBinding.remap ? undefined : labelBinding.aesLabel,
+        fillFieldName,
       ]);
 
       if (data.length === 0) {
@@ -458,6 +475,7 @@ export class Visual implements IVisual {
           i !== detailCatIdx &&
           i !== labelCatIdx &&
           i !== colorCatIdx &&
+          i !== fillCatIdx &&
           i !== facetCatIdx
         );
         xFieldName = nonYCat?.source.displayName ?? 'x';
@@ -469,6 +487,7 @@ export class Visual implements IVisual {
       const hasY1 = totalYFields >= 1;
       const hasSizeField = mappedValues.some(v => v.source.roles?.['size']) || sizeCatIdx >= 0;
       const hasLabelField = !!labelFieldName || mappedValues.some(v => v.source.roles?.['label']);
+      const fillMeasure = mappedValues.find(v => v.source.roles?.['fill']);
 
       // Did a column keep the delivered rows apart? Judged here, on the
       // rows as Power BI sent them, before counted bars replace them by
@@ -630,6 +649,8 @@ export class Visual implements IVisual {
       if (seriesName) aesMapping.color = seriesName;
       if (hasSizeField) aesMapping.size = 'size';
       if (hasLabelField) aesMapping.label = labelBinding.aesLabel ?? 'label';
+      if (fillFieldName) aesMapping.fill = fillFieldName;
+      else if (fillMeasure) aesMapping.fill = 'fill';
 
       // Read layer settings from FormattingModel → build GeomConfig[]
       const s = this.formattingSettings;
@@ -647,7 +668,7 @@ export class Visual implements IVisual {
         (objectName && property ? resolveColor(rawObjects[objectName]?.[property]) : undefined)
         ?? resolveColor(val);
 
-      // Y field names for each layer (up to 3).
+      // Y field names for each layer (up to LAYER_COUNT).
       // We support a mix of:
       // - raw Y fields in categories (Don't summarize) → yRaw1, yRaw2, yRaw3
       // - Y measures in values → y1/y2/y3 (numbered even when only one is present)
@@ -674,7 +695,7 @@ export class Visual implements IVisual {
       const layers: Layer[] = [];
       // Per-layer resolution info for the Format Pane (layer card titles
       // show the resolved auto choice); null = layer disabled.
-      const resolvedInfo: Array<{ type: string; auto: boolean } | null> = [null, null, null];
+      const resolvedInfo: Array<{ type: string; auto: boolean } | null> = s.layers.map(() => null);
       for (let li = 0; li < s.layers.length; li++) {
         const layerSettings = s.layers[li];
         if (!layerSettings.enabled.value) continue;
@@ -708,11 +729,15 @@ export class Visual implements IVisual {
         const layerArrowLength = (layerSettings as any).arrowLength?.value as number | undefined;
         const layerArrowAngle = (layerSettings as any).arrowAngle?.value as number | undefined;
         const layerJust = (layerSettings as any).just?.value as number | undefined;
+        const layerWidth = (layerSettings as any).width?.value as number | undefined;
+        const layerNudgeX = (layerSettings as any).nudgeX?.value as number | undefined;
+        const layerNudgeY = (layerSettings as any).nudgeY?.value as number | undefined;
         const layerOrientation = extractEnum((layerSettings as any).orientation?.value) as 'x' | 'y' || undefined;
         const layerRepel = (layerSettings as any).repel?.value as boolean | undefined;
         const layerApplyHighlight = (layerSettings as any).applyHighlight?.value as boolean | undefined;
         const layerFilter = extractEnum((layerSettings as any).layerFilter?.value) as 'min' | 'max' | 'extremes' | 'none' | '' || undefined;
         const layerLabelTemplate = ((layerSettings as any).labelTemplate?.value as string | undefined)?.trim();
+        const layerLegendLabel = layerSettings.legendLabel.value?.trim();
 
         // Per-layer aes override: resolve yField setting (auto or explicit y1/y2/y3)
         const layerYFieldSetting = extractEnum((layerSettings as any).yField?.value);
@@ -727,15 +752,25 @@ export class Visual implements IVisual {
         if (layerType === 'segment') {
           if (xColumns.length > 1) layerAes.xend = 'x2';
           else if (yColumns.length > 1) layerAes.yend = 'y2';
-        } else if (layerType === 'pointrange') {
+        } else if (layerType === 'pointrange' || RANGE_GEOMS.has(layerType)) {
           if (xColumns.length > 2) {
             layerAes.xmin = 'x2';
             layerAes.xmax = 'x3';
           } else if (yColumns.length > 2) {
             layerAes.ymin = 'y2';
             layerAes.ymax = 'y3';
+          } else if (RANGE_GEOMS.has(layerType) && xColumns.length === 2) {
+            // Two measures: the interval from the first to the second —
+            // a floating bar (a waterfall step) without a middle line.
+            layerAes.xmin = 'x1';
+            layerAes.xmax = 'x2';
+          } else if (RANGE_GEOMS.has(layerType) && yColumns.length === 2) {
+            layerAes.ymin = 'y1';
+            layerAes.ymax = 'y2';
           }
         }
+        const twoMeasureRange = RANGE_GEOMS.has(layerType)
+          && (layerAes.ymin === 'y1' || layerAes.xmin === 'x1');
 
         layers.push({
           geom: {
@@ -747,6 +782,9 @@ export class Visual implements IVisual {
             // geom keeps its own default (line 2, text 12, pointrange 1).
             ...(layerSettings.size.value !== 4 && { size: layerSettings.size.value }),
             ...(layerFill && { color: layerFill }),
+            // A crossbar's colour picker paints the box, outline included.
+            ...(layerFill && layerType === 'crossbar' && { fill: layerFill }),
+            ...(twoMeasureRange && layerType === 'crossbar' && { fatten: 0 }),
             ...(layerLinetype && layerLinetype !== 'solid' && { linetype: layerLinetype }),
             ...(layerPosition && layerPosition !== 'identity' && { position: layerPosition }),
             ...(layerShape && layerShape !== 'circle' && { shape: layerShape }),
@@ -762,11 +800,15 @@ export class Visual implements IVisual {
             ...(layerArrowLength != null && layerArrowLength !== 8 && { arrowLength: layerArrowLength }),
             ...(layerArrowAngle != null && layerArrowAngle !== 30 && { arrowAngle: layerArrowAngle }),
             ...(layerJust != null && layerJust !== 0.5 && { just: layerJust }),
+            ...(layerWidth != null && layerWidth !== 0.9 && layerWidth > 0 && { width: layerWidth }),
+            ...(layerPosition === 'nudge' && layerNudgeX && { nudgeX: layerNudgeX }),
+            ...(layerPosition === 'nudge' && layerNudgeY && { nudgeY: layerNudgeY }),
             ...(layerOrientation && layerOrientation !== 'x' && { orientation: layerOrientation }),
             ...(layerRepel && { repel: true }),
             ...(layerApplyHighlight === false && { highlight: false }),
             ...(layerFilter && layerFilter !== 'none' && { filter: layerFilter }),
             ...(layerLabelTemplate && { labelTemplate: layerLabelTemplate }),
+            ...(layerLegendLabel && { legendLabel: layerLegendLabel }),
             // Direct labels and the highlighted last bar (only when set).
             ...(layerSettings.endPoint.value && { endPoint: true }),
             ...(layerSettings.endLabel.value && { endLabel: true }),
@@ -969,7 +1011,20 @@ export class Visual implements IVisual {
       const xLabel = s.scaleX.label.value || xFieldName;
       const yLabel = s.scaleY.label.value || yDisplayName || 'y';
       const showLegend = s.legend.show.value;
-      const legendPosition = (s.legend.position?.value as string) || 'right';
+      const legendPositionRaw = extractDropdown(s.legend.position.value);
+      const legendPosition: LegendPosition = (['right', 'bottom', 'top', 'left', 'inside'] as const)
+        .find(p => p === legendPositionRaw) ?? 'right';
+      // Inside the panel: the corner (legend.justification) and an
+      // optional anchor (legend.position.inside) as "x, y".
+      const LEGEND_CORNERS: Record<string, string> = {
+        topRight: 'top right', topLeft: 'top left', bottomRight: 'bottom right', bottomLeft: 'bottom left',
+        top: 'top', bottom: 'bottom', left: 'left', right: 'right', center: 'center',
+      };
+      const legendJustification = LEGEND_CORNERS[extractDropdown(s.legend.justification.value)] ?? 'top right';
+      const legendPositionInside = ((): [number, number] | undefined => {
+        const parts = String(s.legend.positionInside.value ?? '').split(/[,;\s]+/).filter(Boolean).map(Number);
+        return parts.length === 2 && parts.every(Number.isFinite) ? [parts[0], parts[1]] : undefined;
+      })();
 
       // Read theme properties from Format Pane (set by user or by PBI Style Presets)
       const themePanelFill = extractFill(s.theme.panelFill.value, 'theme', 'panelFill');
@@ -990,7 +1045,9 @@ export class Visual implements IVisual {
         ? { ...themeDark(themeBaseSize) }
         : themePreset === 'minimal'
           ? { ...themeMinimal(themeBaseSize) }
-          : {};
+          : themePreset === 'business'
+            ? { ...themeBusiness(themeBaseSize) }
+            : {};
       if (themePanelFill && themePanelFill !== GREY_DEFAULTS.panelFill) themeConfig.panelFill = themePanelFill;
       if (themeGridColor && themeGridColor !== GREY_DEFAULTS.gridColor) themeConfig.gridColor = themeGridColor;
       if (themeInk && themeInk !== GREY_DEFAULTS.ink) themeConfig.ink = themeInk;
@@ -1001,6 +1058,9 @@ export class Visual implements IVisual {
       if (s.theme.gridY.value === false) themeConfig.gridY = false;
       if (s.theme.gridMinor.value === false) themeConfig.gridMinor = false;
       if (s.theme.ticks.value === false) themeConfig.ticks = false;
+      // Axis lines default off: only switched-on ones reach the spec.
+      if (s.theme.axisLineX.value === true) themeConfig.axisLineX = true;
+      if (s.theme.axisLineY.value === true) themeConfig.axisLineY = true;
       const fontFamily = String(s.theme.fontFamily.value ?? '').trim();
       if (fontFamily) themeConfig.fontFamily = fontFamily;
       if (isHighContrast) themeConfig.isHighContrast = true;
@@ -1016,6 +1076,8 @@ export class Visual implements IVisual {
         ...(seriesName && { color: seriesName }),
         ...(sizeDisplayName && { size: sizeDisplayName }),
         ...(labelFieldName && { label: labelFieldName }),
+        ...(fillFieldName && { fill: fillFieldName }),
+        ...(!fillFieldName && fillMeasure && { fill: fillMeasure.source.displayName }),
         ...(facetFieldName && { facetCol: facetFieldName }),
       };
 
@@ -1063,8 +1125,15 @@ export class Visual implements IVisual {
                 ...(/^\d$/.test(extractDropdown(card.labelDecimals.value)) && { labelDecimals: Number(extractDropdown(card.labelDecimals.value)) }),
               };
             };
+            // Min / Max (ggplot2 limits): numbers only, so a date axis
+            // (Date values or a Time scale type) ignores them.
+            const limitsOf = (card: typeof s.scaleX | typeof s.scaleY, field: string | undefined, type?: ScaleType) => {
+              const onDates = type === 'time' || (!!field && data.some(d => d[field] instanceof Date));
+              return onDates ? {} : resolveLimits(parseScaleLimit(card.min.value), parseScaleLimit(card.max.value));
+            };
             const x = {
               ...(scaleX && { type: scaleX }),
+              ...limitsOf(s.scaleX, aesMapping.x, scaleX),
               ...(labelFormatX && { labels: labelFormatX }),
               ...(dateFormatX && { dateLabels: dateFormatX }),
               ...axisExtras(s.scaleX, 'scaleX'),
@@ -1076,6 +1145,7 @@ export class Visual implements IVisual {
             };
             const y = {
               ...(scaleY && { type: scaleY }),
+              ...limitsOf(s.scaleY, aesMapping.y, scaleY),
               ...(labelFormatY && { labels: labelFormatY }),
               ...(dateFormatY && { dateLabels: dateFormatY }),
               ...axisExtras(s.scaleY, 'scaleY'),
@@ -1083,14 +1153,32 @@ export class Visual implements IVisual {
             };
             const hasX = Object.keys(x).length > 0;
             const hasY = Object.keys(y).length > 0;
-            return hasX || hasY
-              ? { scales: { ...(hasX && { x }), ...(hasY && { y }) } }
+            // scale_colour_manual / scale_fill_manual from the scale cards.
+            const colorValues = parseManualValues(String(s.scaleColor.values.value ?? ''));
+            const fillValues = parseManualValues(String(s.scaleFill.values.value ?? ''));
+            return hasX || hasY || colorValues || fillValues
+              ? { scales: {
+                  ...(hasX && { x }),
+                  ...(hasY && { y }),
+                  ...(colorValues && { color: { values: colorValues } }),
+                  ...(fillValues && { fill: { values: fillValues } }),
+                } }
               : {};
           })(),
           xLabel,
           yLabel,
           showLegend,
-          legendPosition: legendPosition as any,
+          ...(legendPosition !== 'right' && { legendPosition }),
+          ...(legendPosition === 'inside' && { legendJustification }),
+          ...(legendPosition === 'inside' && legendPositionInside && { legendPositionInside }),
+          // guide_legend(nrow, ncol, byrow, reverse); 0 rows / columns = automatic.
+          ...((s.legend.nrow.value ?? 0) >= 1 && { legendNrow: Math.floor(s.legend.nrow.value) }),
+          ...((s.legend.ncol.value ?? 0) >= 1 && { legendNcol: Math.floor(s.legend.ncol.value) }),
+          ...(s.legend.byrow.value && { legendByrow: true }),
+          ...(s.legend.reverse.value && { legendReverse: true }),
+          // A legend label naming a field ('{Plan basis}') finds it by the
+          // name in the well, not the converter's key (tooltip1).
+          dataFieldNames: fieldNames,
           tooltipService: this.host.tooltipService && {
             ...withFieldNames(this.host.tooltipService, fieldNames),
             extraFields: tooltipFieldKeys,

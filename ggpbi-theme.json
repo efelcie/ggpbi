@@ -39,6 +39,24 @@
                 "baseSize": 11
               }
             }
+          },
+          {
+            "name": "Business charts",
+            "properties": {
+              "theme": {
+                "preset": "business",
+                "panelFill": { "solid": { "color": "#ffffff" } },
+                "gridlineColor": { "solid": { "color": "#ffffff" } },
+                "ink": { "solid": { "color": "#000000" } },
+                "paper": { "solid": { "color": "#ffffff" } },
+                "gridX": false,
+                "gridY": false,
+                "gridMinor": false,
+                "ticks": false,
+                "axisLineX": true,
+                "baseSize": 11
+              }
+            }
           }
         ]
       }

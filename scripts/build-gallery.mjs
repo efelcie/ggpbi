@@ -78,11 +78,13 @@ renders and that this page stays in sync.
 **Try it yourself:** each snippet assumes a container element \`el\`, the
 builder from the library, and a dataset from
 [\`docs/gallery/data.ts\`](gallery/data.ts) (verbatim copies of the classic R
-datasets \`mtcars\`, \`iris\`, \`ToothGrowth\`, \`economics\`):
+datasets \`mtcars\`, \`iris\`, \`ToothGrowth\`, \`economics\`, plus \`sales\`,
+twelve invented months, \`bridge\`, an invented profit bridge, and \`units\`,
+two invented business units, for the business-chart samples):
 
 \`\`\`js
-import { ggpbi, themeDark, themeMinimal } from 'ggpbi';
-import { mtcars, iris, toothGrowth, economics } from './gallery/data';
+import { ggpbi, themeDark, themeMinimal, themeBusiness } from 'ggpbi';
+import { mtcars, iris, toothGrowth, economics, sales, bridge, units } from './gallery/data';
 \`\`\`
 
 See the [guide](guide.md) for the full API.

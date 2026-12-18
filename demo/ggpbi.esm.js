@@ -1,3 +1,9 @@
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
+};
+
 // node_modules/d3-array/src/ascending.js
 function ascending(a, b) {
   return a == null || b == null ? NaN : a < b ? -1 : a > b ? 1 : a >= b ? 0 : NaN;
@@ -5694,17 +5700,21 @@ function linesToScene(points, xScale, yScale, config, colorScale) {
 }
 
 // src/geoms/bar.ts
-function computeBarStyle(d, config, colorScale) {
+function computeBarStyle(d, config, colorScale, fillScale) {
   const defaultAlpha = config.alpha ?? 0.85;
   const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
   const stroke = config.stroke ?? null;
   const strokeWidth = config.strokeWidth ?? 0;
   const dasharray = linetypeToDasharray(config.linetype);
-  const fill2 = d.color && colorScale ? colorScale(d.color) : defaultColor;
+  const hasFill = d.fill !== void 0 && d.fill !== null && !!fillScale;
+  const fill2 = hasFill ? fillScale(String(d.fill)) : d.color && colorScale ? colorScale(d.color) : defaultColor;
   const opacity = d.alpha ?? defaultAlpha;
   const style = { fill: fill2, opacity };
   if (stroke) {
     style.stroke = stroke;
+  } else if (hasFill && d.color && colorScale) {
+    style.stroke = colorScale(d.color);
+    style.strokeWidth = Math.max(strokeWidth, 1);
   }
   if (strokeWidth > 0) {
     style.strokeWidth = strokeWidth;
@@ -5727,7 +5737,7 @@ function barAriaLabel(d, isHorizontal, position, valueText) {
   const value = position === "fill" && d._v0 != null && d._v1 != null ? Math.sign(Number(raw)) * Math.abs(d._v1 - d._v0) : raw;
   return isHorizontal ? `${valueText.y(d.y)}: ${valueText.x(value)}` : `${valueText.x(d.x)}: ${valueText.y(value)}`;
 }
-function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, valueText = PLAIN_VALUE_TEXT) {
+function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, valueText = PLAIN_VALUE_TEXT, fillScale) {
   const isHorizontal = config.orientation === "y";
   const barPoints = filterNA(
     points,
@@ -5777,7 +5787,7 @@ function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, val
     return Number.isFinite(p) && Math.abs((isHorizontal ? -p : p) - lastCatPx) < 1e-6;
   };
   for (const d of barPoints) {
-    const style = computeBarStyle(d, config, colorScale);
+    const style = computeBarStyle(d, config, colorScale, fillScale);
     if (config.lastFill && isLast(d)) style.fill = config.lastFill;
     const aria = { role: "listitem", tabindex: "0", label: barAriaLabel(d, isHorizontal, position, valueText) };
     let x2, y2, width, height;
@@ -6944,7 +6954,7 @@ var statSumFn = (data, aes, geomConfig) => {
   const catField = horizontal ? aes.y : aes.x;
   const valField = horizontal ? aes.x : aes.y;
   if (!catField || !valField) return { data };
-  const keyFields = [catField, aes.color, aes.group, aes.facetRow, aes.facetCol].filter((f) => !!f);
+  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol].filter((f) => !!f);
   const groups2 = /* @__PURE__ */ new Map();
   for (const d of data) {
     const key = keyFields.map((f) => String(d[f])).join("\0");
@@ -7864,12 +7874,102 @@ function pointrangeToScene(points, xScale, yScale, config, colorScale, valueText
   return nodes;
 }
 
+// src/geoms/range.ts
+var isNum = (v) => v !== null && v !== void 0 && v !== "" && Number.isFinite(Number(v));
+function rangeToScene(points, xScale, yScale, config, colorScale, innerWidth, fillScale, valueText = PLAIN_VALUE_TEXT) {
+  if (points.length === 0) return [];
+  const kind = config.type;
+  const horizontal = !points.some((d) => d.ymin != null || d.ymax != null) && points.some((d) => d.xmin != null || d.xmax != null);
+  const catScale = horizontal ? yScale : xScale;
+  const valScale = horizontal ? xScale : yScale;
+  const lo = (d) => horizontal ? d.xmin : d.ymin;
+  const hi = (d) => horizontal ? d.xmax : d.ymax;
+  const mid = (d) => horizontal ? d.x : d.y;
+  const cat = (d) => horizontal ? d.y : d.x;
+  const rows = points.filter((d) => isNum(lo(d)) && isNum(hi(d)));
+  if (rows.length === 0) return [];
+  const isBand = typeof catScale.bandwidth === "function";
+  const widthFraction = config.width ?? 0.9;
+  const firstOfCat = /* @__PURE__ */ new Map();
+  for (const d of rows) if (!firstOfCat.has(String(cat(d)))) firstOfCat.set(String(cat(d)), d);
+  const catPositions = [...firstOfCat.values()].map((d) => Number(catScale(cat(d)))).filter(Number.isFinite);
+  const fallbackPx = innerWidth ? innerWidth / Math.max(1, catPositions.length) * 0.8 : 20;
+  const thickness = isBand ? catScale.bandwidth() * widthFraction : Math.max(1, continuousBandPx(catPositions, fallbackPx) * widthFraction);
+  const centreOf = (d) => {
+    const p = Number(catScale(cat(d)));
+    return isBand ? p + catScale.bandwidth() / 2 : p;
+  };
+  const lineWidth = config.size ?? (kind === "crossbar" ? 0.5 : 1);
+  const fatten = config.fatten ?? 2.5;
+  const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
+  const defaultAlpha = config.alpha ?? 1;
+  const dasharray = linetypeToDasharray(config.linetype);
+  const seg = (d, cls, c, v1, v2, style) => horizontal ? { type: "line", class: cls, select: "row", x1: v1, y1: c, x2: v2, y2: c, style, data: d } : { type: "line", class: cls, select: "row", x1: c, y1: v1, x2: c, y2: v2, style, data: d };
+  const across = (d, cls, c, v, style) => horizontal ? { type: "line", class: cls, select: "row", x1: v, y1: c - thickness / 2, x2: v, y2: c + thickness / 2, style, data: d } : { type: "line", class: cls, select: "row", x1: c - thickness / 2, y1: v, x2: c + thickness / 2, y2: v, style, data: d };
+  const nodes = [];
+  for (const d of rows) {
+    const c = centreOf(d);
+    const v1 = Number(valScale(Number(lo(d))));
+    const v2 = Number(valScale(Number(hi(d))));
+    if (![c, v1, v2].every(Number.isFinite)) continue;
+    const colour = d.color !== void 0 && d.color !== null && colorScale ? colorScale(String(d.color)) : defaultColor;
+    const opacity = d.alpha ?? defaultAlpha;
+    const ariaLabel = `${valueText.x(cat(d))}: ${horizontal ? valueText.x(lo(d)) : valueText.y(lo(d))} \u2013 ${horizontal ? valueText.x(hi(d)) : valueText.y(hi(d))}`;
+    const stroke = {
+      stroke: colour,
+      strokeWidth: lineWidth,
+      opacity,
+      ...dasharray && { strokeDasharray: dasharray }
+    };
+    if (kind === "crossbar") {
+      const hasFill = d.fill !== void 0 && d.fill !== null && !!fillScale;
+      const fill2 = hasFill ? fillScale(String(d.fill)) : config.fill ?? "none";
+      const box = { fill: fill2, opacity };
+      if (lineWidth > 0) {
+        box.stroke = colour;
+        box.strokeWidth = lineWidth;
+        if (dasharray) box.strokeDasharray = dasharray;
+      }
+      const a = Math.min(v1, v2);
+      const len = Math.abs(v2 - v1);
+      nodes.push(horizontal ? { type: "rect", class: "ggpbi-crossbar", select: "row", x: a, y: c - thickness / 2, width: len, height: thickness, style: box, aria: { role: "listitem", tabindex: "0", label: ariaLabel }, data: d } : { type: "rect", class: "ggpbi-crossbar", select: "row", x: c - thickness / 2, y: a, width: thickness, height: len, style: box, aria: { role: "listitem", tabindex: "0", label: ariaLabel }, data: d });
+      const m = mid(d);
+      if (fatten > 0 && isNum(m)) {
+        const vm = Number(valScale(Number(m)));
+        if (Number.isFinite(vm)) {
+          nodes.push(across(
+            d,
+            "ggpbi-crossbar-middle",
+            c,
+            vm,
+            { stroke: colour, strokeWidth: Math.max(lineWidth, 0.5) * fatten, opacity }
+          ));
+        }
+      }
+      continue;
+    }
+    const line = seg(d, `ggpbi-${kind}`, c, v1, v2, stroke);
+    line.aria = { role: "listitem", tabindex: "0", label: ariaLabel };
+    nodes.push(line);
+    if (kind === "errorbar") {
+      nodes.push(across(d, "ggpbi-errorbar-cap", c, v1, stroke));
+      nodes.push(across(d, "ggpbi-errorbar-cap", c, v2, stroke));
+    }
+  }
+  return nodes;
+}
+
+// src/geoms/blank.ts
+function blankToScene() {
+  return [];
+}
+
 // src/geoms/registry.ts
 var sceneBuilders = {
   point: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointsToScene(pts, xs, ys, cfg, cs, shared?.valueText),
   line: (pts, xs, ys, cfg, cs) => linesToScene(pts, xs, ys, cfg, cs),
-  bar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText),
-  col: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, { ...cfg, type: "bar", stat: "identity" }, cs, iw, shared?.valueText),
+  bar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText, shared?.fillScale),
+  col: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, { ...cfg, type: "bar", stat: "identity" }, cs, iw, shared?.valueText, shared?.fillScale),
   area: (pts, xs, ys, cfg, cs) => areaToScene(pts, xs, ys, cfg, cs),
   text: (pts, xs, ys, cfg, cs, iw, ih, shared) => textToScene(pts, xs, ys, cfg, cs, iw, ih, shared),
   boxplot: (pts, xs, ys, cfg, cs, iw, _ih, shared) => boxplotToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText),
@@ -7881,18 +7981,21 @@ var sceneBuilders = {
   vline: (pts, xs, ys, cfg, cs, iw, ih) => vlineToScene(pts, xs, ys, cfg, cs, iw, ih),
   abline: (pts, xs, ys, cfg) => ablineToScene(pts, xs, ys, cfg),
   segment: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => segmentsToScene(pts, xs, ys, cfg, cs, shared?.valueText),
-  pointrange: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointrangeToScene(pts, xs, ys, cfg, cs, shared?.valueText)
+  pointrange: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointrangeToScene(pts, xs, ys, cfg, cs, shared?.valueText),
+  linerange: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText),
+  errorbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText),
+  crossbar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => rangeToScene(pts, xs, ys, cfg, cs, iw, shared?.fillScale, shared?.valueText),
+  blank: () => blankToScene()
 };
 
 // src/position.ts
 function applyDodge(points, padded = false) {
-  const colorGroups = Array.from(
-    new Set(points.map((d) => String(d.color ?? "__none__")))
-  );
+  const groupKey = (d) => d.fill === void 0 ? String(d.color ?? "__none__") : `${String(d.color ?? "__none__")}\0${String(d.fill)}`;
+  const colorGroups = Array.from(new Set(points.map(groupKey)));
   const nColors = colorGroups.length;
   return points.map((d) => ({
     ...d,
-    _dodgeIndex: colorGroups.indexOf(String(d.color ?? "__none__")),
+    _dodgeIndex: colorGroups.indexOf(groupKey(d)),
     _dodgeN: nColors,
     _dodgePadded: padded
   }));
@@ -7900,7 +8003,7 @@ function applyDodge(points, padded = false) {
 function applyStack(points, orientation = "x") {
   const isHorizontal = orientation === "y";
   const catKey = (d) => String(isHorizontal ? d.y : d.x);
-  const seriesKey = (d) => `${String(d.group ?? "")}|${String(d.color ?? "")}`;
+  const seriesKey = (d) => `${String(d.group ?? "")}|${String(d.color ?? "")}|${String(d.fill ?? "")}`;
   const groups2 = /* @__PURE__ */ new Map();
   for (const d of points) {
     const key = catKey(d);
@@ -7986,8 +8089,60 @@ function computePosition(points, geom) {
       return applyFill(points, orientation);
     case "identity":
     case "jitter":
+    case "nudge":
       return points.map((d) => ({ ...d }));
   }
+}
+var DAY_MS = 24 * 60 * 60 * 1e3;
+function nudgeOffsetPx(scale, nudge) {
+  if (!nudge || !Number.isFinite(nudge) || !scale) return 0;
+  if (typeof scale.bandwidth === "function" && typeof scale.step === "function") {
+    const [r0, r1] = scale.range();
+    return nudge * scale.step() * (r1 < r0 ? -1 : 1);
+  }
+  const domain = typeof scale.domain === "function" ? scale.domain() : void 0;
+  const range2 = typeof scale.range === "function" ? scale.range() : void 0;
+  if (!domain || !range2 || domain.length < 2 || range2.length < 2) return 0;
+  const [d0, d1] = domain;
+  const span = range2[range2.length - 1] - range2[0];
+  if (d0 instanceof Date && d1 instanceof Date) {
+    const px = Number(scale(new Date(d0.getTime() + nudge * DAY_MS))) - Number(scale(d0));
+    return Number.isFinite(px) ? px : 0;
+  }
+  const a = Number(d0);
+  const b = Number(d1);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return 0;
+  if (typeof scale.base === "function") {
+    if (a <= 0 || b <= 0) return 0;
+    return nudge * span / (Math.log10(b) - Math.log10(a));
+  }
+  if (typeof scale.exponent === "function") {
+    const e = scale.exponent();
+    const t2 = (v) => Math.sign(v) * Math.pow(Math.abs(v), e);
+    const dt = t2(b) - t2(a);
+    return dt === 0 ? 0 : nudge * span / dt;
+  }
+  return nudge * span / (b - a);
+}
+function nudgeExtentPx(values, type2, nudge, sizePx) {
+  if (!nudge || !Number.isFinite(nudge) || !(sizePx > 0)) return 0;
+  const t2 = (v) => {
+    if (v instanceof Date) return v.getTime() / DAY_MS;
+    const n = Number(v);
+    if (type2 === "log") return n > 0 ? Math.log10(n) : NaN;
+    if (type2 === "sqrt") return Math.sign(n) * Math.sqrt(Math.abs(n));
+    return n;
+  };
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    const n = t2(v);
+    if (!Number.isFinite(n)) continue;
+    if (n < lo) lo = n;
+    if (n > hi) hi = n;
+  }
+  const span = hi - lo;
+  return Number.isFinite(span) && span > 0 ? Math.abs(nudge) / span * sizePx : 0;
 }
 
 // src/facet-layout.ts
@@ -8733,43 +8888,207 @@ function inferGeom(data, aes) {
 }
 
 // src/legend.ts
+function resolveLegendLabel(template, layerRows2, allRows, names = {}) {
+  let blank = false;
+  const text = template.replace(/\{([^{}:]+)(?::([^{}]+))?\}/g, (match, rawName, spec) => {
+    const key = legendFieldKey(rawName.trim(), allRows, names);
+    if (key === void 0) return match;
+    const value = firstFilled(layerRows2, key) ?? firstFilled(allRows, key);
+    if (value === void 0) {
+      blank = true;
+      return "";
+    }
+    return formatLabelValue(value, spec);
+  });
+  return blank || text.trim() === "" ? void 0 : text;
+}
+function legendFieldKey(name2, rows, names) {
+  const present = (key) => rows.some((d) => key in d);
+  if (present(name2)) return name2;
+  const byDisplay = Object.keys(names).find((k) => names[k] === name2 && present(k));
+  if (byDisplay) return byDisplay;
+  const lower2 = name2.toLowerCase();
+  const loose = Object.keys(names).find((k) => names[k].toLowerCase() === lower2 && present(k));
+  if (loose) return loose;
+  const keys2 = new Set(rows.flatMap((d) => Object.keys(d)));
+  return [...keys2].find((k) => k.toLowerCase() === lower2);
+}
+function firstFilled(rows, key) {
+  for (const d of rows) {
+    const v = d[key];
+    if (v === null || v === void 0) continue;
+    if (typeof v === "number" && Number.isNaN(v)) continue;
+    if (typeof v === "string" && v.trim() === "") continue;
+    return v;
+  }
+  return void 0;
+}
+function formatLabelValue(value, spec) {
+  if (typeof value === "number" && spec) {
+    try {
+      return format(spec.trim())(value);
+    } catch {
+      return String(value);
+    }
+  }
+  if (value instanceof Date) return spec ? timeFormat(spec)(value) : value.toISOString().slice(0, 10);
+  return String(value);
+}
+var LINE_KEY_GEOMS = /* @__PURE__ */ new Set(["line", "smooth", "segment", "linerange", "errorbar", "hline", "vline", "abline"]);
+function keyShapeOf(type2) {
+  if (type2 === "point" || type2 === "pointrange") return "circle";
+  if (LINE_KEY_GEOMS.has(type2)) return "line";
+  return "square";
+}
 function geomToKeyShape(geoms) {
   const primary = geoms[0]?.type;
   if (primary === "point") return "circle";
   if (primary === "line") return "line";
   return "square";
 }
-function estimateLegendWidth(entries, title, theme2) {
+function legendGridOf(spec) {
+  return {
+    ...spec.legendNrow && spec.legendNrow > 0 && { nrow: Math.floor(spec.legendNrow) },
+    ...spec.legendNcol && spec.legendNcol > 0 && { ncol: Math.floor(spec.legendNcol) },
+    ...spec.legendByrow && { byrow: true }
+  };
+}
+function resolveLegendGrid(n, direction, grid) {
+  const count = Math.max(1, n);
+  let { nrow, ncol } = grid;
+  if (!nrow && !ncol) {
+    if (direction === "horizontal") nrow = 1;
+    else ncol = 1;
+  }
+  if (nrow && !ncol) {
+    nrow = Math.min(nrow, count);
+    ncol = Math.ceil(count / nrow);
+  } else if (ncol && !nrow) {
+    ncol = Math.min(ncol, count);
+    nrow = Math.ceil(count / ncol);
+  } else if (nrow * ncol < count) {
+    nrow = Math.ceil(count / ncol);
+  }
+  return { nrow, ncol, byrow: grid.byrow === true };
+}
+function horizontalRowPitch(theme2) {
+  return theme2.legendTextSize * 1.5;
+}
+function legendGridLayout(entries, title, theme2, direction, options2) {
+  const keySize = theme2.legendTextSize;
+  const keyPad = keySize * 0.5;
+  const charWidth = theme2.legendTextSize * 0.55;
+  const { nrow, ncol, byrow } = resolveLegendGrid(entries.length, direction, options2);
+  const cells = entries.map((_, i) => byrow ? { row: Math.floor(i / ncol), col: i % ncol } : { row: i % nrow, col: Math.floor(i / nrow) });
+  const usedCols = Math.max(1, ...cells.map((c) => c.col + 1));
+  const usedRows = Math.max(1, ...cells.map((c) => c.row + 1));
+  const colWidths = Array.from({ length: usedCols }, () => 0);
+  entries.forEach((e, i) => {
+    const w = keySize + keyPad + e.label.length * charWidth;
+    colWidths[cells[i].col] = Math.max(colWidths[cells[i].col], w);
+  });
+  const gap = keyPad * 2;
+  const colX = [];
+  let x2 = direction === "horizontal" && title ? title.length * charWidth * 1.05 + keyPad * 2 : 0;
+  for (const w of colWidths) {
+    colX.push(x2);
+    x2 += w + gap;
+  }
+  const gridWidth = x2 - gap;
+  const pitch = direction === "horizontal" ? horizontalRowPitch(theme2) : keySize * 1.8;
+  const startY = direction === "horizontal" ? 0 : keysTop(title, theme2);
+  const positions = cells.map((c) => ({ x: colX[c.col], y: startY + c.row * pitch }));
+  const width = direction === "horizontal" ? gridWidth : Math.max(title.length * charWidth * 1.05, gridWidth);
+  const height = direction === "horizontal" ? horizontalLegendHeight(usedRows, theme2) : keysTop(title, theme2) + (usedRows - 1) * pitch + keySize;
+  return { positions, width, height, nrow: usedRows };
+}
+function legendRowsHeight(entries, title, theme2, grid = {}) {
+  return legendGridLayout(entries, title, theme2, "horizontal", grid).height;
+}
+function horizontalLegendHeight(rows, theme2) {
+  return theme2.legendTextSize * 1.2 + (Math.max(1, rows) - 1) * horizontalRowPitch(theme2);
+}
+function estimateLegendWidth(entries, title, theme2, grid = {}) {
   const charWidth = theme2.legendTextSize * 0.55;
   const keyWidth = theme2.legendTextSize * 1.2;
   const padding = theme2.halfLine * 3;
+  if (resolveLegendGrid(entries.length, "vertical", grid).ncol > 1) {
+    const { width } = legendGridLayout(entries, title, theme2, "vertical", grid);
+    return Math.ceil(width + padding);
+  }
   const maxLabelLen = Math.max(
     title.length,
     ...entries.map((e) => e.label.length)
   );
   return Math.ceil(keyWidth + maxLabelLen * charWidth + padding);
 }
-function renderLegend(parent, entries, title, geoms, theme2, innerWidth) {
-  const keyShape = geomToKeyShape(geoms);
+function keysTop(title, theme2) {
+  const keySize = theme2.legendTextSize;
+  return title ? keySize + keySize * 1.8 * 0.6 : 0;
+}
+function legendContentSize(entries, title, theme2, direction = "vertical", grid = {}) {
+  const { width, height } = legendGridLayout(entries, title, theme2, direction, grid);
+  return { width: Math.ceil(width), height: Math.ceil(height) };
+}
+function resolveJustification(j) {
+  if (Array.isArray(j)) return [j[0], j[1]];
+  let x2 = 0.5;
+  let y2 = 0.5;
+  for (const word of String(j ?? "center").toLowerCase().split(/[\s,]+/)) {
+    if (word === "left") x2 = 0;
+    else if (word === "right") x2 = 1;
+    else if (word === "top") y2 = 1;
+    else if (word === "bottom") y2 = 0;
+  }
+  return [x2, y2];
+}
+function legendSettingsOf(spec) {
+  if (spec.showLegend === false) return false;
+  const position = spec.legendPosition ?? "right";
+  const grid = legendGridOf(spec);
+  const settings = {
+    ...position !== "right" && { position },
+    ...position === "inside" && spec.legendPositionInside && { positionInside: spec.legendPositionInside },
+    ...position === "inside" && spec.legendJustification !== void 0 && { justification: spec.legendJustification },
+    ...grid,
+    ...spec.legendReverse && { reverse: true }
+  };
+  return Object.keys(settings).length > 0 ? settings : void 0;
+}
+function renderLegend(parent, entries, title, geoms, theme2, innerWidth, options2 = {}) {
+  const keyShape = options2.aes === "fill" ? "square" : geomToKeyShape(geoms);
   const keySize = theme2.legendTextSize;
   const rowHeight = keySize * 1.8;
   const keyPad = keySize * 0.5;
-  const legendX = innerWidth + theme2.halfLine * 2;
-  const legendG = parent.append("g").attr("class", "ggpbi-legend").attr("transform", `translate(${legendX}, 0)`);
-  legendG.append("text").attr("x", 0).attr("y", keySize).text(title).style("font-size", `${theme2.legendTextSize}px`).style("font-weight", "600").style("fill", theme2.ink);
-  const startY = keySize + rowHeight * 0.6;
+  const direction = options2.direction ?? "vertical";
+  const grid = legendGridLayout(entries, title, theme2, direction, options2.grid ?? {});
+  const at = options2.at ?? { x: innerWidth + theme2.halfLine * 2, y: options2.offsetY ?? 0 };
+  const legendG = parent.append("g").attr("class", "ggpbi-legend").attr("data-aes", options2.aes ?? "color").attr("data-direction", direction).attr("transform", `translate(${at.x}, ${at.y})`);
+  if (options2.background) {
+    const size = legendContentSize(entries, title, theme2, direction, options2.grid);
+    const pad2 = theme2.halfLine;
+    legendG.append("rect").attr("class", "ggpbi-legend-background").attr("x", -pad2).attr("y", -pad2).attr("width", size.width + pad2 * 2).attr("height", size.height + pad2 * 2).attr("fill", theme2.paper);
+  }
+  if (title) {
+    legendG.append("text").attr("class", "ggpbi-legend-title").attr("x", 0).attr("y", direction === "horizontal" ? keySize * 0.85 : keySize).text(title).style("font-size", `${theme2.legendTextSize}px`).style("font-weight", "600").style("fill", theme2.ink);
+  }
+  const positions = grid.positions;
   entries.forEach((entry, i) => {
-    const y2 = startY + i * rowHeight;
+    const { x: x2, y: y2 } = positions[i];
     const entryG = legendG.append("g").attr("class", "ggpbi-legend-entry").attr("data-label", entry.label);
-    if (keyShape === "circle") {
-      entryG.append("circle").attr("cx", keySize / 2).attr("cy", y2 + keySize / 2).attr("r", keySize * 0.35).attr("fill", entry.color);
-    } else if (keyShape === "line") {
-      entryG.append("line").attr("x1", 0).attr("y1", y2 + keySize / 2).attr("x2", keySize).attr("y2", y2 + keySize / 2).attr("stroke", entry.color).attr("stroke-width", 2);
+    const shape = entry.shape ?? keyShape;
+    if (shape === "circle") {
+      entryG.append("circle").attr("cx", x2 + keySize / 2).attr("cy", y2 + keySize / 2).attr("r", keySize * 0.35).attr("fill", entry.color);
+    } else if (shape === "line") {
+      const key = entryG.append("line").attr("x1", x2).attr("y1", y2 + keySize / 2).attr("x2", x2 + keySize).attr("y2", y2 + keySize / 2).attr("stroke", entry.color).attr("stroke-width", 2);
+      const dash = linetypeToDasharray(entry.linetype);
+      if (dash) key.attr("stroke-dasharray", dash.split(" ").map((v) => Number(v) / 2).join(" "));
     } else {
-      entryG.append("rect").attr("x", 0).attr("y", y2).attr("width", keySize).attr("height", keySize).attr("fill", entry.color).attr("rx", 2);
+      entryG.append("rect").attr("x", x2).attr("y", y2).attr("width", keySize).attr("height", keySize).attr("fill", entry.color).attr("rx", 2);
     }
-    entryG.append("text").attr("x", keySize + keyPad).attr("y", y2 + keySize * 0.8).text(entry.label).style("font-size", `${theme2.legendTextSize}px`).style("fill", theme2.axisTextColor);
+    entryG.append("text").attr("x", x2 + keySize + keyPad).attr("y", y2 + keySize * 0.8).text(entry.label).style("font-size", `${theme2.legendTextSize}px`).style("fill", theme2.axisTextColor);
   });
+  return direction === "vertical" ? keysTop(title, theme2) + grid.nrow * rowHeight : grid.nrow * rowHeight;
 }
 
 // src/theme.ts
@@ -8808,6 +9127,8 @@ var DEFAULT_CONFIG = {
   gridY: true,
   gridMinor: true,
   ticks: true,
+  axisLineX: false,
+  axisLineY: false,
   fontFamily: DEFAULT_FONT_FAMILY
 };
 function mixColor(hex1, hex2, ratio) {
@@ -8864,6 +9185,8 @@ function resolveTheme(config = {}) {
     gridY: c.gridY,
     gridMinor: c.gridMinor,
     ticks: c.ticks,
+    axisLineX: c.axisLineX,
+    axisLineY: c.axisLineY,
     fontFamily: c.fontFamily || DEFAULT_FONT_FAMILY
   };
 }
@@ -8894,6 +9217,20 @@ var GREY_DEFAULTS = {
 };
 function themeMinimal(baseSize = 11) {
   return { baseSize, panelFill: "#ffffff", gridColor: "#e0e0e0", ink: "#333333" };
+}
+function themeBusiness(baseSize = 11) {
+  return {
+    baseSize,
+    panelFill: "#ffffff",
+    gridColor: "#ffffff",
+    ink: "#000000",
+    paper: "#ffffff",
+    gridX: false,
+    gridY: false,
+    gridMinor: false,
+    ticks: false,
+    axisLineX: true
+  };
 }
 function themeDark(baseSize = 11) {
   return {
@@ -9083,6 +9420,10 @@ function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt) {
   });
 }
 var clipCounter = 0;
+function layerNudgePx(geom, xScale, yScale) {
+  if (geom.position !== "nudge") return { x: 0, y: 0 };
+  return { x: nudgeOffsetPx(xScale, geom.nudgeX), y: nudgeOffsetPx(yScale, geom.nudgeY) };
+}
 function nextClipId(suffix) {
   clipCounter += 1;
   return `ggpbi-clip-${suffix}-${clipCounter}`;
@@ -9255,11 +9596,16 @@ function drawEndMarks(ctx, yTicks) {
   const yo = bandOffset(yScale);
   const fontSize = theme2.axisTextSize;
   const numericTicks = yTicks.filter((t2) => typeof t2 === "number");
-  const px = (p) => Number(xScale(p.x)) + xo;
-  const py = (p) => Number(yScale(p.y)) + yo;
+  const nudges = geoms.map((g) => layerNudgePx(g, xScale, yScale));
+  const pxIn = (li) => (p) => Number(xScale(p.x)) + xo + nudges[li].x;
+  const pyIn = (li) => (p) => Number(yScale(p.y)) + yo + nudges[li].y;
+  let px = pxIn(0);
+  let py = pyIn(0);
   const isLineLike = (t2) => t2 === "line" || t2 === "area" || t2 === "smooth";
   const polylines = [];
   const groupsOf = (li) => {
+    px = pxIn(li);
+    py = pyIn(li);
     const pts = (layerData[li] ?? []).filter((p) => p.x != null && p.y != null && Number.isFinite(px(p)) && Number.isFinite(py(p)));
     return group(pts, (p) => p.color === void 0 ? "" : String(p.color));
   };
@@ -9437,14 +9783,22 @@ function renderPanel(ctx) {
   xAxisGroup.attr("font-family", theme2.fontFamily);
   xAxisGroup.selectAll("text").style("font-size", `${theme2.axisTextSize}px`).style("fill", ctx.xLabelColor ?? theme2.axisTextColor);
   xAxisGroup.selectAll(".tick line").style("stroke", theme2.axisTickColor);
-  xAxisGroup.select(".domain").style("display", "none");
+  if (theme2.axisLineX) {
+    xAxisGroup.select(".domain").style("stroke", theme2.ink).style("stroke-width", `${Math.max(1, theme2.baseLineSize * 2)}px`);
+  } else {
+    xAxisGroup.select(".domain").style("display", "none");
+  }
   if (ctx.xShowLabels === false) xAxisGroup.selectAll(".tick text").remove();
   const yAxisGroup = panelG.append("g").attr("class", "ggpbi-axis-y").attr("font-family", theme2.fontFamily).call(yAxis);
   if (yRight) yAxisGroup.attr("transform", `translate(${innerWidth},0)`);
   if (ctx.showYAxis === false) yAxisGroup.remove();
   yAxisGroup.selectAll("text").style("font-size", `${theme2.axisTextSize}px`).style("fill", ctx.yLabelColor ?? theme2.axisTextColor);
   yAxisGroup.selectAll(".tick line").style("stroke", theme2.axisTickColor);
-  yAxisGroup.select(".domain").style("display", "none");
+  if (theme2.axisLineY) {
+    yAxisGroup.select(".domain").style("stroke", theme2.ink).style("stroke-width", `${Math.max(1, theme2.baseLineSize * 2)}px`);
+  } else {
+    yAxisGroup.select(".domain").style("display", "none");
+  }
   if (ctx.yShowLabels === false) yAxisGroup.selectAll(".tick text").remove();
   if (theme2.axisTextOverlap === "hide") {
     applyOverlapCheck(xAxisGroup, "x");
@@ -9456,6 +9810,7 @@ function renderPanel(ctx) {
   const repelShared = {
     repelPlaced: [],
     repelAnchors: [],
+    fillScale: ctx.fillScale,
     valueText: {
       x: axisValueText(xScale, xTicks, valuesOf("x"), ctx.xLabelFormat, {
         ...ctx.format,
@@ -9477,6 +9832,8 @@ function renderPanel(ctx) {
     const geom = geoms[li];
     const layerBound = layerData[li] ?? [];
     const layerGroup = geomClipGroup.append("g").attr("class", `ggpbi-layer-${geom.type}`).attr("data-layer", li).attr("role", "list").attr("aria-label", "Data points");
+    const nudge = layerNudgePx(geom, xScale, yScale);
+    if (nudge.x !== 0 || nudge.y !== 0) layerGroup.attr("transform", `translate(${nudge.x},${nudge.y})`);
     try {
       const sceneBuilder = sceneBuilders[geom.type];
       const layerColorScale = geom.highlight === false ? ctx.colorScaleBase ?? colorScale : colorScale;
@@ -9484,8 +9841,8 @@ function renderPanel(ctx) {
         const xo = bandOffset(xScale);
         const yo = bandOffset(yScale);
         for (const bp of layerBound) {
-          const px = xScale(bp.x) + xo;
-          const py = yScale(bp.y) + yo;
+          const px = xScale(bp.x) + xo + nudge.x;
+          const py = yScale(bp.y) + yo + nudge.y;
           if (Number.isFinite(px) && Number.isFinite(py)) {
             repelShared.repelAnchors.push({ x: px, y: py });
           }
@@ -9603,6 +9960,12 @@ function specToCode(spec, labels = {}) {
     const opts = scaleOptions(spec.scales?.[axis2]);
     if (opts) scaleParts.push(`${axis2}: ${opts}`);
   }
+  for (const key of ["color", "fill"]) {
+    const cfg = spec.scales?.[key];
+    if (cfg && typeof cfg === "object" && cfg.values) {
+      scaleParts.push(`${key}: ${objectLiteral({ values: cfg.values })}`);
+    }
+  }
   if (scaleParts.length > 0) lines.push(`  .scale({ ${scaleParts.join(", ")} })`);
   if (spec.facet) {
     const facet = objectLiteral(spec.facet);
@@ -9623,6 +9986,9 @@ ${inner.join(",\n")},
   } else if (ownEntries.length > 0) {
     lines.push(`  .theme(${objectLiteral(Object.fromEntries(ownEntries))})`);
   }
+  const legendSettings = legendSettingsOf(spec);
+  if (legendSettings === false) lines.push("  .legend(false)");
+  else if (legendSettings) lines.push(`  .legend(${objectLiteral({ ...legendSettings })})`);
   if (typeof spec.subtitle === "string" && spec.subtitle !== "auto") {
     lines.push(`  .subtitle(${q(spec.subtitle)})`);
   }
@@ -9695,7 +10061,11 @@ var GEOM_TO_R = {
   vline: "geom_vline",
   abline: "geom_abline",
   segment: "geom_segment",
-  pointrange: "geom_pointrange"
+  pointrange: "geom_pointrange",
+  linerange: "geom_linerange",
+  errorbar: "geom_errorbar",
+  crossbar: "geom_crossbar",
+  blank: "geom_blank"
 };
 var OPT_TO_R = {
   color: "colour",
@@ -9729,10 +10099,23 @@ function fieldName2(aes, key, labels) {
   if (typeof bound !== "string" || !bound || bound.startsWith("__")) return void 0;
   return labels[key] ?? bound;
 }
-function geomArgs(geom) {
+function geomArgs(geom, layerLegend = false) {
   const parts = [];
+  const label = layerLegend ? geom.legendLabel?.trim() : void 0;
+  if (label) parts.push(`aes(colour = ${rString(label)})`);
   for (const [key, value] of Object.entries(geom)) {
     if (SKIP_OPT.has(key)) continue;
+    if (key === "legendLabel" && label) continue;
+    if (label && key === "color") continue;
+    if (key === "nudgeX" || key === "nudgeY") continue;
+    if (key === "position" && value === "nudge") {
+      const xy = [
+        geom.nudgeX ? `x = ${rValue(geom.nudgeX)}` : "",
+        geom.nudgeY ? `y = ${rValue(geom.nudgeY)}` : ""
+      ].filter(Boolean).join(", ");
+      parts.push(`position = position_nudge(${xy})`);
+      continue;
+    }
     if (value === void 0 || value === null || value === "") continue;
     if (key in GEOM_DEFAULTS2 && GEOM_DEFAULTS2[key] === value) continue;
     if (typeof value === "function") continue;
@@ -9797,6 +10180,44 @@ function scaleLine(axis2, cfg) {
   if (args.length === 0) return void 0;
   return `scale_${axis2}_continuous(${args.join(", ")})`;
 }
+function layerLegendValues(spec) {
+  const values = {};
+  for (const layer2 of spec.layers) {
+    const label = layer2.geom.legendLabel?.trim();
+    if (!label || label in values || !layer2.geom.color) continue;
+    values[label] = layer2.geom.color;
+  }
+  const labels = Object.keys(values);
+  if (labels.length === 0) return void 0;
+  const sorted = [...labels].sort((a, b) => a.localeCompare(b));
+  const breaks = labels.some((l, i) => l !== sorted[i]) ? `, breaks = c(${labels.map(rString).join(", ")})` : "";
+  return `scale_colour_manual(values = ${manualValuesR(values)}${breaks})`;
+}
+function manualValuesR(values) {
+  if (Array.isArray(values)) return `c(${values.map(rString).join(", ")})`;
+  return `c(${Object.entries(values).map(([k, v]) => `${rArgName(k)} = ${rString(v)}`).join(", ")})`;
+}
+var R_RESERVED = /* @__PURE__ */ new Set([
+  "if",
+  "else",
+  "repeat",
+  "while",
+  "function",
+  "for",
+  "next",
+  "break",
+  "in",
+  "TRUE",
+  "FALSE",
+  "NULL",
+  "Inf",
+  "NaN",
+  "NA",
+  "NA_integer_",
+  "NA_real_",
+  "NA_character_"
+]);
+var rArgName = (name2) => /^([a-zA-Z]|\.(?!\d))[\w.]*$/.test(name2) && !R_RESERVED.has(name2) ? name2 : rString(name2);
 function limitsArg(conf) {
   const { min: min2, max: max3 } = conf;
   if (min2 === void 0 && max3 === void 0) return void 0;
@@ -9811,14 +10232,25 @@ function specToR(spec, labels = {}) {
     if (name2) aesParts.push(`${rArg} = ${rName(name2)}`);
   }
   const lines = [`ggplot(data, aes(${aesParts.join(", ")}))`];
+  const layerLegend = !spec.aes.color && !spec.aes.fill;
   for (const layer2 of spec.layers) {
     const fn = GEOM_TO_R[layer2.geom.type];
     if (!fn) continue;
-    lines.push(`  ${fn}(${geomArgs(layer2.geom)})`);
+    lines.push(`  ${fn}(${geomArgs(layer2.geom, layerLegend)})`);
   }
   for (const axis2 of ["x", "y"]) {
     const line = scaleLine(axis2, spec.scales?.[axis2]);
     if (line) lines.push(`  ${line}`);
+  }
+  const layerColours = layerLegend ? layerLegendValues(spec) : void 0;
+  for (const [key, rName2] of [["color", "colour"], ["fill", "fill"]]) {
+    if (key === "color" && layerColours) {
+      lines.push(`  ${layerColours}`);
+      continue;
+    }
+    const cfg = spec.scales?.[key];
+    if (!cfg || typeof cfg !== "object" || !cfg.values) continue;
+    lines.push(`  scale_${rName2}_manual(values = ${manualValuesR(cfg.values)})`);
   }
   if (spec.facet) {
     const { wrap, row, col, ncol, nrow, freeX, freeY, heights, strips, rowAxes } = spec.facet;
@@ -9849,6 +10281,33 @@ ${inner.join(",\n")}
   )`);
     } else if (own.length > 0) {
       lines.push(`  theme_ggpbi(${own.map(([k, v]) => `${k} = ${rValue(v)}`).join(", ")})`);
+    }
+  }
+  const legendSettings = legendSettingsOf(spec);
+  if (legendSettings === false) {
+    lines.push('  theme(legend.position = "none")');
+  } else if (legendSettings) {
+    if (legendSettings.position) {
+      const args = [`legend.position = ${rString(legendSettings.position)}`];
+      if (legendSettings.positionInside) args.push(`legend.position.inside = ${rValue(legendSettings.positionInside)}`);
+      if (legendSettings.justification !== void 0) {
+        args.push(`legend.justification = ${rValue(legendSettings.justification)}`);
+      }
+      lines.push(`  theme(${args.join(", ")})`);
+    }
+    const guide = [];
+    if (legendSettings.nrow) guide.push(`nrow = ${legendSettings.nrow}`);
+    if (legendSettings.ncol) guide.push(`ncol = ${legendSettings.ncol}`);
+    if (legendSettings.byrow) guide.push("byrow = TRUE");
+    if (legendSettings.reverse) guide.push("reverse = TRUE");
+    if (guide.length > 0) {
+      const { color: color2, fill: fill2 } = spec.aes;
+      const aesNames = [
+        ...color2 || !fill2 ? ["colour"] : [],
+        ...fill2 && fill2 !== color2 ? ["fill"] : []
+      ];
+      const call = `guide_legend(${guide.join(", ")})`;
+      lines.push(`  guides(${aesNames.map((a) => `${a} = ${call}`).join(", ")})`);
     }
   }
   if (typeof spec.subtitle === "string" && spec.subtitle !== "auto" && spec.subtitle !== "always") {
@@ -14712,12 +15171,12 @@ function emitSpans(line, from, to, level, baseLevel, isolates, order) {
   let ourType = level % 2 ? 2 : 1;
   if (level % 2 == baseLevel % 2) {
     for (let iCh = from, iI = 0; iCh < to; ) {
-      let sameDir = true, isNum = false;
+      let sameDir = true, isNum2 = false;
       if (iI == isolates.length || iCh < isolates[iI].from) {
         let next = types[iCh];
         if (next != ourType) {
           sameDir = false;
-          isNum = next == 16;
+          isNum2 = next == 16;
         }
       }
       let recurse = !sameDir && ourType == 1 ? [] : null;
@@ -14725,7 +15184,7 @@ function emitSpans(line, from, to, level, baseLevel, isolates, order) {
       let iScan = iCh;
       run: for (; ; ) {
         if (iI < isolates.length && iScan == isolates[iI].from) {
-          if (isNum)
+          if (isNum2)
             break run;
           let iso = isolates[iI];
           if (!sameDir)
@@ -14764,12 +15223,12 @@ function emitSpans(line, from, to, level, baseLevel, isolates, order) {
     }
   } else {
     for (let iCh = to, iI = isolates.length; iCh > from; ) {
-      let sameDir = true, isNum = false;
+      let sameDir = true, isNum2 = false;
       if (!iI || iCh > isolates[iI - 1].to) {
         let next = types[iCh - 1];
         if (next != ourType) {
           sameDir = false;
-          isNum = next == 16;
+          isNum2 = next == 16;
         }
       }
       let recurse = !sameDir && ourType == 1 ? [] : null;
@@ -14777,7 +15236,7 @@ function emitSpans(line, from, to, level, baseLevel, isolates, order) {
       let iScan = iCh;
       run: for (; ; ) {
         if (iI && iScan == isolates[iI - 1].to) {
-          if (isNum)
+          if (isNum2)
             break run;
           let iso = isolates[--iI];
           if (!sameDir)
@@ -38109,7 +38568,8 @@ var KNOWN_METHODS = /* @__PURE__ */ new Set([
   "subtitle",
   "format",
   "size",
-  "renderTo"
+  "renderTo",
+  "legend"
 ]);
 var ELIDED_COMMENT = /^\/\*\s*[\d,.]+\s+values\s*\*\/$/;
 var Parser2 = class {
@@ -38217,6 +38677,9 @@ var Parser2 = class {
         }
         case "format":
           patch.format = this.wantObject(args, name2);
+          break;
+        case "legend":
+          patch.legend = typeof args[0] === "boolean" ? args[0] : this.wantObject(args, name2);
           break;
         case "size": {
           const [w, h] = args;
@@ -38428,6 +38891,7 @@ function applyCodeEdit(live, patch, labels = {}) {
     }
   }
   spec.highlight = mergeHighlight(live.highlight, patch.highlight, spec.aes);
+  Object.assign(spec, legendFromPatch(patch.legend));
   spec.subtitle = patch.subtitle !== void 0 ? patch.subtitle : live.subtitle === "auto" || live.subtitle === "always" ? live.subtitle : void 0;
   if (patch.format) {
     spec.format = { ...live.format, ...resolve(patch.format, live.format) };
@@ -38436,6 +38900,40 @@ function applyCodeEdit(live, patch, labels = {}) {
   if (spec.aes.x !== live.aes.x) delete spec.xLabel;
   if (spec.aes.y !== live.aes.y) delete spec.yLabel;
   return spec;
+}
+function legendFromPatch(value) {
+  const out = {
+    showLegend: void 0,
+    legendPosition: void 0,
+    legendPositionInside: void 0,
+    legendJustification: void 0,
+    legendNrow: void 0,
+    legendNcol: void 0,
+    legendByrow: void 0,
+    legendReverse: void 0
+  };
+  if (value === false) return { ...out, showLegend: false };
+  if (!value || value === true) return out;
+  const position = value.position;
+  if (position === "none") return { ...out, showLegend: false };
+  if (value.show === false) out.showLegend = false;
+  if (position === "right" || position === "left" || position === "top" || position === "bottom" || position === "inside") {
+    out.legendPosition = position;
+  }
+  const inside = value.positionInside;
+  if (Array.isArray(inside) && inside.length === 2 && inside.every((v) => typeof v === "number")) {
+    out.legendPositionInside = [inside[0], inside[1]];
+  }
+  const just = value.justification;
+  if (typeof just === "string") out.legendJustification = just;
+  else if (Array.isArray(just) && just.length === 2 && just.every((v) => typeof v === "number")) {
+    out.legendJustification = [just[0], just[1]];
+  }
+  if (typeof value.nrow === "number" && value.nrow >= 1) out.legendNrow = Math.floor(value.nrow);
+  if (typeof value.ncol === "number" && value.ncol >= 1) out.legendNcol = Math.floor(value.ncol);
+  if (value.byrow === true) out.legendByrow = true;
+  if (value.reverse === true) out.legendReverse = true;
+  return out;
 }
 
 // src/cm-completions.ts
@@ -38451,6 +38949,8 @@ var GEOM_OPTIONS = [
   "strokeWidth",
   "jitterWidth",
   "jitterHeight",
+  "nudgeX",
+  "nudgeY",
   "lineend",
   "linejoin",
   "orientation",
@@ -38458,6 +38958,7 @@ var GEOM_OPTIONS = [
   "width",
   "repel",
   "labelTemplate",
+  "legendLabel",
   "method",
   "se",
   "span",
@@ -38527,7 +39028,7 @@ function ggpbiCompletionsWith(context, fields) {
   if (scaleKey) {
     return {
       from: context.pos - scaleKey[1].length,
-      options: options(["x", "y", ...SCALE_KEYS], "property"),
+      options: options(["x", "y", "color", "fill", "values", ...SCALE_KEYS], "property"),
       validFor: /^[a-zA-Z]*$/
     };
   }
@@ -38563,6 +39064,8 @@ var R_FUNCTIONS = [
   "scale_y_log10",
   "scale_x_continuous",
   "scale_y_continuous",
+  "scale_fill_manual",
+  "scale_colour_manual",
   "facet_wrap",
   "facet_grid",
   "ggh4x::force_panelsizes",
@@ -38571,7 +39074,8 @@ var R_FUNCTIONS = [
   "theme_ggpbi",
   "theme_minimal",
   "theme_dark",
-  "theme_grey"
+  "theme_grey",
+  "position_nudge"
 ];
 var R_AES_ARGS = [
   "x",
@@ -38598,6 +39102,7 @@ var R_NAMED_ARGS = [
   "linetype",
   "position",
   "shape",
+  "width",
   "method",
   "se",
   "bins",
@@ -38608,6 +39113,7 @@ var R_NAMED_ARGS = [
   "scales",
   "limits",
   "labels",
+  "values",
   "subtitle",
   "trans",
   "rows",
@@ -39078,6 +39584,37 @@ async function copyText(container, text) {
   }
 }
 
+// src/discrete-scale.ts
+var MANUAL_NA_VALUE = "#7F7F7F";
+function discreteLevels(data, field) {
+  return Array.from(new Set(data.map((d) => String(d[field]))));
+}
+function discreteRange(levels, palette, config) {
+  const values = config?.values;
+  if (!values) return levels.map((_, i) => palette[i % palette.length]);
+  if (Array.isArray(values)) return levels.map((_, i) => values[i] ?? MANUAL_NA_VALUE);
+  const has = (name2) => Object.prototype.hasOwnProperty.call(values, name2);
+  return levels.map((level) => {
+    if (has(level)) return values[level];
+    if ((level === "true" || level === "false") && has(level.toUpperCase())) return values[level.toUpperCase()];
+    return MANUAL_NA_VALUE;
+  });
+}
+function createDiscreteScale(data, field, palette, config) {
+  const levels = discreteLevels(data, field);
+  const scale = ordinal().domain(levels).range(discreteRange(levels, palette, config));
+  if (config?.values) scale.unknown(MANUAL_NA_VALUE);
+  return scale;
+}
+function asDiscreteConfig(cfg) {
+  return cfg && typeof cfg === "object" ? cfg : void 0;
+}
+function formatManualValues(values) {
+  if (!values) return "";
+  if (Array.isArray(values)) return values.join(", ");
+  return Object.entries(values).map(([name2, color2]) => `${name2} = ${color2}`).join(", ");
+}
+
 // src/describe.ts
 var GEOM_NOUN = {
   point: "Values",
@@ -39092,6 +39629,9 @@ var GEOM_NOUN = {
   smooth: "Trend",
   segment: "Segments",
   pointrange: "Ranges",
+  linerange: "Ranges",
+  errorbar: "Error bars",
+  crossbar: "Ranges",
   text: "Labels"
 };
 function leadPhrase(layer2, labels) {
@@ -39118,6 +39658,7 @@ function leadPhrase(layer2, labels) {
   }
 }
 function describePlot(layers, labels, options2 = {}) {
+  layers = layers.filter((l) => l.geom !== "blank");
   if (layers.length === 0) return null;
   if (!labels.x && !labels.y) return null;
   const primary = layers[0];
@@ -39308,7 +39849,7 @@ function hasMultipleRowsPerGroup(data, aes, horizontal, facetFields2 = []) {
   if (!data || data.length === 0) return false;
   const catField = horizontal ? aes.y : aes.x;
   if (!catField) return false;
-  const keyFields = [catField, aes.color, aes.group, aes.facetRow, aes.facetCol, ...facetFields2].filter((f) => !!f);
+  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol, ...facetFields2].filter((f) => !!f);
   const seen = /* @__PURE__ */ new Set();
   for (const d of data) {
     const key = keyFields.map((f) => String(d[f])).join("\0");
@@ -39477,7 +40018,7 @@ function expandBandOptions(cfg) {
 function isFixedExpand(expand) {
   return expand === "halfStep" || expand === "none";
 }
-function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0, expand, positions) {
+function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0, expand, positions, pinZero = false) {
   if (scaleType === "ordinal" || scaleType === "category") return;
   const dom = scale.domain();
   if (!dom || dom.length < 2) return;
@@ -39515,30 +40056,45 @@ function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0, expand, 
     } catch {
     }
   }
+  if (pinZero && Number(dom[0]) === 0) newMin = 0;
+  if (pinZero && Number(dom[1]) === 0) newMax = 0;
   if (limits?.min !== void 0) newMin = limits.min;
   if (limits?.max !== void 0) newMax = limits.max;
   scale.domain([newMin, newMax]);
 }
-function applyBaselineSemantics(spec, xScale, yScale, xType, yType) {
+function trainBaselineAxes(spec, layerBindings, xScale, yScale, xType, yType) {
   const geoms = spec.layers.map((l) => l.geom);
   const isBarLike = (g) => g.type === "bar" || g.type === "col" || g.type === "histogram";
   const hasFillPosition = geoms.some((g) => isBarLike(g) && g.position === "fill");
   const hasHorizontalBars = geoms.some((g) => isBarLike(g) && ("orientation" in g ? g.orientation : void 0) === "y");
   const needsZeroBaseline = geoms.some((g) => isBarLike(g) || g.type === "area");
-  if (needsZeroBaseline && !hasHorizontalBars && (yType === "linear" || yType === "sqrt")) {
-    const continuous2 = yScale;
-    if (hasFillPosition) {
-      continuous2.domain([0, 1]);
-    } else {
-      const dom = continuous2.domain();
-      continuous2.domain([Math.min(dom[0], 0), Math.max(dom[1], 0)]);
+  const linear3 = (t2) => t2 === "linear" || t2 === "sqrt";
+  let stackMin = Infinity;
+  let stackMax = -Infinity;
+  layerBindings.forEach((points, li) => {
+    if (!geoms[li] || !isBarLike(geoms[li])) return;
+    for (const pt of points) {
+      for (const v of [pt._v0, pt._v1]) {
+        if (v !== void 0 && Number.isFinite(v)) {
+          stackMin = Math.min(stackMin, v);
+          stackMax = Math.max(stackMax, v);
+        }
+      }
     }
+  });
+  const widen = (scale) => {
+    const continuous2 = scale;
+    const [d0, d1] = continuous2.domain();
+    continuous2.domain([Math.min(d0, 0, stackMin), Math.max(d1, 0, stackMax)]);
+  };
+  const y2 = needsZeroBaseline && !hasHorizontalBars && linear3(yType);
+  if (y2) {
+    if (hasFillPosition) yScale.domain([0, 1]);
+    else widen(yScale);
   }
-  if (hasHorizontalBars && (xType === "linear" || xType === "sqrt")) {
-    const continuous2 = xScale;
-    const dom = continuous2.domain();
-    continuous2.domain([Math.min(dom[0], 0), Math.max(dom[1], 0)]);
-  }
+  const x2 = hasHorizontalBars && linear3(xType);
+  if (x2) widen(xScale);
+  return { x: x2, y: y2 };
 }
 function computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth, innerHeight2) {
   let xPad = 0;
@@ -39571,7 +40127,9 @@ function computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth
       case "text": {
         const fontSize = geom.size ?? 12;
         xPad = Math.max(xPad, fontSize * 2);
-        yPad = Math.max(yPad, fontSize / 2);
+        const em = /^(-?[\d.]+)em$/.exec((geom.dy ?? "0.35em").trim());
+        const baseline = em && !geom.repel && geom.vjust !== "inward" ? Number(em[1]) : 0.35;
+        yPad = Math.max(yPad, fontSize * Math.max(0.5, 0.8 - baseline, baseline + 0.2));
         break;
       }
       case "bar":
@@ -39604,13 +40162,25 @@ function computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth
         break;
       }
     }
+    if (geom.position === "nudge") {
+      const rows = layerBindings[gi] ?? [];
+      if (xType !== "ordinal" && xType !== "category") {
+        xPad += nudgeExtentPx(rows.map((d) => d.x), xType, geom.nudgeX, innerWidth);
+      }
+      if (yType !== "ordinal" && yType !== "category") {
+        yPad += nudgeExtentPx(rows.map((d) => d.y), yType, geom.nudgeY, innerHeight2);
+      }
+    }
   }
   return { x: xPad, y: yPad };
 }
-function createColorScale(data, aes, theme2) {
+function createColorScale(data, aes, theme2, scales) {
   if (!aes.color) return void 0;
-  const unique = Array.from(new Set(data.map((d) => d[aes.color])));
-  return ordinal().domain(unique.map(String)).range(theme2.colorPalette);
+  return createDiscreteScale(data, aes.color, theme2.colorPalette, asDiscreteConfig(scales?.color));
+}
+function createFillScale(data, aes, theme2, scales) {
+  if (!aes.fill) return void 0;
+  return createDiscreteScale(data, aes.fill, theme2.colorPalette, scales?.fill);
 }
 function boundExtent(bindings, geoms, axis2, includeZeroBaseline = true) {
   let lo = Infinity;
@@ -39702,14 +40272,6 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
       xScale.domain([xMin, xMax]);
     }
   }
-  applyExpandAndLimits(
-    xScale,
-    xType,
-    xCfg,
-    geomPad.x,
-    xCfg.expand,
-    isFixedExpand(xCfg.expand) ? data.map((d) => d[spec.aes.x]) : void 0
-  );
   const allYFields = /* @__PURE__ */ new Set();
   if (spec.aes.y) allYFields.add(spec.aes.y);
   for (const layer2 of spec.layers) {
@@ -39741,61 +40303,97 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
   } else {
     yScale = createScale(data, spec.aes.y, yType, [innerHeight2, 0]);
   }
-  applyExpandAndLimits(yScale, yType, yCfg, geomPad.y);
-  applyBaselineSemantics(spec, xScale, yScale, xType, yType);
-  const barLikeGeoms = geoms.filter(
-    (g) => g.type === "bar" || g.type === "col" || g.type === "histogram"
+  const onZero = trainBaselineAxes(spec, layerBindings, xScale, yScale, xType, yType);
+  applyExpandAndLimits(
+    xScale,
+    xType,
+    xCfg,
+    geomPad.x,
+    xCfg.expand,
+    isFixedExpand(xCfg.expand) ? data.map((d) => d[spec.aes.x]) : void 0,
+    onZero.x
   );
-  if (barLikeGeoms.length > 0) {
-    const hasHorizBars = barLikeGeoms.some((g) => ("orientation" in g ? g.orientation : void 0) === "y");
-    let stackMin = Infinity;
-    let stackMax = -Infinity;
-    for (const layer2 of layerBindings) {
-      for (const pt of layer2) {
-        if (pt._v0 !== void 0 && Number.isFinite(pt._v0)) {
-          stackMin = Math.min(stackMin, pt._v0);
-          stackMax = Math.max(stackMax, pt._v0);
-        }
-        if (pt._v1 !== void 0 && Number.isFinite(pt._v1)) {
-          stackMin = Math.min(stackMin, pt._v1);
-          stackMax = Math.max(stackMax, pt._v1);
-        }
-      }
-    }
-    if (isFinite(stackMin) && isFinite(stackMax)) {
-      const expand = (lo, hi) => {
-        const pad2 = (hi - lo) * 0.05;
-        return [lo === 0 ? 0 : lo - pad2, hi === 0 ? 0 : hi + pad2];
-      };
-      if (hasHorizBars && (xType === "linear" || xType === "sqrt")) {
-        const dom = xScale.domain();
-        xScale.domain(
-          expand(Math.min(dom[0], stackMin), Math.max(dom[1], stackMax))
-        );
-      } else if (!hasHorizBars && (yType === "linear" || yType === "sqrt")) {
-        const dom = yScale.domain();
-        yScale.domain(
-          expand(Math.min(dom[0], stackMin), Math.max(dom[1], stackMax))
-        );
-      }
-    }
-  }
-  const colorScale = createColorScale(data, spec.aes, theme2);
-  return { x: xScale, y: yScale, color: colorScale, xType, yType, geomPad };
+  applyExpandAndLimits(yScale, yType, yCfg, geomPad.y, void 0, void 0, onZero.y);
+  const colorScale = createColorScale(data, spec.aes, theme2, spec.scales);
+  const fillScale = createFillScale(data, spec.aes, theme2, spec.scales);
+  return { x: xScale, y: yScale, color: colorScale, fill: fillScale, xType, yType, geomPad };
 }
 function computeLegendInfo(spec, data, theme2) {
-  const showLegend = spec.showLegend !== false;
-  if (!showLegend || !spec.aes.color || data.length === 0) {
-    return { entries: [], width: 0 };
+  const info = legendGuides(spec, data, theme2);
+  if (spec.legendReverse) {
+    info.entries = [...info.entries].reverse();
+    if (info.fill) info.fill = { ...info.fill, entries: [...info.fill.entries].reverse() };
   }
-  const unique = Array.from(new Set(data.map((d) => d[spec.aes.color])));
-  const palette = theme2.colorPalette;
-  const entries = unique.map((val, i) => ({
-    label: String(val),
-    color: palette[i % palette.length]
-  }));
-  const width = estimateLegendWidth(entries, spec.aes.color, theme2);
-  return { entries, width };
+  return sizeLegend(info, spec, theme2);
+}
+function sizeLegend(info, spec, theme2) {
+  if (info.entries.length === 0) return { ...info, width: 0, height: void 0 };
+  const grid = legendGridOf(spec);
+  const title = info.title ?? spec.aes.color ?? "";
+  const width = Math.max(
+    estimateLegendWidth(info.entries, title, theme2, grid),
+    info.fill && info.fill.entries.length > 0 ? estimateLegendWidth(info.fill.entries, info.fill.title, theme2, grid) : 0
+  );
+  const height = legendRowsHeight(info.entries, title, theme2, grid);
+  return { ...info, width, height };
+}
+function legendGuides(spec, data, theme2) {
+  const showLegend = spec.showLegend !== false;
+  const { color: color2, fill: fill2 } = spec.aes;
+  if (!showLegend || data.length === 0) return { entries: [], width: 0 };
+  if (!color2 && !fill2) {
+    const entries2 = layerLegendEntries(spec, data);
+    return entries2.length > 0 ? { entries: entries2, width: 0, title: "", aes: "layer" } : { entries: [], width: 0 };
+  }
+  const entriesOf = (scale) => scale.domain().map((level) => ({ label: level, color: scale(level) }));
+  const fillTitle = spec.fieldLabels?.fill ?? fill2 ?? "";
+  const colorScale = createColorScale(data, spec.aes, theme2, spec.scales);
+  const fillScale = fill2 && fill2 !== color2 ? createFillScale(data, spec.aes, theme2, spec.scales) : void 0;
+  if (colorScale && color2) {
+    const shared = fill2 === color2 && spec.scales?.fill?.values ? createFillScale(data, spec.aes, theme2, spec.scales) : void 0;
+    const entries2 = entriesOf(shared ?? colorScale);
+    const fillGuide = fillScale && fill2 ? { title: fillTitle, entries: entriesOf(fillScale) } : void 0;
+    return { entries: entries2, width: 0, title: color2, aes: "color", ...fillGuide && { fill: fillGuide } };
+  }
+  const entries = entriesOf(fillScale);
+  return { entries, width: 0, title: fillTitle, aes: "fill" };
+}
+function layerLegendEntries(spec, data) {
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const layer2 of spec.layers) {
+    const geom = layer2.geom;
+    const template = geom.legendLabel?.trim();
+    if (!template) continue;
+    if (!layerHasData(layer2, spec, data)) continue;
+    const label = template.includes("{") ? resolveLegendLabel(template, layerRows(layer2, spec, data), data, spec.dataFieldNames)?.trim() : template;
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    const shape = keyShapeOf(geom.type);
+    const linetype = shape === "line" && geom.linetype && geom.linetype !== "solid" ? geom.linetype : void 0;
+    entries.push({
+      label,
+      color: geom.color ?? GEOM_DEFAULT_COLOR,
+      shape,
+      ...linetype && { linetype }
+    });
+  }
+  return entries;
+}
+function layerRows(layer2, spec, data) {
+  const field = layerValueField(layer2, spec);
+  if (!field || !data.some((d) => field in d)) return data;
+  return data.filter((d) => !isMissingValue(d[field]));
+}
+function layerValueField(layer2, spec) {
+  const aes = { ...spec.aes, ...layer2.geom.aes ?? {}, ...layer2.aes ?? {} };
+  const horizontal = layer2.geom.orientation === "y";
+  return horizontal ? aes.x : aes.y;
+}
+function layerHasData(layer2, spec, data) {
+  const field = layerValueField(layer2, spec);
+  if (!field || !data.some((d) => field in d)) return true;
+  return data.some((d) => !isMissingValue(d[field]));
 }
 function estimateTextWidth(text, fontSize) {
   return text.length * fontSize * 0.6;
@@ -39846,7 +40444,7 @@ function estimateYTickLabelWidth(spec, data, theme2) {
   }
   return maxWidth;
 }
-function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle) {
+function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHeight) {
   const width = spec.width ?? 600;
   const height = spec.height ?? 400;
   let baseMargin = margin ?? theme2.margin;
@@ -39873,11 +40471,21 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle) {
     const left2 = yRight ? Math.max(Math.round(theme2.halfLine * 2), Math.ceil(estimateXTickLabelWidth(spec, theme2) / 2)) : side;
     baseMargin = yRight ? { ...theme2.margin, left: left2, right: side, bottom: bottom2 } : { ...theme2.margin, left: side, bottom: bottom2 };
   }
+  const legendSide = spec.legendPosition ?? "right";
+  const legendRowHeight = legendWidth > 0 ? Math.ceil((legendHeight ?? theme2.legendTextSize * 1.2) + theme2.halfLine * 2) : 0;
+  const legendRoom = {
+    top: legendSide === "top" ? legendRowHeight : 0,
+    right: legendSide === "right" ? legendWidth : 0,
+    bottom: legendSide === "bottom" ? legendRowHeight : 0,
+    left: legendSide === "left" ? legendWidth : 0
+  };
   const effectiveMargin = {
     ...baseMargin,
-    right: baseMargin.right + legendWidth,
+    left: baseMargin.left + legendRoom.left,
+    right: baseMargin.right + legendRoom.right,
+    bottom: baseMargin.bottom + legendRoom.bottom,
     // Subtitle sits above the panel — reserve a line plus breathing room.
-    top: baseMargin.top + (hasSubtitle ?? !!spec.subtitle ? Math.round(theme2.plotCaptionSize * 1.9) : 0)
+    top: baseMargin.top + legendRoom.top + (hasSubtitle ?? !!spec.subtitle ? Math.round(theme2.plotCaptionSize * 1.9) : 0)
   };
   return {
     width,
@@ -39885,7 +40493,8 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle) {
     innerWidth: width - effectiveMargin.left - effectiveMargin.right,
     innerHeight: height - effectiveMargin.top - effectiveMargin.bottom,
     margin: effectiveMargin,
-    yAxisRoom
+    yAxisRoom,
+    legendRoom
   };
 }
 function estimateXTickLabelWidth(spec, theme2) {
@@ -40000,7 +40609,7 @@ function buildPlot(inputSpec, externalMargin) {
   const theme2 = resolveTheme(inputSpec.theme);
   if (data.length === 0) {
     const legend2 = computeLegendInfo(inputSpec, data, theme2);
-    const layout2 = computeLayout(inputSpec, theme2, legend2.width, externalMargin);
+    const layout2 = computeLayout(inputSpec, theme2, legend2.width, externalMargin, void 0, legend2.height);
     return {
       spec: inputSpec,
       data,
@@ -40036,14 +40645,14 @@ function buildPlot(inputSpec, externalMargin) {
       statData.filter(spec.highlight.filter).map((d) => String(d[colorField]))
     );
     legend.entries = legend.entries.filter((e) => hlGroups.has(e.label));
-    legend.width = legend.entries.length > 0 ? estimateLegendWidth(legend.entries, colorField, theme2) : 0;
+    Object.assign(legend, sizeLegend(legend, spec, theme2));
   }
   const subtitleText = resolveSubtitle(spec, inputSpec, preStatSpec, data);
   const codeText = spec.showCode ? spec.codeTextOverride ?? (spec.codeSyntax === "ggplot2" ? specToR : specToCode)(
     preStatSpec,
     fieldLabelsFor(preStatSpec, spec.fieldLabels ?? {})
   ) : void 0;
-  const layout = computeLayout(spec, theme2, legend.width, externalMargin, !!subtitleText);
+  const layout = computeLayout(spec, theme2, legend.width, externalMargin, !!subtitleText, legend.height);
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);
   layerBindings = computeSizeScale(layerBindings, statData, spec.aes.size);
   const positionedBindings = spec.layers.map((layer2, i) => {
@@ -40115,11 +40724,12 @@ function wireGroupToggles(svg, spec, data, selection2) {
       selection2.toggleValueGroup(rows, event.shiftKey);
     });
   };
-  if (spec.aes.color) {
-    const colorField = spec.aes.color;
-    wire(svg.selectAll(".ggpbi-legend-entry"), (el) => {
+  for (const aes of ["color", "fill"]) {
+    const field = spec.aes[aes];
+    if (!field) continue;
+    wire(svg.selectAll(`.ggpbi-legend[data-aes="${aes}"] .ggpbi-legend-entry`), (el) => {
       const label = el.getAttribute("data-label");
-      return label == null ? [] : data.filter((d) => String(d[colorField]) === label);
+      return label == null ? [] : data.filter((d) => String(d[field]) === label);
     });
   }
   if (spec.aes.x) {
@@ -40339,7 +40949,9 @@ function renderFaceted(g, svg, built) {
     const bindings = scope.flatMap((cell) => cell.layerData);
     const layerGeoms = scope.flatMap(() => geoms);
     const ext = boundExtent(bindings, layerGeoms, axis2, false) ?? boundExtent(cells.flatMap((cell) => cell.layerData), cells.flatMap(() => geoms), axis2, false) ?? [0, 1];
-    const domain = ext[0] === ext[1] ? [ext[0] - (Math.abs(ext[0]) || 1) * 0.5, ext[1] + (Math.abs(ext[1]) || 1) * 0.5] : ext;
+    const onZero = type2 !== "log" && bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis2) && pts.some((p) => !isMissingValue(p[axis2]) && Number.isFinite(Number(p[axis2]))));
+    const trained = onZero ? [Math.min(ext[0], 0), Math.max(ext[1], 0)] : ext;
+    const domain = trained[0] === trained[1] ? [trained[0] - (Math.abs(trained[0]) || 1) * 0.5, trained[1] + (Math.abs(trained[1]) || 1) * 0.5] : trained;
     const scale = freshContinuous(type2).domain(domain).range(range2);
     const expand = axis2 === "x" ? cfg.expand : void 0;
     applyExpandAndLimits(
@@ -40348,16 +40960,9 @@ function renderFaceted(g, svg, built) {
       cfg,
       padPx,
       expand,
-      isFixedExpand(expand) ? bindings.flatMap((pts) => pts.map((p) => p.x)) : void 0
+      isFixedExpand(expand) ? bindings.flatMap((pts) => pts.map((p) => p.x)) : void 0,
+      onZero
     );
-    const onZero = bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis2) && pts.some((p) => !isMissingValue(p[axis2]) && Number.isFinite(Number(p[axis2]))));
-    if (onZero && type2 !== "log") {
-      const [d0, d1] = scale.domain();
-      scale.domain([
-        cfg.min !== void 0 ? d0 : ext[0] >= 0 ? 0 : Math.min(d0, 0),
-        cfg.max !== void 0 ? d1 : ext[1] <= 0 ? 0 : Math.max(d1, 0)
-      ]);
-    }
     return scale;
   };
   const hasHorizontalBars = geoms.some((gm) => standsOnZero(gm, "x"));
@@ -40469,6 +41074,7 @@ function renderFaceted(g, svg, built) {
       theme: theme2,
       colorScale: scales.color,
       colorScaleBase: scales.colorBase,
+      fillScale: scales.fill,
       geoms,
       layerData: cell.layerData,
       clipSuffix: `facet-${pos.r}-${pos.c}`,
@@ -40486,27 +41092,86 @@ function renderFaceted(g, svg, built) {
 function renderLabelsAndLegend(g, built) {
   const { spec, theme: theme2, layout, legend } = built;
   const { innerWidth, innerHeight: innerHeight2 } = layout;
+  const legendRoom = layout.legendRoom ?? { top: 0, right: legend.width, bottom: 0, left: 0 };
   const subtitle = built.subtitleText;
   if (subtitle) {
     g.append("text").attr("class", "ggpbi-subtitle").attr("x", 0).attr("y", -theme2.halfLine).attr("text-anchor", "start").attr("font-size", `${theme2.plotCaptionSize}px`).attr("fill", theme2.axisTextColor).text(subtitle);
   }
   if (spec.xLabel && !isBlankLabel(spec.xLabel)) {
-    g.append("text").attr("class", "ggpbi-axis-label-x").attr("x", innerWidth / 2).attr("y", innerHeight2 + layout.margin.bottom - theme2.axisTitleMargin).attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.xLabel);
+    g.append("text").attr("class", "ggpbi-axis-label-x").attr("x", innerWidth / 2).attr("y", innerHeight2 + layout.margin.bottom - legendRoom.bottom - theme2.axisTitleMargin).attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.xLabel);
   }
   const yRight = parseScaleConfig(spec.scales?.y).position === "right";
-  const rightAxisRoom = yRight ? layout.margin.right - legend.width - theme2.halfLine * 2 : 0;
+  const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - theme2.halfLine * 2 : 0;
   if (spec.yLabel && !isBlankLabel(spec.yLabel)) {
     const title = g.append("text").attr("class", "ggpbi-axis-label-y").attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.yLabel);
     if (yRight) {
       const x2 = innerWidth + rightAxisRoom - theme2.axisTitleSize * 0.2;
       title.attr("transform", `translate(${x2},${innerHeight2 / 2}) rotate(90)`).attr("x", 0).attr("y", 0);
     } else {
-      title.attr("transform", "rotate(-90)").attr("x", -innerHeight2 / 2).attr("y", -layout.margin.left + theme2.axisTitleSize + theme2.axisTitleMargin);
+      title.attr("transform", "rotate(-90)").attr("x", -innerHeight2 / 2).attr("y", -(layout.margin.left - legendRoom.left) + theme2.axisTitleSize + theme2.axisTitleMargin);
     }
   }
   const showLegend = spec.showLegend !== false;
-  if (showLegend && legend.entries.length > 0 && spec.aes.color) {
-    renderLegend(g, legend.entries, spec.aes.color, spec.layers.map((l) => l.geom), theme2, innerWidth + rightAxisRoom);
+  const legendTitle = legend.title ?? spec.aes.color;
+  if (showLegend && legend.entries.length > 0 && legendTitle !== void 0) {
+    const title = legendTitle;
+    const geoms = spec.layers.map((l) => l.geom);
+    const aes = legend.aes ?? "color";
+    const side = spec.legendPosition ?? "right";
+    const grid = legendGridOf(spec);
+    if (side === "right") {
+      const height = renderLegend(g, legend.entries, title, geoms, theme2, innerWidth + rightAxisRoom, { aes, grid });
+      if (legend.fill && legend.fill.entries.length > 0) {
+        renderLegend(
+          g,
+          legend.fill.entries,
+          legend.fill.title,
+          geoms,
+          theme2,
+          innerWidth + rightAxisRoom,
+          { aes: "fill", grid, offsetY: height + theme2.legendTextSize }
+        );
+      }
+    } else if (side === "left") {
+      renderLegend(
+        g,
+        legend.entries,
+        title,
+        geoms,
+        theme2,
+        innerWidth,
+        { aes, grid, at: { x: -layout.margin.left + theme2.halfLine * 2, y: 0 } }
+      );
+    } else if (side === "top" || side === "bottom") {
+      const y2 = side === "top" ? -layout.margin.top + theme2.halfLine * 2 : innerHeight2 + layout.margin.bottom - legendRoom.bottom;
+      renderLegend(
+        g,
+        legend.entries,
+        title,
+        geoms,
+        theme2,
+        innerWidth,
+        { aes, grid, direction: "horizontal", at: { x: 0, y: y2 } }
+      );
+    } else {
+      const [jx, jy] = resolveJustification(spec.legendJustification);
+      const [ax, ay] = spec.legendPositionInside ?? [jx, jy];
+      const size = legendContentSize(legend.entries, title, theme2, "vertical", grid);
+      const pad2 = theme2.halfLine;
+      const boxW = size.width + pad2 * 2;
+      const boxH = size.height + pad2 * 2;
+      const left2 = ax * innerWidth - jx * boxW;
+      const top3 = (1 - ay) * innerHeight2 - (1 - jy) * boxH;
+      renderLegend(
+        g,
+        legend.entries,
+        title,
+        geoms,
+        theme2,
+        innerWidth,
+        { aes, grid, at: { x: left2 + pad2, y: top3 + pad2 }, background: true }
+      );
+    }
   }
 }
 function renderWithState(container, spec, margin) {
@@ -40529,6 +41194,7 @@ function renderWithState(container, spec, margin) {
       theme: built.theme,
       colorScale: built.scales.color,
       colorScaleBase: built.scales.colorBase,
+      fillScale: built.scales.fill,
       geoms: built.spec.layers.map((l) => l.geom),
       layerData: built.layers.map((l) => l.data),
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,
@@ -40711,6 +41377,7 @@ var DEFAULT_ROLE_MAPPING = {
   y: "y",
   size: "size",
   label: "label",
+  fill: "fill",
   tooltip: "tooltip"
 };
 function resolveColor(val, palette = []) {
@@ -40981,9 +41648,19 @@ var Parser3 = class {
       if (t2.text === "c") {
         this.expect("(");
         const arr = [];
+        const named2 = {};
+        let anyNamed = false;
         if (this.peek()?.text !== ")") {
           for (; ; ) {
-            arr.push(this.parseValue());
+            const head = this.peek();
+            if (head && (head.kind === "ident" || head.kind === "string") && this.toks[this.pos + 1]?.text === "=") {
+              this.next();
+              this.next();
+              named2[head.text] = this.parseValue();
+              anyNamed = true;
+            } else {
+              arr.push(this.parseValue());
+            }
             if (this.peek()?.text === ",") {
               this.next();
               continue;
@@ -40992,6 +41669,7 @@ var Parser3 = class {
           }
         }
         this.expect(")");
+        if (anyNamed) return { named: named2 };
         return arr;
       }
       if (t2.text === "as.Date") {
@@ -41017,6 +41695,22 @@ var Parser3 = class {
           }
           this.expect(")");
           return { call: { fn: "aes", args, line: t2.line } };
+        }
+        if (t2.text === "position_nudge" || t2.text === "guide_legend" || t2.text === "guide_colourbar" || t2.text === "guide_colorbar") {
+          this.next();
+          const args = [];
+          if (this.peek()?.text !== ")") {
+            for (; ; ) {
+              args.push(this.parseArg());
+              if (this.peek()?.text === ",") {
+                this.next();
+                continue;
+              }
+              break;
+            }
+          }
+          this.expect(")");
+          return { call: { fn: t2.text, args, line: t2.line } };
         }
         throw new ParseError2(
           `${t2.text}(\u2026) as an argument value is not supported \u2014 move aesthetics to the top-level aes()`,
@@ -41054,6 +41748,67 @@ function mapAes(call) {
   }
   return aes;
 }
+function layerLegendLabel(call) {
+  const [arg, extra] = call.args;
+  if (!arg || extra || arg.name !== "colour" && arg.name !== "color" || typeof arg.value !== "string") {
+    throw new ParseError2(
+      'per-layer aes() takes only a constant colour, aes(colour = "Label") \u2014 move other aesthetics to the top-level aes()',
+      (arg ?? { line: call.line }).line
+    );
+  }
+  return arg.value;
+}
+function applyLayerColours(patch) {
+  const scale = patch.scales?.color;
+  const labelled = patch.layers.filter((l) => typeof l.opts.legendLabel === "string");
+  const values = scale?.values;
+  const named2 = values && typeof values === "object" && !Array.isArray(values) ? values : void 0;
+  if (named2 && labelled.length > 0 && !patch.aes?.color && !patch.aes?.fill) {
+    const used = /* @__PURE__ */ new Set();
+    for (const layer2 of labelled) {
+      const colour = named2[layer2.opts.legendLabel];
+      if (colour === void 0) continue;
+      used.add(layer2.opts.legendLabel);
+      if (layer2.opts.color === void 0) layer2.opts.color = colour;
+    }
+    if (Object.keys(named2).every((k) => used.has(k))) {
+      const rest = { ...patch.scales };
+      delete rest.color;
+      if (Object.keys(rest).length > 0) patch.scales = rest;
+      else delete patch.scales;
+      return;
+    }
+  }
+  if (scale && scale.breaks !== void 0) {
+    throw new ParseError2('scale_colour_manual(breaks = \u2026) is only read for layer labels, aes(colour = "Label")', 1);
+  }
+}
+function guideLegendArgs(call) {
+  const out = {};
+  for (const arg of call.args) {
+    const v = arg.value;
+    const guide = v !== null && typeof v === "object" && "call" in v ? v.call : void 0;
+    if (!["colour", "color", "fill"].includes(arg.name ?? "") || !guide || guide.fn !== "guide_legend") {
+      throw new ParseError2(
+        "guides() takes colour = guide_legend(\u2026) or fill = guide_legend(\u2026) \u2014 nrow, ncol, byrow and reverse",
+        arg.line
+      );
+    }
+    for (const g of guide.args) {
+      if ((g.name === "nrow" || g.name === "ncol") && typeof g.value === "number" && g.value >= 1) {
+        out[g.name] = Math.floor(g.value);
+      } else if ((g.name === "byrow" || g.name === "reverse") && typeof g.value === "boolean") {
+        out[g.name] = g.value;
+      } else {
+        throw new ParseError2(
+          `guide_legend(${g.name ?? "\u2026"} = \u2026) is not supported \u2014 nrow, ncol, byrow and reverse are`,
+          g.line
+        );
+      }
+    }
+  }
+  return out;
+}
 function mapGeom(call) {
   let type2 = R_TO_GEOM[call.fn];
   const opts = {};
@@ -41061,7 +41816,8 @@ function mapGeom(call) {
     if (arg.name === null) {
       const v = arg.value;
       if (v !== null && typeof v === "object" && "call" in v && v.call.fn === "aes") {
-        throw new ParseError2("per-layer aes() is not supported yet \u2014 move it to the top-level aes()", arg.line);
+        opts.legendLabel = layerLegendLabel(v.call);
+        continue;
       }
       throw new ParseError2(`${call.fn}() takes named arguments only in this dialect`, arg.line);
     }
@@ -41075,6 +41831,18 @@ function mapGeom(call) {
     }
     const key = R_OPT[arg.name] ?? arg.name;
     let value = arg.value;
+    if (key === "position" && value !== null && typeof value === "object" && "call" in value && value.call.fn === "position_nudge") {
+      opts.position = "nudge";
+      let positional = 0;
+      for (const a of value.call.args) {
+        const axis2 = a.name ?? ["x", "y"][positional++];
+        if (axis2 !== "x" && axis2 !== "y" || typeof a.value !== "number") {
+          throw new ParseError2("position_nudge() takes numbers x = and y =", a.line);
+        }
+        opts[axis2 === "x" ? "nudgeX" : "nudgeY"] = a.value;
+      }
+      continue;
+    }
     if (key === "shape" && typeof value === "number") {
       const mapped = R_SHAPES[value];
       if (!mapped) throw new ParseError2(`shape ${value} has no ggpbi equivalent`, arg.line);
@@ -41085,7 +41853,7 @@ function mapGeom(call) {
       if (!mapped) throw new ParseError2(`linetype ${value} has no ggpbi equivalent`, arg.line);
       value = mapped;
     }
-    if (value !== null && typeof value === "object" && ("symbol" in value || "formula" in value || "call" in value)) {
+    if (value !== null && typeof value === "object" && ("symbol" in value || "formula" in value || "call" in value || "named" in value)) {
       throw new ParseError2(
         `${call.fn}(${arg.name} = \u2026) expects a constant \u2014 per-layer aes() is not supported yet`,
         arg.line
@@ -41171,6 +41939,27 @@ function mapScale(call, patch) {
     cfg[arg.name] = arg.value;
   }
   patch.scales = { ...patch.scales ?? {}, [axis2]: cfg };
+}
+function mapManualScale(call, key, patch) {
+  for (const arg of call.args) {
+    if (arg.name === "breaks" && key === "color") {
+      patch.scales = { ...patch.scales ?? {}, color: { ...patch.scales?.color ?? {}, breaks: arg.value } };
+      continue;
+    }
+    if (arg.name !== "values") {
+      throw new ParseError2(`${call.fn}(${arg.name ?? "\u2026"} = \u2026) is not supported \u2014 only values = c(\u2026)`, arg.line);
+    }
+    const v = arg.value;
+    let values;
+    if (typeof v === "string") values = [v];
+    else if (Array.isArray(v) && v.every((e) => typeof e === "string")) values = v;
+    else if (v && typeof v === "object" && "named" in v && Object.values(v.named).every((e) => typeof e === "string")) {
+      values = v.named;
+    } else {
+      throw new ParseError2('values needs colours: c(pos = "#2E7D32", neg = "#C62828")', arg.line);
+    }
+    patch.scales = { ...patch.scales ?? {}, [key]: { ...patch.scales?.[key] ?? {}, values } };
+  }
 }
 function mapPanelSizes(call, patch) {
   for (const arg of call.args) {
@@ -41259,6 +42048,11 @@ function parseR(code) {
         mapScale(call, patch);
         continue;
       }
+      const manual = /^scale_(colou?r|fill)_manual$/.exec(call.fn);
+      if (manual) {
+        mapManualScale(call, manual[1] === "fill" ? "fill" : "color", patch);
+        continue;
+      }
       if (call.fn === "facet_wrap" || call.fn === "facet_grid") {
         mapFacet(call, patch);
         continue;
@@ -41293,6 +42087,26 @@ function parseR(code) {
         patch.theme = {};
         continue;
       }
+      if (call.fn === "theme") {
+        const legend = {};
+        for (const arg of call.args) {
+          if (arg.name === "legend.position") legend.position = arg.value;
+          else if (arg.name === "legend.position.inside") legend.positionInside = arg.value;
+          else if (arg.name === "legend.justification" || arg.name === "legend.justification.inside") legend.justification = arg.value;
+          else {
+            throw new ParseError2(
+              `theme(${arg.name ?? "\u2026"} = \u2026) is not supported \u2014 legend.position, legend.position.inside and legend.justification are; the rest of the look is theme_ggpbi()`,
+              arg.line
+            );
+          }
+        }
+        patch.legend = { ...typeof patch.legend === "object" ? patch.legend : {}, ...legend };
+        continue;
+      }
+      if (call.fn === "guides") {
+        patch.legend = { ...typeof patch.legend === "object" ? patch.legend : {}, ...guideLegendArgs(call) };
+        continue;
+      }
       if (call.fn === "labs") {
         for (const arg of call.args) {
           if (arg.name === "subtitle" && typeof arg.value === "string") {
@@ -41311,12 +42125,1769 @@ function parseR(code) {
         call.line
       );
     }
+    applyLayerColours(patch);
     return { ok: true, patch };
   } catch (e) {
     if (e instanceof ParseError2) return { ok: false, error: e.message, line: e.line };
     return { ok: false, error: e instanceof Error ? e.message : String(e), line: 1 };
   }
 }
+
+// node_modules/powerbi-visuals-utils-formattingmodel/lib/FormattingSettingsComponents.js
+var FormattingSettingsComponents_exports = {};
+__export(FormattingSettingsComponents_exports, {
+  AlignmentGroup: () => AlignmentGroup,
+  AutoDropdown: () => AutoDropdown,
+  AutoFlagsSelection: () => AutoFlagsSelection,
+  CardGroupEntity: () => CardGroupEntity,
+  ColorPicker: () => ColorPicker,
+  CompositeCard: () => CompositeCard,
+  CompositeSlice: () => CompositeSlice,
+  Container: () => Container,
+  ContainerItem: () => ContainerItem,
+  DatePicker: () => DatePicker,
+  DurationPicker: () => DurationPicker,
+  ErrorRangeControl: () => ErrorRangeControl,
+  FieldPicker: () => FieldPicker,
+  FontControl: () => FontControl,
+  FontPicker: () => FontPicker,
+  GradientBar: () => GradientBar,
+  Group: () => Group,
+  ImageUpload: () => ImageUpload,
+  ItemDropdown: () => ItemDropdown,
+  ItemFlagsSelection: () => ItemFlagsSelection,
+  ListEditor: () => ListEditor,
+  MarginPadding: () => MarginPadding,
+  Model: () => Model,
+  NumUpDown: () => NumUpDown,
+  ReadOnlyText: () => ReadOnlyText,
+  ShapeMapSelector: () => ShapeMapSelector,
+  SimpleCard: () => SimpleCard,
+  SimpleSlice: () => SimpleSlice,
+  Slider: () => Slider,
+  TextArea: () => TextArea,
+  TextInput: () => TextInput,
+  ToggleSwitch: () => ToggleSwitch
+});
+
+// node_modules/powerbi-visuals-utils-formattingmodel/lib/utils/FormattingSettingsUtils.js
+function getDescriptor(objectName, slice2) {
+  return {
+    objectName,
+    propertyName: slice2.name,
+    selector: slice2.selector,
+    altConstantValueSelector: slice2.altConstantSelector,
+    instanceKind: slice2.instanceKind
+  };
+}
+function getPropertyValue(slice2, value, defaultValue) {
+  if (value == null || typeof value === "object" && !value.solid) {
+    return defaultValue;
+  }
+  if (value.solid) {
+    return { value: value === null || value === void 0 ? void 0 : value.solid.color };
+  }
+  if (slice2 === null || slice2 === void 0 ? void 0 : slice2.items) {
+    let itemsArray = slice2.items;
+    return itemsArray.find((item) => item.value == value);
+  }
+  return value;
+}
+
+// node_modules/powerbi-visuals-utils-formattingmodel/lib/FormattingSettingsComponents.js
+var NamedEntity = class {
+};
+var CardGroupEntity = class extends NamedEntity {
+};
+var Model = class {
+};
+var CompositeCard = class extends NamedEntity {
+};
+var Group = class extends CardGroupEntity {
+  constructor(object) {
+    super();
+    Object.assign(this, object);
+  }
+};
+var SimpleCard = class extends CardGroupEntity {
+};
+var SimpleSlice = class extends NamedEntity {
+  constructor(object) {
+    super();
+    Object.assign(this, object);
+  }
+  getFormattingSlice(objectName, localizationManager) {
+    const controlType = this.type;
+    const propertyName2 = this.name;
+    const sliceDisplayName = localizationManager && this.displayNameKey ? localizationManager.getDisplayName(this.displayNameKey) : this.displayName;
+    const sliceDescription = localizationManager && this.descriptionKey ? localizationManager.getDisplayName(this.descriptionKey) : this.description;
+    const componentDisplayName = {
+      displayName: sliceDisplayName,
+      description: sliceDescription,
+      uid: objectName + "-" + propertyName2
+    };
+    return Object.assign(Object.assign({}, componentDisplayName), { control: {
+      type: controlType,
+      properties: this.getFormattingComponent(objectName, localizationManager)
+    } });
+  }
+  getFormattingComponent(objectName, localizationManager) {
+    return {
+      descriptor: getDescriptor(objectName, this),
+      value: this.value
+    };
+  }
+  getRevertToDefaultDescriptor(objectName) {
+    return [{
+      objectName,
+      propertyName: this.name
+    }];
+  }
+  setPropertiesValues(dataViewObjects, objectName) {
+    var _a2;
+    let newValue = (_a2 = dataViewObjects === null || dataViewObjects === void 0 ? void 0 : dataViewObjects[objectName]) === null || _a2 === void 0 ? void 0 : _a2[this.name];
+    this.value = getPropertyValue(this, newValue, this.value);
+  }
+};
+var AlignmentGroup = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "AlignmentGroup";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { mode: this.mode, supportsNoSelection: this.supportsNoSelection });
+  }
+};
+var ToggleSwitch = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "ToggleSwitch";
+  }
+};
+var ColorPicker = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "ColorPicker";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { defaultColor: this.defaultColor, isNoFillItemSupported: this.isNoFillItemSupported });
+  }
+};
+var NumUpDown = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "NumUpDown";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { options: this.options });
+  }
+};
+var Slider = class extends NumUpDown {
+  constructor() {
+    super(...arguments);
+    this.type = "Slider";
+  }
+};
+var DatePicker = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "DatePicker";
+  }
+  getFormattingComponent(objectName, localizationManager) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { placeholder: localizationManager && this.placeholderKey ? localizationManager.getDisplayName(this.placeholderKey) : this.placeholder, validators: this.validators });
+  }
+};
+var ItemDropdown = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "Dropdown";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { items: this.items });
+  }
+};
+var AutoDropdown = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "Dropdown";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { mergeValues: this.mergeValues, filterValues: this.filterValues });
+  }
+};
+var DurationPicker = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "DurationPicker";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { validators: this.validators });
+  }
+};
+var ErrorRangeControl = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "ErrorRangeControl";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { validators: this.validators });
+  }
+};
+var FieldPicker = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "FieldPicker";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { validators: this.validators, allowMultipleValues: this.allowMultipleValues });
+  }
+};
+var ItemFlagsSelection = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "FlagsSelection";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { items: this.items });
+  }
+};
+var AutoFlagsSelection = class extends SimpleSlice {
+  constructor() {
+    super(...arguments);
+    this.type = "FlagsSelection";
+  }
+};
+var TextInput = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "TextInput";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { placeholder: this.placeholder });
+  }
+};
+var TextArea = class extends TextInput {
+  constructor() {
+    super(...arguments);
+    this.type = "TextArea";
+  }
+};
+var FontPicker = class extends SimpleSlice {
+  constructor() {
+    super(...arguments);
+    this.type = "FontPicker";
+  }
+};
+var GradientBar = class extends SimpleSlice {
+  constructor() {
+    super(...arguments);
+    this.type = "GradientBar";
+  }
+};
+var ImageUpload = class extends SimpleSlice {
+  constructor() {
+    super(...arguments);
+    this.type = "ImageUpload";
+  }
+};
+var ListEditor = class extends SimpleSlice {
+  constructor() {
+    super(...arguments);
+    this.type = "ListEditor";
+  }
+};
+var ReadOnlyText = class extends SimpleSlice {
+  constructor() {
+    super(...arguments);
+    this.type = "ReadOnlyText";
+  }
+};
+var ShapeMapSelector = class extends SimpleSlice {
+  constructor(object) {
+    super(object);
+    this.type = "ShapeMapSelector";
+  }
+  getFormattingComponent(objectName) {
+    return Object.assign(Object.assign({}, super.getFormattingComponent(objectName)), { isAzMapReferenceSelector: this.isAzMapReferenceSelector });
+  }
+};
+var CompositeSlice = class extends NamedEntity {
+  constructor(object) {
+    super();
+    Object.assign(this, object);
+  }
+  getFormattingSlice(objectName, localizationManager) {
+    const controlType = this.type;
+    const propertyName2 = this.name;
+    const componentDisplayName = {
+      displayName: localizationManager && this.displayNameKey ? localizationManager.getDisplayName(this.displayNameKey) : this.displayName,
+      description: localizationManager && this.descriptionKey ? localizationManager.getDisplayName(this.descriptionKey) : this.description,
+      uid: objectName + "-" + propertyName2
+    };
+    return Object.assign(Object.assign({}, componentDisplayName), { control: {
+      type: controlType,
+      properties: this.getFormattingComponent(objectName)
+    } });
+  }
+};
+var FontControl = class extends CompositeSlice {
+  constructor(object) {
+    super(object);
+    this.type = "FontControl";
+  }
+  getFormattingComponent(objectName) {
+    var _a2, _b, _c;
+    return {
+      fontFamily: this.fontFamily.getFormattingComponent(objectName),
+      fontSize: this.fontSize.getFormattingComponent(objectName),
+      bold: (_a2 = this.bold) === null || _a2 === void 0 ? void 0 : _a2.getFormattingComponent(objectName),
+      italic: (_b = this.italic) === null || _b === void 0 ? void 0 : _b.getFormattingComponent(objectName),
+      underline: (_c = this.underline) === null || _c === void 0 ? void 0 : _c.getFormattingComponent(objectName)
+    };
+  }
+  getRevertToDefaultDescriptor(objectName) {
+    return this.fontFamily.getRevertToDefaultDescriptor(objectName).concat(this.fontSize.getRevertToDefaultDescriptor(objectName)).concat(this.bold ? this.bold.getRevertToDefaultDescriptor(objectName) : []).concat(this.italic ? this.italic.getRevertToDefaultDescriptor(objectName) : []).concat(this.underline ? this.underline.getRevertToDefaultDescriptor(objectName) : []);
+  }
+  setPropertiesValues(dataViewObjects, objectName) {
+    var _a2, _b, _c;
+    this.fontFamily.setPropertiesValues(dataViewObjects, objectName);
+    this.fontSize.setPropertiesValues(dataViewObjects, objectName);
+    (_a2 = this.bold) === null || _a2 === void 0 ? void 0 : _a2.setPropertiesValues(dataViewObjects, objectName);
+    (_b = this.italic) === null || _b === void 0 ? void 0 : _b.setPropertiesValues(dataViewObjects, objectName);
+    (_c = this.underline) === null || _c === void 0 ? void 0 : _c.setPropertiesValues(dataViewObjects, objectName);
+  }
+};
+var MarginPadding = class extends CompositeSlice {
+  constructor(object) {
+    super(object);
+    this.type = "MarginPadding";
+  }
+  getFormattingComponent(objectName) {
+    return {
+      left: this.left.getFormattingComponent(objectName),
+      right: this.right.getFormattingComponent(objectName),
+      top: this.top.getFormattingComponent(objectName),
+      bottom: this.bottom.getFormattingComponent(objectName)
+    };
+  }
+  getRevertToDefaultDescriptor(objectName) {
+    return this.left.getRevertToDefaultDescriptor(objectName).concat(this.right.getRevertToDefaultDescriptor(objectName)).concat(this.top.getRevertToDefaultDescriptor(objectName)).concat(this.bottom.getRevertToDefaultDescriptor(objectName));
+  }
+  setPropertiesValues(dataViewObjects, objectName) {
+    this.left.setPropertiesValues(dataViewObjects, objectName);
+    this.right.setPropertiesValues(dataViewObjects, objectName);
+    this.top.setPropertiesValues(dataViewObjects, objectName);
+    this.bottom.setPropertiesValues(dataViewObjects, objectName);
+  }
+};
+var Container = class extends NamedEntity {
+  constructor(object) {
+    super();
+    Object.assign(this, object);
+  }
+};
+var ContainerItem = class extends NamedEntity {
+};
+
+// src/formatting-settings.ts
+var POINT_GEOMS = /* @__PURE__ */ new Set(["point", "pointrange", "auto"]);
+var LINE_GEOMS = /* @__PURE__ */ new Set(["line", "area", "smooth", "segment", "auto"]);
+var BAR_GEOMS = /* @__PURE__ */ new Set(["bar", "col", "histogram", "auto"]);
+var LAYER_DEFAULTS = [
+  { type: "auto", enabled: true },
+  { type: "line", enabled: false },
+  { type: "point", enabled: false },
+  // Layers 4 to 6 have no card until a report file switches them on.
+  { type: "line", enabled: false },
+  { type: "line", enabled: false },
+  { type: "line", enabled: false }
+];
+var LAYER_COUNT = LAYER_DEFAULTS.length;
+var PANE_LAYER_COUNT = 3;
+function createLayerCard(index2) {
+  const def = LAYER_DEFAULTS[index2];
+  const enabled = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "enabled",
+    displayName: "Active",
+    value: def.enabled
+  });
+  const type2 = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "type",
+    displayName: "Type",
+    value: def.type
+  });
+  const yField = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "yField",
+    displayName: "Y field",
+    value: "auto"
+  });
+  const alpha = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "alpha",
+    displayName: "Transparency",
+    value: 0.85,
+    options: {
+      minValue: { value: 0, type: 0 },
+      maxValue: { value: 1, type: 1 }
+    }
+  });
+  const size = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "size",
+    displayName: "Size",
+    value: 4,
+    options: {
+      minValue: { value: 1, type: 0 },
+      maxValue: { value: 40, type: 1 }
+    }
+  });
+  const fill2 = new FormattingSettingsComponents_exports.ColorPicker({
+    name: "fill",
+    displayName: "Color",
+    value: { value: "" }
+  });
+  const lineStyle = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "lineStyle",
+    displayName: "Line type",
+    value: "solid"
+  });
+  const position = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "position",
+    displayName: "Position",
+    value: "identity"
+  });
+  const orientation = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "orientation",
+    displayName: "Orientation",
+    value: "x"
+  });
+  const just = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "just",
+    displayName: "Bar alignment",
+    value: 0.5,
+    options: {
+      minValue: { value: 0, type: 0 },
+      maxValue: { value: 1, type: 1 }
+    }
+  });
+  const width = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "width",
+    displayName: "Width",
+    value: 0.9,
+    options: {
+      minValue: { value: 0.01, type: 0 },
+      maxValue: { value: 1, type: 1 }
+    }
+  });
+  const shape = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "shape",
+    displayName: "Shape",
+    value: "circle"
+  });
+  const pointFill = new FormattingSettingsComponents_exports.ColorPicker({
+    name: "pointFill",
+    displayName: "Fill color (shapes 21-25)",
+    value: { value: "" }
+  });
+  const strokeWidth = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "strokeWidth",
+    displayName: "Stroke width",
+    value: 0.5,
+    options: {
+      minValue: { value: 0, type: 0 },
+      maxValue: { value: 10, type: 1 }
+    }
+  });
+  const jitterWidth = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "jitterWidth",
+    displayName: "Jitter width",
+    value: 0.4,
+    options: {
+      minValue: { value: 0, type: 0 },
+      maxValue: { value: 2, type: 1 }
+    }
+  });
+  const jitterHeight = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "jitterHeight",
+    displayName: "Jitter height",
+    value: 0,
+    options: {
+      minValue: { value: 0, type: 0 },
+      maxValue: { value: 2, type: 1 }
+    }
+  });
+  const nudgeX = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "nudgeX",
+    displayName: "Nudge X",
+    value: 0
+  });
+  const nudgeY = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "nudgeY",
+    displayName: "Nudge Y",
+    value: 0
+  });
+  const repel = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "repel",
+    displayName: "Repel labels",
+    value: false
+  });
+  const applyHighlight = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "applyHighlight",
+    displayName: "Apply highlight",
+    value: true
+  });
+  const layerFilter = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "filter",
+    displayName: "Filter rows",
+    value: "none"
+  });
+  const labelTemplate = new FormattingSettingsComponents_exports.TextInput({
+    name: "labelTemplate",
+    displayName: "Label template",
+    value: "",
+    placeholder: "e.g. {label} {x:.1%}"
+  });
+  const legendLabel = new FormattingSettingsComponents_exports.TextInput({
+    name: "legendLabel",
+    displayName: "Legend label",
+    value: "",
+    placeholder: "e.g. Prior year, or {field} (empty = no key)"
+  });
+  const lineEnd = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "lineEnd",
+    displayName: "Line cap",
+    value: "butt"
+  });
+  const lineJoin = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "lineJoin",
+    displayName: "Line join",
+    value: "round"
+  });
+  const arrowShow = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "arrowShow",
+    displayName: "Show arrow",
+    value: false
+  });
+  const arrowEnds = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "arrowEnds",
+    displayName: "Arrow position",
+    value: "last"
+  });
+  const arrowType = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "arrowType",
+    displayName: "Arrow type",
+    value: "open"
+  });
+  const arrowLength = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "arrowLength",
+    displayName: "Arrow length",
+    value: 8,
+    options: {
+      minValue: { value: 2, type: 0 },
+      maxValue: { value: 30, type: 1 }
+    }
+  });
+  const arrowAngle = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "arrowAngle",
+    displayName: "Arrow angle",
+    value: 30,
+    options: {
+      minValue: { value: 5, type: 0 },
+      maxValue: { value: 90, type: 1 }
+    }
+  });
+  const endPoint = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "endPoint",
+    displayName: "End point",
+    value: false
+  });
+  const endLabel = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "endLabel",
+    displayName: "End label",
+    value: false
+  });
+  const endMarksAt = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "endMarksAt",
+    displayName: "Mark at",
+    value: "last"
+  });
+  const lastFill = new FormattingSettingsComponents_exports.ColorPicker({
+    name: "lastFill",
+    displayName: "Last bar color",
+    value: { value: "" }
+  });
+  const selectedFill = new FormattingSettingsComponents_exports.ColorPicker({
+    name: "selectedFill",
+    displayName: "Selected bar color",
+    value: { value: "" }
+  });
+  const suffix = index2 + 1;
+  const generalGroup = new FormattingSettingsComponents_exports.Group({
+    name: `general${suffix}`,
+    displayName: "General",
+    slices: [type2, yField, legendLabel]
+  });
+  const appearanceGroup = new FormattingSettingsComponents_exports.Group({
+    name: `appearance${suffix}`,
+    displayName: "Appearance",
+    collapsible: true,
+    slices: [alpha, size, fill2, lastFill, selectedFill, lineStyle, orientation]
+  });
+  const pointGroup = new FormattingSettingsComponents_exports.Group({
+    name: `pointSettings${suffix}`,
+    displayName: "Point",
+    collapsible: true,
+    slices: [shape, pointFill, strokeWidth]
+  });
+  const positionGroup = new FormattingSettingsComponents_exports.Group({
+    name: `positionSettings${suffix}`,
+    displayName: "Position & Layout",
+    collapsible: true,
+    slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, layerFilter, repel, labelTemplate, applyHighlight]
+  });
+  const lineGroup = new FormattingSettingsComponents_exports.Group({
+    name: `lineSettings${suffix}`,
+    displayName: "Line & Arrow",
+    collapsible: true,
+    slices: [endPoint, endLabel, endMarksAt, lineEnd, lineJoin, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle]
+  });
+  class LayerCard extends FormattingSettingsComponents_exports.CompositeCard {
+    constructor() {
+      super(...arguments);
+      // Expose slice references for pbi-visual.ts to read values
+      this.enabled = enabled;
+      this.type = type2;
+      this.yField = yField;
+      this.alpha = alpha;
+      this.size = size;
+      this.fill = fill2;
+      this.lineStyle = lineStyle;
+      this.position = position;
+      this.orientation = orientation;
+      this.just = just;
+      this.width = width;
+      this.nudgeX = nudgeX;
+      this.nudgeY = nudgeY;
+      this.shape = shape;
+      this.pointFill = pointFill;
+      this.strokeWidth = strokeWidth;
+      this.jitterWidth = jitterWidth;
+      this.jitterHeight = jitterHeight;
+      this.repel = repel;
+      this.applyHighlight = applyHighlight;
+      this.layerFilter = layerFilter;
+      this.labelTemplate = labelTemplate;
+      this.legendLabel = legendLabel;
+      this.lineEnd = lineEnd;
+      this.lineJoin = lineJoin;
+      this.arrowShow = arrowShow;
+      this.arrowEnds = arrowEnds;
+      this.arrowType = arrowType;
+      this.arrowLength = arrowLength;
+      this.arrowAngle = arrowAngle;
+      this.endPoint = endPoint;
+      this.endLabel = endLabel;
+      this.endMarksAt = endMarksAt;
+      this.lastFill = lastFill;
+      this.selectedFill = selectedFill;
+      this.name = `layer${index2 + 1}`;
+      this.displayName = `Layer ${index2 + 1}`;
+      this.topLevelSlice = this.enabled;
+      this.groups = [generalGroup, appearanceGroup, pointGroup, positionGroup, lineGroup];
+    }
+    /**
+     * Conditional visibility: show/hide groups and slices based on geom type.
+     * Called by FormattingSettingsService before building the formatting model.
+     *
+     * Also propagates the enabled/disabled state to all groups — Power BI's
+     * topLevelToggle on CompositeCard does NOT automatically disable groups.
+     */
+    onPreProcess() {
+      const isDisabled = !this.enabled.value;
+      for (const group2 of this.groups) {
+        group2.disabled = isDisabled;
+      }
+      const geomType = extractEnumValue(this.type.value);
+      pointGroup.visible = POINT_GEOMS.has(geomType);
+      lineGroup.visible = LINE_GEOMS.has(geomType);
+      arrowEnds.visible = LINE_GEOMS.has(geomType) && this.arrowShow.value;
+      arrowType.visible = LINE_GEOMS.has(geomType) && this.arrowShow.value;
+      arrowLength.visible = LINE_GEOMS.has(geomType) && this.arrowShow.value;
+      arrowAngle.visible = LINE_GEOMS.has(geomType) && this.arrowShow.value;
+      just.visible = BAR_GEOMS.has(geomType);
+      orientation.visible = BAR_GEOMS.has(geomType);
+      const pos = extractEnumValue(this.position.value);
+      jitterWidth.visible = pos === "jitter";
+      jitterHeight.visible = pos === "jitter";
+      nudgeX.visible = pos === "nudge";
+      nudgeY.visible = pos === "nudge";
+      width.visible = BAR_GEOMS.has(geomType);
+      repel.visible = geomType === "text";
+      const endLabelled = (geomType === "line" || geomType === "area" || geomType === "auto") && this.endLabel.value;
+      labelTemplate.visible = geomType === "text" || endLabelled;
+      endPoint.visible = geomType === "line" || geomType === "area" || geomType === "auto";
+      endLabel.visible = endPoint.visible;
+      endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
+      lastFill.visible = BAR_GEOMS.has(geomType);
+      selectedFill.visible = BAR_GEOMS.has(geomType);
+      lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === "point";
+    }
+  }
+  return new LayerCard();
+}
+function extractEnumValue(val) {
+  return typeof val === "object" ? val?.value ?? "" : String(val ?? "");
+}
+var limitSlice = (name2) => new FormattingSettingsComponents_exports.TextInput({
+  name: name2,
+  displayName: name2 === "min" ? "Min" : "Max",
+  description: "ggplot2 limits = c(min, max). Empty = automatic. A number; dot or comma as decimal separator. The same Max in several visuals gives them the same scale. Ignored on date axes and when Min is not below Max.",
+  value: "",
+  placeholder: "auto"
+});
+var labelUnitSlice = () => new FormattingSettingsComponents_exports.AutoDropdown({
+  name: "labelUnit",
+  displayName: "Display units",
+  value: "none"
+});
+var unitSuffixSlice = () => new FormattingSettingsComponents_exports.AutoDropdown({
+  name: "unitSuffix",
+  displayName: "Unit suffix",
+  value: "short"
+});
+var labelDecimalsSlice = () => new FormattingSettingsComponents_exports.AutoDropdown({
+  name: "labelDecimals",
+  displayName: "Decimal places",
+  value: "auto"
+});
+var labelColorSlice = () => new FormattingSettingsComponents_exports.ColorPicker({
+  name: "labelColor",
+  displayName: "Label color",
+  value: { value: "" }
+});
+var showLabelsSlice = () => new FormattingSettingsComponents_exports.ToggleSwitch({
+  name: "showLabels",
+  displayName: "Show labels",
+  value: true
+});
+var dateBreaksSlice = () => new FormattingSettingsComponents_exports.TextInput({
+  name: "dateBreaks",
+  displayName: "Date breaks",
+  value: "",
+  placeholder: "e.g. 6 months"
+});
+var ScaleXCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.type = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "type",
+      displayName: "Scale type",
+      value: "auto"
+    });
+    this.label = new FormattingSettingsComponents_exports.TextInput({
+      name: "label",
+      displayName: "Axis title",
+      value: "",
+      placeholder: "e.g. Month"
+    });
+    this.labelFormat = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "labelFormat",
+      displayName: "Label format",
+      value: "auto"
+    });
+    // Time axes need their own control: a number format cannot express
+    // "Mär 2015", and the granularity a report wants is often coarser than
+    // the tick spacing suggests.
+    this.dateFormat = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "dateFormat",
+      displayName: "Date format",
+      value: "auto"
+    });
+    this.min = limitSlice("min");
+    this.max = limitSlice("max");
+    this.labelUnit = labelUnitSlice();
+    this.unitSuffix = unitSuffixSlice();
+    this.labelDecimals = labelDecimalsSlice();
+    this.labelColor = labelColorSlice();
+    this.showLabels = showLabelsSlice();
+    this.dateBreaks = dateBreaksSlice();
+    /**
+     * How far the axis reaches past the data (ggplot2 expand). Anything but
+     * Auto ignores the geoms' room, so stacked charts map dates alike.
+     */
+    this.expand = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "expand",
+      displayName: "Expand",
+      value: "auto"
+    });
+    /** Time labels on the break (ggplot2) or centred over each period's data. */
+    this.dateLabelPosition = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "dateLabelPosition",
+      displayName: "Date label position",
+      value: "break"
+    });
+    this.name = "scaleX";
+    this.displayName = "X Axis";
+    this.slices = [
+      this.type,
+      this.min,
+      this.max,
+      this.label,
+      this.labelFormat,
+      this.labelUnit,
+      this.unitSuffix,
+      this.labelDecimals,
+      this.dateFormat,
+      this.dateBreaks,
+      this.dateLabelPosition,
+      this.labelColor,
+      this.showLabels,
+      this.expand
+    ];
+  }
+};
+var ScaleYCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.type = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "type",
+      displayName: "Scale type",
+      value: "auto"
+    });
+    this.label = new FormattingSettingsComponents_exports.TextInput({
+      name: "label",
+      displayName: "Axis title",
+      value: "",
+      placeholder: "e.g. Revenue (EUR)"
+    });
+    this.labelFormat = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "labelFormat",
+      displayName: "Label format",
+      value: "auto"
+    });
+    this.dateFormat = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "dateFormat",
+      displayName: "Date format",
+      value: "auto"
+    });
+    this.min = limitSlice("min");
+    this.max = limitSlice("max");
+    this.labelUnit = labelUnitSlice();
+    this.unitSuffix = unitSuffixSlice();
+    this.labelDecimals = labelDecimalsSlice();
+    this.labelColor = labelColorSlice();
+    this.showLabels = showLabelsSlice();
+    this.dateBreaks = dateBreaksSlice();
+    /** Which side the axis sits on (ggplot2 scale_y_continuous(position = "right")). */
+    this.position = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "position",
+      displayName: "Position",
+      value: "left"
+    });
+    this.name = "scaleY";
+    this.displayName = "Y Axis";
+    this.slices = [
+      this.type,
+      this.min,
+      this.max,
+      this.label,
+      this.position,
+      this.labelFormat,
+      this.labelUnit,
+      this.unitSuffix,
+      this.labelDecimals,
+      this.dateFormat,
+      this.dateBreaks,
+      this.labelColor,
+      this.showLabels
+    ];
+  }
+};
+var ManualScaleCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor(name2, displayName) {
+    super();
+    this.name = name2;
+    this.displayName = displayName;
+    this.values = new FormattingSettingsComponents_exports.TextInput({
+      name: "values",
+      displayName: "Values",
+      description: 'Colour per level, ggplot2 scale_*_manual(values =): "pos = #2E7D32, neg = #C62828", or colours in level order. Levels without a colour are grey. Empty = report palette.',
+      value: "",
+      placeholder: "e.g. pos = #2E7D32, neg = #C62828"
+    });
+    this.slices = [this.values];
+  }
+};
+var LegendCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.show = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "show",
+      displayName: "Show legend",
+      value: true
+    });
+    this.position = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "position",
+      displayName: "Position",
+      value: "right"
+    });
+    // ggplot2 legend.justification / legend.position.inside: only for a
+    // legend inside the panel.
+    this.justification = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "justification",
+      displayName: "Inside: corner",
+      value: "topRight"
+    });
+    this.positionInside = new FormattingSettingsComponents_exports.TextInput({
+      name: "positionInside",
+      displayName: "Inside: x, y",
+      value: "",
+      placeholder: "e.g. 0.95, 0.9 (empty = the corner)"
+    });
+    // ggplot2 guide_legend(nrow =, ncol =, byrow =, reverse =): the keys
+    // in a grid, and their order. 0 = automatic (a row at top/bottom, a
+    // column elsewhere).
+    this.nrow = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "nrow",
+      displayName: "Rows",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 20, type: 1 }
+      }
+    });
+    this.ncol = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "ncol",
+      displayName: "Columns",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 20, type: 1 }
+      }
+    });
+    this.byrow = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "byrow",
+      displayName: "Fill by row",
+      value: false
+    });
+    this.reverse = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "reverse",
+      displayName: "Reverse order",
+      value: false
+    });
+    this.name = "legend";
+    this.displayName = "Legend";
+    this.topLevelSlice = this.show;
+    this.slices = [
+      this.position,
+      this.justification,
+      this.positionInside,
+      this.nrow,
+      this.ncol,
+      this.byrow,
+      this.reverse
+    ];
+  }
+  /** The inside slices only matter for a legend inside the panel. */
+  updateVisibility() {
+    const pos = typeof this.position.value === "object" ? this.position.value?.value : this.position.value;
+    const inside = pos === "inside";
+    this.justification.visible = inside;
+    this.positionInside.visible = inside;
+  }
+};
+var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.subtitle = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "subtitle",
+      displayName: "Describe the chart",
+      value: "auto"
+    });
+    // Defaults to on, as before. Off for charts meant to be tapped on a
+    // phone, where every tap opened the Power BI tooltip; selection works
+    // either way.
+    this.tooltips = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "tooltips",
+      displayName: "Tooltips",
+      value: true
+    });
+    // Defaults to on: a silently miscounted chart is worse than a notice
+    // someone has to switch off once. Deliberately aggregated data is a
+    // legitimate case, hence the switch.
+    this.warnAggregated = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "warnAggregated",
+      displayName: "Warn about aggregated rows",
+      value: true
+    });
+    // Debug aid, off by default: it overlays the chart, so it is something
+    // you switch on to look at, not a display setting.
+    this.showCode = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "showCode",
+      displayName: "Show ggpbi code (debug)",
+      value: false
+    });
+    // Modal editing in the code overlay's editor. A default, not a lock:
+    // Ctrl+M in the editor overrides it for the session, and a report theme
+    // can set it for every ggpbi visual in the report.
+    this.vimMode = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "vimMode",
+      displayName: "Vim mode",
+      value: false
+    });
+    // Which language the code overlay speaks. Both dialects are editable;
+    // ggplot2 is the one the grammar was learned from.
+    this.codeSyntax = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "codeSyntax",
+      displayName: "Code syntax",
+      value: "ggpbi"
+    });
+    // ISO 4217 rather than a symbol: Intl places the symbol and spacing
+    // the way the report locale expects, which "€" alone cannot express.
+    this.currency = new FormattingSettingsComponents_exports.TextInput({
+      name: "currency",
+      displayName: "Currency code",
+      value: "EUR",
+      placeholder: "EUR, USD, CHF \u2026"
+    });
+    this.preset = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "preset",
+      displayName: "Preset",
+      value: "grey"
+    });
+    this.panelFill = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "panelFill",
+      displayName: "Background",
+      value: { value: "#EBEBEB" }
+    });
+    this.gridlineColor = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "gridlineColor",
+      displayName: "Grid color",
+      value: { value: "#ffffff" }
+    });
+    this.ink = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "ink",
+      displayName: "Text color",
+      value: { value: "#333333" }
+    });
+    this.paper = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "paper",
+      displayName: "Paper color",
+      value: { value: "#ffffff" }
+    });
+    this.baseSize = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "baseSize",
+      displayName: "Font size",
+      value: 11,
+      options: {
+        minValue: { value: 6, type: 0 },
+        // 72, not 24: pages laid out at 3× device pixels (mobile layouts)
+        // need a base size around 40 to read like 13 px.
+        maxValue: { value: 72, type: 1 }
+      }
+    });
+    // Panel elements, ggplot2's panel.grid.major.x / .y, panel.grid.minor
+    // and axis.ticks — off reproduces a Power BI chart's sparse look.
+    this.gridX = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "gridX",
+      displayName: "Vertical grid lines",
+      value: true
+    });
+    this.gridY = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "gridY",
+      displayName: "Horizontal grid lines",
+      value: true
+    });
+    this.gridMinor = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "gridMinor",
+      displayName: "Minor grid lines",
+      value: true
+    });
+    this.ticks = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "ticks",
+      displayName: "Tick marks",
+      value: true
+    });
+    // ggplot2's axis.line.x / axis.line.y: off by default, as in theme_grey().
+    this.axisLineX = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "axisLineX",
+      displayName: "X axis line",
+      value: false
+    });
+    this.axisLineY = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "axisLineY",
+      displayName: "Y axis line",
+      value: false
+    });
+    // ggplot2's base_family. Empty = Power BI's own Segoe UI stack.
+    this.fontFamily = new FormattingSettingsComponents_exports.TextInput({
+      name: "fontFamily",
+      displayName: "Font family",
+      value: "",
+      placeholder: "Segoe UI (default)"
+    });
+    this.name = "theme";
+    this.displayName = "Theme";
+    this.slices = [
+      this.subtitle,
+      this.tooltips,
+      this.warnAggregated,
+      this.showCode,
+      this.vimMode,
+      this.codeSyntax,
+      this.currency,
+      this.preset,
+      this.panelFill,
+      this.gridlineColor,
+      this.ink,
+      this.paper,
+      this.baseSize,
+      this.fontFamily,
+      this.gridX,
+      this.gridY,
+      this.gridMinor,
+      this.ticks,
+      this.axisLineX,
+      this.axisLineY
+    ];
+  }
+};
+var BoxplotCard = class extends FormattingSettingsComponents_exports.CompositeCard {
+  constructor() {
+    super(...arguments);
+    this.coef = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "coef",
+      displayName: "Whisker length (IQR \xD7)",
+      value: 1.5,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 100, type: 1 }
+      }
+    });
+    this.notch = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "notch",
+      displayName: "Notch",
+      value: false
+    });
+    this.notchWidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "notchWidth",
+      displayName: "Notch width",
+      value: 0.5,
+      options: {
+        minValue: { value: 0.1, type: 0 },
+        maxValue: { value: 1, type: 1 }
+      }
+    });
+    this.varWidth = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "varWidth",
+      displayName: "Variable width (\u221An)",
+      value: false
+    });
+    this.stapleWidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "stapleWidth",
+      displayName: "Staple width",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 1, type: 1 }
+      }
+    });
+    this.fatten = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "fatten",
+      displayName: "Median line thickness (\xD7)",
+      value: 2,
+      options: {
+        minValue: { value: 0.5, type: 0 },
+        maxValue: { value: 10, type: 1 }
+      }
+    });
+    this.boxWidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "boxWidth",
+      displayName: "Box width",
+      value: 0.9,
+      options: {
+        minValue: { value: 0.1, type: 0 },
+        maxValue: { value: 1, type: 1 }
+      }
+    });
+    this.boxFillColor = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "boxFillColor",
+      displayName: "Fill color",
+      value: { value: "" }
+    });
+    this.outlierShow = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "outlierShow",
+      displayName: "Show outliers",
+      value: true
+    });
+    this.outlierSize = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "outlierSize",
+      displayName: "Outlier size",
+      value: 1.5,
+      options: {
+        minValue: { value: 0.5, type: 0 },
+        maxValue: { value: 10, type: 1 }
+      }
+    });
+    this.outlierShape = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "outlierShape",
+      displayName: "Outlier shape",
+      value: "circle"
+    });
+    this.appearanceGroup = new FormattingSettingsComponents_exports.Group({
+      name: "appearance",
+      displayName: "Style",
+      slices: [this.boxFillColor, this.boxWidth, this.fatten]
+    });
+    this.outlierGroup = new FormattingSettingsComponents_exports.Group({
+      name: "outliers",
+      displayName: "Outliers",
+      collapsible: true,
+      slices: [this.outlierShow, this.outlierSize, this.outlierShape]
+    });
+    this.statisticsGroup = new FormattingSettingsComponents_exports.Group({
+      name: "statistics",
+      displayName: "Statistics (advanced)",
+      collapsible: true,
+      slices: [this.coef, this.notch, this.notchWidth, this.varWidth, this.stapleWidth]
+    });
+    this.name = "boxplot";
+    this.displayName = "Boxplot";
+    this.groups = [this.appearanceGroup, this.outlierGroup, this.statisticsGroup];
+  }
+  onPreProcess() {
+    this.notchWidth.visible = this.notch.value;
+    this.outlierSize.visible = this.outlierShow.value;
+    this.outlierShape.visible = this.outlierShow.value;
+  }
+};
+var HistogramCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.bins = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "bins",
+      displayName: "Number of bins",
+      value: 30,
+      options: {
+        minValue: { value: 1, type: 0 },
+        maxValue: { value: 500, type: 1 }
+      }
+    });
+    this.binwidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "binwidth",
+      displayName: "Bin width",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 1e6, type: 1 }
+      }
+    });
+    this.boundary = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "boundary",
+      displayName: "Boundary",
+      value: 0,
+      options: {
+        minValue: { value: -1e6, type: 0 },
+        maxValue: { value: 1e6, type: 1 }
+      }
+    });
+    this.center = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "center",
+      displayName: "Center",
+      value: 0,
+      options: {
+        minValue: { value: -1e6, type: 0 },
+        maxValue: { value: 1e6, type: 1 }
+      }
+    });
+    this.closed = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "closed",
+      displayName: "Closed side",
+      value: "right"
+    });
+    this.pad = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "pad",
+      displayName: "Pad with empty bins",
+      value: false
+    });
+    this.drop = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "drop",
+      displayName: "Drop empty bins",
+      value: "none"
+    });
+    this.histYAxis = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "histYAxis",
+      displayName: "Y-axis statistic",
+      value: "count"
+    });
+    this.histFillColor = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "histFillColor",
+      displayName: "Fill color",
+      value: { value: "" }
+    });
+    this.histBorderColor = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "histBorderColor",
+      displayName: "Border color",
+      value: { value: "" }
+    });
+    this.histBorderWidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "histBorderWidth",
+      displayName: "Border width",
+      value: 0.5,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 10, type: 1 }
+      }
+    });
+    this.histBorderStyle = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "histBorderStyle",
+      displayName: "Border line type",
+      value: "solid"
+    });
+    this.histTransparency = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "histTransparency",
+      displayName: "Transparency",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 100, type: 1 }
+      }
+    });
+    this.name = "histogram";
+    this.displayName = "Histogram";
+    this.slices = [
+      this.bins,
+      this.binwidth,
+      this.boundary,
+      this.center,
+      this.closed,
+      this.pad,
+      this.drop,
+      this.histYAxis,
+      this.histFillColor,
+      this.histBorderColor,
+      this.histBorderWidth,
+      this.histBorderStyle,
+      this.histTransparency
+    ];
+  }
+  onPreProcess() {
+    this.bins.visible = !(this.binwidth.value > 0);
+    this.boundary.visible = this.center.value === 0;
+    this.center.visible = this.boundary.value === 0;
+  }
+};
+var SmoothCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.method = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "method",
+      displayName: "Method",
+      value: "loess"
+    });
+    this.se = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "se",
+      displayName: "Show confidence interval",
+      value: true
+    });
+    this.level = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "level",
+      displayName: "Confidence level",
+      value: 0.95,
+      options: {
+        minValue: { value: 0.5, type: 0 },
+        maxValue: { value: 0.999, type: 1 }
+      }
+    });
+    this.span = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "span",
+      displayName: "Span (LOESS)",
+      value: 0.75,
+      options: {
+        minValue: { value: 0.1, type: 0 },
+        maxValue: { value: 2, type: 1 }
+      }
+    });
+    this.n = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "n",
+      displayName: "Output points",
+      value: 80,
+      options: {
+        minValue: { value: 10, type: 0 },
+        maxValue: { value: 500, type: 1 }
+      }
+    });
+    this.fullrange = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "fullrange",
+      displayName: "Full range",
+      value: false
+    });
+    this.smoothFillColor = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "smoothFillColor",
+      displayName: "Ribbon color",
+      value: { value: "" }
+    });
+    this.fillAlpha = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "fillAlpha",
+      displayName: "Ribbon opacity",
+      value: 0.4,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 1, type: 1 }
+      }
+    });
+    this.lineWidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "lineWidth",
+      displayName: "Line width",
+      value: 1,
+      options: {
+        minValue: { value: 0.5, type: 0 },
+        maxValue: { value: 10, type: 1 }
+      }
+    });
+    this.name = "smooth";
+    this.displayName = "Smooth";
+    this.slices = [
+      this.method,
+      this.se,
+      this.level,
+      this.span,
+      this.n,
+      this.fullrange,
+      this.smoothFillColor,
+      this.fillAlpha,
+      this.lineWidth
+    ];
+  }
+  onPreProcess() {
+    const m = extractEnumValue(this.method.value);
+    this.level.visible = this.se.value;
+    this.smoothFillColor.visible = this.se.value;
+    this.fillAlpha.visible = this.se.value;
+    this.span.visible = m === "loess" || m === "";
+  }
+};
+var HighlightCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.enabled = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "enabled",
+      displayName: "Enabled",
+      value: false
+    });
+    this.values = new FormattingSettingsComponents_exports.TextInput({
+      name: "values",
+      displayName: "Highlight values",
+      description: "Comma-separated values of the Color field to highlight",
+      value: "",
+      placeholder: "e.g. North, South"
+    });
+    this.color = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "color",
+      displayName: "Unhighlighted color",
+      value: { value: "#BEBEBE" }
+    });
+    this.name = "highlight";
+    this.displayName = "Highlight";
+    this.topLevelSlice = this.enabled;
+    this.slices = [this.values, this.color];
+  }
+};
+var SelectionCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.style = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "style",
+      displayName: "Style",
+      value: "fade"
+    });
+    this.alpha = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "alpha",
+      displayName: "Fade to",
+      value: 0.3,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 1, type: 1 }
+      }
+    });
+    this.name = "selection";
+    this.displayName = "Selection";
+    this.slices = [this.style, this.alpha];
+  }
+  /** The fade amount only matters for the Fade style. */
+  updateVisibility() {
+    this.alpha.visible = extractEnumValue(this.style.value) !== "grey";
+  }
+};
+var DistributionCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.adjust = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "adjust",
+      displayName: "Smoothing (adjust)",
+      value: 1,
+      options: {
+        minValue: { value: 0.1, type: 0 },
+        maxValue: { value: 10, type: 1 }
+      }
+    });
+    // Density and violin keep separate trim toggles because their ggplot2
+    // defaults differ (density off, violin on) — one shared toggle cannot
+    // hold both defaults, and forcing the density default onto violins
+    // makes their tails poke past the y domain and clip at the panel edge.
+    this.trim = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "trim",
+      displayName: "Trim density to data range",
+      value: false
+    });
+    this.violinTrim = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "violinTrim",
+      displayName: "Trim violin to data range",
+      value: true
+    });
+    this.densityFill = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "densityFill",
+      displayName: "Fill under curve",
+      value: false
+    });
+    this.fillAlpha = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "fillAlpha",
+      displayName: "Fill transparency",
+      value: 0.3,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 1, type: 1 }
+      }
+    });
+    this.violinScale = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "violinScale",
+      displayName: "Violin width scaling",
+      value: "area"
+    });
+    this.name = "distribution";
+    this.displayName = "Distribution (Density / Violin)";
+    this.slices = [this.adjust, this.trim, this.violinTrim, this.densityFill, this.fillAlpha, this.violinScale];
+  }
+};
+var ReferenceLinesCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.show = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "show",
+      displayName: "Show",
+      value: false
+    });
+    this.hlineAt = new FormattingSettingsComponents_exports.TextInput({
+      name: "hlineAt",
+      displayName: "Horizontal line(s) at",
+      description: "Y positions: numbers (comma-separated) or 'mean' / 'median'",
+      value: "",
+      placeholder: "e.g. mean, 30"
+    });
+    this.vlineAt = new FormattingSettingsComponents_exports.TextInput({
+      name: "vlineAt",
+      displayName: "Vertical line(s) at",
+      description: "X positions: numbers (comma-separated) or 'mean' / 'median'",
+      value: "",
+      placeholder: "e.g. median"
+    });
+    this.lineColor = new FormattingSettingsComponents_exports.ColorPicker({
+      name: "lineColor",
+      displayName: "Line color",
+      value: { value: "#E15759" }
+    });
+    this.lineStyle = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "lineStyle",
+      displayName: "Line type",
+      value: "dashed"
+    });
+    this.lineWidth = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "lineWidth",
+      displayName: "Line width",
+      value: 1,
+      options: {
+        minValue: { value: 0.5, type: 0 },
+        maxValue: { value: 10, type: 1 }
+      }
+    });
+    this.name = "referenceLines";
+    this.displayName = "Reference Lines";
+    this.topLevelSlice = this.show;
+    this.slices = [this.hlineAt, this.vlineAt, this.lineColor, this.lineStyle, this.lineWidth];
+  }
+};
+var FacetCard = class extends FormattingSettingsComponents_exports.SimpleCard {
+  constructor() {
+    super(...arguments);
+    this.columns = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "columns",
+      displayName: "Columns",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 12, type: 1 }
+      }
+    });
+    this.freeX = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "freeX",
+      displayName: "Free X scale",
+      value: false
+    });
+    this.freeY = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "freeY",
+      displayName: "Free Y scale",
+      value: false
+    });
+    /** Relative row heights as text ("4,1"), like patchwork's heights. */
+    this.heights = new FormattingSettingsComponents_exports.TextInput({
+      name: "heights",
+      displayName: "Row heights",
+      value: "",
+      placeholder: "e.g. 4,1"
+    });
+    /** Strip labels on/off (ggplot2 strip.text = element_blank()). */
+    this.strips = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "strips",
+      displayName: "Panel labels",
+      value: true
+    });
+    /** Axes per row ("xy,none"), overriding the outer-axes rule. */
+    this.rowAxes = new FormattingSettingsComponents_exports.TextInput({
+      name: "rowAxes",
+      displayName: "Axes per row",
+      value: "",
+      placeholder: "e.g. xy,none"
+    });
+    this.name = "facet";
+    this.displayName = "Facets (Small Multiples)";
+    this.slices = [this.columns, this.freeX, this.freeY, this.heights, this.strips, this.rowAxes];
+  }
+};
+var GgpbiFormattingSettings = class extends FormattingSettingsComponents_exports.Model {
+  constructor() {
+    super(...arguments);
+    this.layer1 = createLayerCard(0);
+    this.layer2 = createLayerCard(1);
+    this.layer3 = createLayerCard(2);
+    this.layer4 = createLayerCard(3);
+    this.layer5 = createLayerCard(4);
+    this.layer6 = createLayerCard(5);
+    this.scaleX = new ScaleXCard();
+    this.scaleY = new ScaleYCard();
+    this.scaleColor = new ManualScaleCard("scaleColor", "Color scale");
+    this.scaleFill = new ManualScaleCard("scaleFill", "Fill scale");
+    this.legend = new LegendCard();
+    this.theme = new ThemeCard();
+    this.highlight = new HighlightCard();
+    this.selection = new SelectionCard();
+    this.boxplot = new BoxplotCard();
+    this.histogram = new HistogramCard();
+    this.smooth = new SmoothCard();
+    this.distribution = new DistributionCard();
+    this.referenceLines = new ReferenceLinesCard();
+    this.facet = new FacetCard();
+    this.cards = [
+      this.layer1,
+      this.layer2,
+      this.layer3,
+      this.layer4,
+      this.layer5,
+      this.layer6,
+      this.scaleX,
+      this.scaleY,
+      this.scaleColor,
+      this.scaleFill,
+      this.legend,
+      this.theme,
+      this.highlight,
+      this.selection,
+      this.boxplot,
+      this.histogram,
+      this.smooth,
+      this.distribution,
+      this.referenceLines,
+      this.facet
+    ];
+  }
+  /** Helper: iterate over all layer cards. */
+  get layers() {
+    return [this.layer1, this.layer2, this.layer3, this.layer4, this.layer5, this.layer6];
+  }
+  /**
+   * Set contextual visibility of specialized cards based on active layers.
+   * Call this after populating settings from DataView.
+   */
+  updateCardVisibility() {
+    const activeGeoms = /* @__PURE__ */ new Set();
+    this.layers.forEach((layer2, i) => {
+      layer2.visible = i < PANE_LAYER_COUNT || layer2.enabled.value;
+    });
+    for (const layer2 of this.layers) {
+      if (layer2.enabled.value) {
+        activeGeoms.add(extractEnumValue(layer2.type.value));
+      }
+    }
+    const hasAuto = activeGeoms.has("auto") || activeGeoms.has("");
+    this.boxplot.visible = hasAuto || activeGeoms.has("boxplot");
+    this.histogram.visible = hasAuto || activeGeoms.has("histogram");
+    this.smooth.visible = hasAuto || activeGeoms.has("smooth");
+    this.distribution.visible = hasAuto || activeGeoms.has("density") || activeGeoms.has("violin");
+    this.selection.updateVisibility();
+    this.legend.updateVisibility();
+  }
+  /**
+   * Refine the Format Pane once the data has resolved every layer:
+   *
+   * - Layer card titles show what will actually be drawn — "Layer 1 ·
+   *   Auto (Bar)" for the auto choice, "Layer 2 · Line" for explicit
+   *   types — so 'Auto' is never a black box.
+   * - Specialized cards (Boxplot/Histogram/Smooth) only stay visible for
+   *   geoms that are REALLY active after auto resolution, instead of all
+   *   three whenever any layer says 'auto'.
+   *
+   * Call after resolving layers in update(); refines updateCardVisibility.
+   */
+  applyResolvedGeoms(resolved) {
+    this.layers.forEach((card, i) => {
+      const r = resolved[i];
+      const base2 = `Layer ${i + 1}`;
+      if (!r) {
+        card.displayName = base2;
+        return;
+      }
+      const label = GEOM_LABELS[r.type] ?? r.type;
+      card.displayName = r.auto ? `${base2} \xB7 Auto (${label})` : `${base2} \xB7 ${label}`;
+    });
+    const active = new Set(resolved.filter((r) => r != null).map((r) => r.type));
+    this.boxplot.visible = active.has("boxplot");
+    this.histogram.visible = active.has("histogram");
+    this.smooth.visible = active.has("smooth");
+    this.distribution.visible = active.has("density") || active.has("violin");
+    this.distribution.densityFill.visible = active.has("density");
+    this.distribution.fillAlpha.visible = active.has("density");
+    this.distribution.violinScale.visible = active.has("violin");
+  }
+};
+var GEOM_LABELS = {
+  point: "Point",
+  line: "Line",
+  bar: "Bar",
+  col: "Column",
+  area: "Area",
+  text: "Text",
+  boxplot: "Boxplot",
+  histogram: "Histogram",
+  smooth: "Smooth",
+  density: "Density",
+  violin: "Violin",
+  segment: "Segment",
+  pointrange: "Point range",
+  linerange: "Line range",
+  errorbar: "Error bar",
+  crossbar: "Crossbar",
+  blank: "Blank (scale only)",
+  hline: "Reference line",
+  vline: "Reference line",
+  abline: "Reference line"
+};
 
 // src/pane-writeback.ts
 var LAYER_TYPES = /* @__PURE__ */ new Set([
@@ -41331,10 +43902,14 @@ var LAYER_TYPES = /* @__PURE__ */ new Set([
   "smooth",
   "segment",
   "pointrange",
+  "linerange",
+  "errorbar",
+  "crossbar",
+  "blank",
   "density",
   "violin"
 ]);
-var POSITIONS = /* @__PURE__ */ new Set(["identity", "stack", "dodge", "dodge2", "fill", "jitter"]);
+var POSITIONS = /* @__PURE__ */ new Set(["identity", "stack", "dodge", "dodge2", "fill", "jitter", "nudge"]);
 var LINE_STYLES = /* @__PURE__ */ new Set(["solid", "dashed", "dotted", "dashdot", "longdash", "twodash"]);
 var SHAPES = /* @__PURE__ */ new Set([
   "circle",
@@ -41377,9 +43952,13 @@ var LAYER_OPTION_MAP = {
   arrowLength: { prop: "arrowLength", map: (v) => typeof v === "number" ? v : void 0 },
   arrowAngle: { prop: "arrowAngle", map: (v) => typeof v === "number" ? v : void 0 },
   just: { prop: "just", map: (v) => typeof v === "number" ? v : void 0 },
+  width: { prop: "width", map: (v) => typeof v === "number" && v > 0 && v <= 1 ? v : void 0 },
+  nudgeX: { prop: "nudgeX", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
+  nudgeY: { prop: "nudgeY", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
   orientation: { prop: "orientation", map: (v) => v === "x" || v === "y" ? v : void 0 },
   repel: { prop: "repel", map: (v) => typeof v === "boolean" ? v : void 0 },
   labelTemplate: { prop: "labelTemplate", map: (v) => typeof v === "string" ? v : void 0 },
+  legendLabel: { prop: "legendLabel", map: (v) => typeof v === "string" ? v : void 0 },
   endPoint: { prop: "endPoint", map: (v) => typeof v === "boolean" ? v : void 0 },
   endLabel: { prop: "endLabel", map: (v) => typeof v === "boolean" ? v : void 0 },
   endMarksAt: { prop: "endMarksAt", map: (v) => v === "last" || v === "yearEnds" || v === "both" ? v : void 0 },
@@ -41396,6 +43975,8 @@ var THEME_OPTION_MAP = {
   gridY: { prop: "gridY", map: (v) => typeof v === "boolean" ? v : void 0 },
   gridMinor: { prop: "gridMinor", map: (v) => typeof v === "boolean" ? v : void 0 },
   ticks: { prop: "ticks", map: (v) => typeof v === "boolean" ? v : void 0 },
+  axisLineX: { prop: "axisLineX", map: (v) => typeof v === "boolean" ? v : void 0 },
+  axisLineY: { prop: "axisLineY", map: (v) => typeof v === "boolean" ? v : void 0 },
   fontFamily: { prop: "fontFamily", map: (v) => typeof v === "string" ? v : void 0 }
 };
 var LABEL_UNITS = /* @__PURE__ */ new Set(["none", "thousands", "millions", "billions"]);
@@ -41429,8 +44010,8 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
       }
     }
   }
-  const cardLayers = patch.layers.slice(0, 3);
-  if (patch.layers.length > 3) residual = true;
+  const cardLayers = patch.layers.slice(0, LAYER_COUNT);
+  if (patch.layers.length > LAYER_COUNT) residual = true;
   cardLayers.forEach((layer2, i) => {
     const properties = { enabled: true };
     const paneType = layer2.type === "col" ? "bar" : layer2.type;
@@ -41459,7 +44040,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
     }
     add(`layer${i + 1}`, properties);
   });
-  const liveCardLayers = Math.min(live.layers.length, 3);
+  const liveCardLayers = Math.min(live.layers.length, LAYER_COUNT);
   for (let i = cardLayers.length; i < liveCardLayers; i++) {
     add(`layer${i + 1}`, { enabled: false });
   }
@@ -41475,7 +44056,9 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
     showLabels: "showLabels",
     expand: "expand",
     dateLabelPosition: "dateLabelPosition",
-    labelDecimals: "labelDecimals"
+    labelDecimals: "labelDecimals",
+    min: "min",
+    max: "max"
   };
   const scalePatch = (axis2, objectName) => {
     const cfg = patch.scales?.[axis2];
@@ -41494,22 +44077,36 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
       else if (key === "position" && axis2 === "y" && (value === "left" || value === "right")) properties.position = value;
       else if (key === "showLabels" && typeof value === "boolean") properties.showLabels = value;
       else if (key === "expand" && axis2 === "x" && EXPANDS.has(value)) properties.expand = value;
+      else if ((key === "min" || key === "max") && typeof value === "number" && Number.isFinite(value)) properties[key] = String(value);
       else residual = true;
     }
     const liveCfg = live.scales?.[axis2];
     const liveEntries = liveCfg === void 0 ? {} : typeof liveCfg === "string" ? { type: liveCfg } : liveCfg;
     for (const [key, prop] of Object.entries(SCALE_PROP)) {
       if (liveEntries[key] === void 0 || key in entries) continue;
-      if (prop === "dateBreaks") properties.dateBreaks = "";
+      if (prop === "dateBreaks" || prop === "min" || prop === "max") properties[prop] = "";
       else revert(properties, objectName, prop);
     }
     add(objectName, properties);
   };
   scalePatch("x", "scaleX");
   scalePatch("y", "scaleY");
+  for (const [key, objectName] of [["color", "scaleColor"], ["fill", "scaleFill"]]) {
+    const cfg = patch.scales?.[key];
+    const liveCfg = live.scales?.[key];
+    if (cfg !== void 0 && typeof cfg === "object") {
+      const { values, ...rest } = cfg;
+      if (Object.keys(rest).length > 0) residual = true;
+      add(objectName, { values: formatManualValues(values) });
+    } else if (cfg !== void 0) {
+      residual = true;
+    } else if (liveCfg && typeof liveCfg === "object" && liveCfg.values) {
+      add(objectName, { values: "" });
+    }
+  }
   if (patch.scales) {
     for (const key of Object.keys(patch.scales)) {
-      if (key !== "x" && key !== "y") residual = true;
+      if (key !== "x" && key !== "y" && key !== "color" && key !== "fill") residual = true;
     }
   }
   {
@@ -41590,6 +44187,16 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
   } else if (typeof live.subtitle === "string" && live.subtitle !== "auto" && live.subtitle !== "always") {
     residual = true;
   }
+  {
+    const before = legendCard(live);
+    const after = legendCard(merged);
+    const properties = {};
+    for (const key of Object.keys(after)) {
+      if (after[key] !== before[key]) properties[key] = after[key];
+    }
+    if (merged.legendPosition === "inside" && Array.isArray(merged.legendJustification) && !CORNER_OF_JUSTIFICATION[merged.legendJustification.join(",")]) residual = true;
+    add("legend", properties);
+  }
   if (patch.format) {
     const properties = {};
     for (const [key, value] of Object.entries(patch.format)) {
@@ -41600,6 +44207,46 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
     add("theme", properties);
   }
   return { instances, residual };
+}
+var CORNER_OF_JUSTIFICATION = {
+  "top right": "topRight",
+  "right top": "topRight",
+  "1,1": "topRight",
+  "top left": "topLeft",
+  "left top": "topLeft",
+  "0,1": "topLeft",
+  "bottom right": "bottomRight",
+  "right bottom": "bottomRight",
+  "1,0": "bottomRight",
+  "bottom left": "bottomLeft",
+  "left bottom": "bottomLeft",
+  "0,0": "bottomLeft",
+  top: "top",
+  "0.5,1": "top",
+  bottom: "bottom",
+  "0.5,0": "bottom",
+  left: "left",
+  "0,0.5": "left",
+  right: "right",
+  "1,0.5": "right",
+  center: "center",
+  centre: "center",
+  "0.5,0.5": "center"
+};
+function legendCard(spec) {
+  const j = spec.legendJustification;
+  const key = Array.isArray(j) ? j.join(",") : String(j ?? "top right").toLowerCase().trim();
+  return {
+    show: spec.showLegend !== false,
+    position: spec.legendPosition ?? "right",
+    justification: CORNER_OF_JUSTIFICATION[key] ?? "topRight",
+    positionInside: spec.legendPositionInside ? spec.legendPositionInside.join(", ") : "",
+    // guide_legend(nrow, ncol): 0 = automatic, as the card shows it.
+    nrow: spec.legendNrow ?? 0,
+    ncol: spec.legendNcol ?? 0,
+    byrow: spec.legendByrow === true,
+    reverse: spec.legendReverse === true
+  };
 }
 
 // src/index.ts
@@ -41699,8 +44346,29 @@ var GGBIBuilder = class {
     this._opts.showCode = show;
     return this;
   }
-  legend(show) {
-    this._opts.showLegend = show;
+  /**
+   * Show or hide the legend, or place it — ggplot2's
+   * `theme(legend.position =, legend.position.inside =, legend.justification =)`:
+   *
+   *   .legend(false)
+   *   .legend({ position: 'bottom' })
+   *   .legend({ position: 'inside', justification: 'top right' })
+   *   .legend({ position: 'inside', positionInside: [0.95, 0.9], justification: [1, 1] })
+   *   .legend({ position: 'bottom', nrow: 2, reverse: true })   // guide_legend(nrow = 2, reverse = TRUE)
+   */
+  legend(opts) {
+    if (typeof opts === "boolean") {
+      this._opts.showLegend = opts;
+      return this;
+    }
+    if (opts.show !== void 0) this._opts.showLegend = opts.show;
+    if (opts.position !== void 0) this._opts.legendPosition = opts.position;
+    if (opts.positionInside !== void 0) this._opts.legendPositionInside = opts.positionInside;
+    if (opts.justification !== void 0) this._opts.legendJustification = opts.justification;
+    if (opts.nrow !== void 0) this._opts.legendNrow = opts.nrow;
+    if (opts.ncol !== void 0) this._opts.legendNcol = opts.ncol;
+    if (opts.byrow !== void 0) this._opts.legendByrow = opts.byrow;
+    if (opts.reverse !== void 0) this._opts.legendReverse = opts.reverse;
     return this;
   }
   size(w, h) {
@@ -41825,6 +44493,7 @@ export {
   statSmooth,
   stats,
   textToScene,
+  themeBusiness,
   themeDark,
   themeGrey,
   themeMinimal,

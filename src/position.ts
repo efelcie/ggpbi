@@ -42,14 +42,17 @@ export function applyDodge(
   points: BoundPoint[],
   padded: boolean = false,
 ): PositionedPoint[] {
-  const colorGroups = Array.from(
-    new Set(points.map(d => String(d.color ?? '__none__'))),
-  );
+  // Groups are the colour × fill combinations, like ggplot2 grouping by
+  // every discrete aesthetic.
+  const groupKey = (d: BoundPoint) => d.fill === undefined
+    ? String(d.color ?? '__none__')
+    : `${String(d.color ?? '__none__')}\u0000${String(d.fill)}`;
+  const colorGroups = Array.from(new Set(points.map(groupKey)));
   const nColors = colorGroups.length;
 
   return points.map(d => ({
     ...d,
-    _dodgeIndex: colorGroups.indexOf(String(d.color ?? '__none__')),
+    _dodgeIndex: colorGroups.indexOf(groupKey(d)),
     _dodgeN: nColors,
     _dodgePadded: padded,
   }));
@@ -72,7 +75,7 @@ export function applyStack(
 ): PositionedPoint[] {
   const isHorizontal = orientation === 'y';
   const catKey = (d: BoundPoint) => String(isHorizontal ? d.y : d.x);
-  const seriesKey = (d: BoundPoint) => `${String(d.group ?? '')}|${String(d.color ?? '')}`;
+  const seriesKey = (d: BoundPoint) => `${String(d.group ?? '')}|${String(d.color ?? '')}|${String(d.fill ?? '')}`;
 
   // Group by category
   const groups = new Map<string, BoundPoint[]>();
@@ -215,7 +218,102 @@ export function computePosition(
       return applyFill(points, orientation);
     case 'identity':
     case 'jitter':
-      // Identity: no adjustment. Jitter: computed later in renderer (scale-dependent).
+    case 'nudge':
+      // Identity: no adjustment. Jitter and nudge are scale-dependent and
+      // happen at render time (nudge: nudgeOffsetPx).
       return points.map(d => ({ ...d }));
   }
+}
+
+// ---------------------------------------------------------------------------
+// position_nudge
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The pixel shift of `position_nudge()` along one axis.
+ *
+ * ggplot2 nudges in the scale's (transformed) data space, so the shift is
+ * the same for every mark of the layer and comes out as one constant pixel
+ * offset:
+ * - category (band) axis: `nudge` category distances — discrete positions
+ *   are 1, 2, 3 …, so 0.15 is 15 % of the step from one category to the next
+ * - linear axis: `nudge` data units
+ * - time axis: `nudge` days (ggplot2's Date scale counts days)
+ * - log axis: `nudge` log10 units; sqrt axis: `nudge` square-root units
+ *
+ * Returns 0 for a zero or non-finite nudge and for scales it cannot read.
+ */
+export function nudgeOffsetPx(scale: any, nudge: number | undefined): number {
+  if (!nudge || !Number.isFinite(nudge) || !scale) return 0;
+
+  // Band scale: a step per unit, in the direction the categories run.
+  if (typeof scale.bandwidth === 'function' && typeof scale.step === 'function') {
+    const [r0, r1] = scale.range() as [number, number];
+    return nudge * scale.step() * (r1 < r0 ? -1 : 1);
+  }
+
+  const domain = typeof scale.domain === 'function' ? scale.domain() : undefined;
+  const range = typeof scale.range === 'function' ? scale.range() as number[] : undefined;
+  if (!domain || !range || domain.length < 2 || range.length < 2) return 0;
+  const [d0, d1] = domain;
+  const span = range[range.length - 1] - range[0];
+
+  // Time: days.
+  if (d0 instanceof Date && d1 instanceof Date) {
+    const px = Number(scale(new Date(d0.getTime() + nudge * DAY_MS))) - Number(scale(d0));
+    return Number.isFinite(px) ? px : 0;
+  }
+
+  const a = Number(d0);
+  const b = Number(d1);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return 0;
+
+  // Log scale (d3 scaleLog has base()): pixels per log10 unit.
+  if (typeof scale.base === 'function') {
+    if (a <= 0 || b <= 0) return 0;
+    return nudge * span / (Math.log10(b) - Math.log10(a));
+  }
+  // Power scale (d3 scaleSqrt has exponent()): pixels per transformed unit.
+  if (typeof scale.exponent === 'function') {
+    const e = scale.exponent() as number;
+    const t = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), e);
+    const dt = t(b) - t(a);
+    return dt === 0 ? 0 : nudge * span / dt;
+  }
+  // Linear.
+  return nudge * span / (b - a);
+}
+
+/**
+ * Estimated pixels a nudge needs on a continuous axis before the scale
+ * exists: |nudge| in the axis's (transformed) units over the data extent,
+ * scaled to the panel size. Padding only shrinks pixels per unit, so the
+ * estimate errs on the roomy side. 0 when there is nothing to measure.
+ */
+export function nudgeExtentPx(
+  values: unknown[],
+  type: string,
+  nudge: number | undefined,
+  sizePx: number,
+): number {
+  if (!nudge || !Number.isFinite(nudge) || !(sizePx > 0)) return 0;
+  const t = (v: unknown): number => {
+    if (v instanceof Date) return v.getTime() / DAY_MS;
+    const n = Number(v);
+    if (type === 'log') return n > 0 ? Math.log10(n) : NaN;
+    if (type === 'sqrt') return Math.sign(n) * Math.sqrt(Math.abs(n));
+    return n;
+  };
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    const n = t(v);
+    if (!Number.isFinite(n)) continue;
+    if (n < lo) lo = n;
+    if (n > hi) hi = n;
+  }
+  const span = hi - lo;
+  return Number.isFinite(span) && span > 0 ? Math.abs(nudge) / span * sizePx : 0;
 }

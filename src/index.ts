@@ -57,7 +57,7 @@ export { render, renderWithState, type PlotResult, Margin } from './render';
 export { fromDataView, getFields, getObjects, DEFAULT_ROLE_MAPPING, type DataView, type ConversionOptions, type GgpbiObjects } from './powerbi';
 export { Tooltip } from './tooltip';
 export { Selection } from './selection';
-export { ThemeConfig, ResolvedTheme, resolveTheme, axisLabelPriority, themeGrey, themeMinimal, themeDark, PBI_DEFAULT_PALETTE } from './theme';
+export { ThemeConfig, ResolvedTheme, resolveTheme, axisLabelPriority, themeGrey, themeMinimal, themeDark, themeBusiness, PBI_DEFAULT_PALETTE } from './theme';
 export { renderLegend, estimateLegendWidth, type LegendEntry } from './legend';
 export { specToCode, highlight, type CodeToken, type TokenKind } from './codegen';
 export { renderCodeView, type CodeViewOptions } from './code-view';
@@ -94,7 +94,7 @@ export { segmentsToScene } from './geoms/segment';
 export { pointrangeToScene } from './geoms/pointrange';
 export { sceneBuilders, type SceneBuilder } from './geoms/registry';
 
-import { DataPoint, AesMapping, GeomConfig, GeomType, GeomConfigFor, Layer, PlotOptions, TooltipConfig, SelectionConfig, DrilldownConfig, FacetConfig, HighlightConfig, PlotSpec } from './types';
+import { DataPoint, AesMapping, GeomConfig, GeomType, GeomConfigFor, Layer, PlotOptions, TooltipConfig, SelectionConfig, DrilldownConfig, FacetConfig, HighlightConfig, PlotSpec, LegendOptions } from './types';
 import { ThemeConfig } from './theme';
 import { renderWithState } from './render';
 
@@ -168,7 +168,31 @@ class GGBIBuilder {
    * An overlay, so switching it on does not resize the plot.
    */
   showCode(show = true): this { this._opts.showCode = show; return this; }
-  legend(show: boolean): this { this._opts.showLegend = show; return this; }
+  /**
+   * Show or hide the legend, or place it — ggplot2's
+   * `theme(legend.position =, legend.position.inside =, legend.justification =)`:
+   *
+   *   .legend(false)
+   *   .legend({ position: 'bottom' })
+   *   .legend({ position: 'inside', justification: 'top right' })
+   *   .legend({ position: 'inside', positionInside: [0.95, 0.9], justification: [1, 1] })
+   *   .legend({ position: 'bottom', nrow: 2, reverse: true })   // guide_legend(nrow = 2, reverse = TRUE)
+   */
+  legend(opts: boolean | LegendOptions): this {
+    if (typeof opts === 'boolean') {
+      this._opts.showLegend = opts;
+      return this;
+    }
+    if (opts.show !== undefined) this._opts.showLegend = opts.show;
+    if (opts.position !== undefined) this._opts.legendPosition = opts.position;
+    if (opts.positionInside !== undefined) this._opts.legendPositionInside = opts.positionInside;
+    if (opts.justification !== undefined) this._opts.legendJustification = opts.justification;
+    if (opts.nrow !== undefined) this._opts.legendNrow = opts.nrow;
+    if (opts.ncol !== undefined) this._opts.legendNcol = opts.ncol;
+    if (opts.byrow !== undefined) this._opts.legendByrow = opts.byrow;
+    if (opts.reverse !== undefined) this._opts.legendReverse = opts.reverse;
+    return this;
+  }
   size(w: number, h: number): this { this._opts.width = w; this._opts.height = h; return this; }
 
   renderTo(container: HTMLElement): SVGSVGElement {

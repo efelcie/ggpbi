@@ -14,6 +14,7 @@
  * - **Only what differs from the default is emitted.** A faithful dump of
  *   every resolved option would bury the two lines that matter.
  */
+import { legendSettingsOf } from './legend';
 import type { PlotSpec, GeomConfig, AesMapping, AxisScaleConfig, ScaleType } from './types';
 
 export type TokenKind = 'plain' | 'call' | 'string' | 'number' | 'keyword' | 'property' | 'punct';
@@ -151,6 +152,13 @@ export function specToCode(spec: PlotSpec, labels: CodeFieldLabels = {}): string
     const opts = scaleOptions(spec.scales?.[axis]);
     if (opts) scaleParts.push(`${axis}: ${opts}`);
   }
+  // Discrete colour scales: only manual values say something.
+  for (const key of ['color', 'fill'] as const) {
+    const cfg = spec.scales?.[key];
+    if (cfg && typeof cfg === 'object' && cfg.values) {
+      scaleParts.push(`${key}: ${objectLiteral({ values: cfg.values } as Record<string, unknown>)}`);
+    }
+  }
   if (scaleParts.length > 0) lines.push(`  .scale({ ${scaleParts.join(', ')} })`);
 
   if (spec.facet) {
@@ -178,6 +186,13 @@ export function specToCode(spec: PlotSpec, labels: CodeFieldLabels = {}): string
   } else if (ownEntries.length > 0) {
     lines.push(`  .theme(${objectLiteral(Object.fromEntries(ownEntries))})`);
   }
+
+  // ggplot2's theme(legend.position = …) and guide_legend(nrow, ncol,
+  // byrow, reverse): only what differs from a column of keys shown right
+  // of the panel.
+  const legendSettings = legendSettingsOf(spec);
+  if (legendSettings === false) lines.push('  .legend(false)');
+  else if (legendSettings) lines.push(`  .legend(${objectLiteral({ ...legendSettings })})`);
 
   if (typeof spec.subtitle === 'string' && spec.subtitle !== 'auto') {
     lines.push(`  .subtitle(${q(spec.subtitle)})`);

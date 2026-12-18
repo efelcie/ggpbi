@@ -451,6 +451,7 @@ export const DEFAULT_ROLE_MAPPING: Record<string, string> = {
   y: 'y',
   size: 'size',
   label: 'label',
+  fill: 'fill',
   tooltip: 'tooltip',
 };
 
@@ -546,8 +547,11 @@ export function resolveSoloMeasureMode(opts: {
   return opts.xMeasures > 0 && opts.yFields === 0 ? 'x-only' : 'y-only';
 }
 
-/** Value-column roles that no mark draws: the column only feeds the tooltip. */
-const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip']);
+/**
+ * Value-column roles that no mark draws: the column only feeds the
+ * tooltip, or only colours marks another field places (Fill).
+ */
+const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip', 'fill']);
 
 /**
  * Does a value column feed a mark (X, Y, Size, Label), not just the tooltip?

@@ -82,6 +82,8 @@ context menu, report themes, high-contrast mode, and style presets via
 
 - **[Guide](docs/guide.md)** — every geom, scale, theme and Power BI field
   well, with runnable examples
+- **[Business Charts](docs/business-charts.md)** — the preset for reports
+  based on ISO 24896: its look, recipes and limits
 - **[Sample Gallery](docs/gallery.md)** — classic ggplot2 examples next to
   their ggpbi equivalent; every image is generated from the code beside it
 - **[ggpbir Reference](docs/ggpbir-reference.md)** — the JSON spec format

@@ -15,6 +15,7 @@ import { bandOffset, GEOM_DEFAULT_COLOR } from './geoms/util';
 import { renderLabelTemplate } from './geoms/text';
 import type { PanelSharedState, ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
+import { nudgeOffsetPx } from './position';
 import type { LabelFormat } from './types';
 import { extendedBreaks, formatBreaksAs, minorBreaks } from './breaks';
 import {
@@ -115,6 +116,15 @@ function placePeriodLabels(
 
 // Shared clip-path counter (monotonic, no Math.random for Power BI compat)
 let clipCounter = 0;
+/**
+ * A layer's `position_nudge()` shift in pixels — one constant offset for
+ * all its marks (see nudgeOffsetPx). Zero unless position is 'nudge'.
+ */
+export function layerNudgePx(geom: GeomConfig, xScale: any, yScale: any): { x: number; y: number } {
+  if (geom.position !== 'nudge') return { x: 0, y: 0 };
+  return { x: nudgeOffsetPx(xScale, geom.nudgeX), y: nudgeOffsetPx(yScale, geom.nudgeY) };
+}
+
 function nextClipId(suffix: string): string {
   clipCounter += 1;
   return `ggpbi-clip-${suffix}-${clipCounter}`;
@@ -415,13 +425,21 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
   const yo = bandOffset(yScale);
   const fontSize = theme.axisTextSize;
   const numericTicks = yTicks.filter((t): t is number => typeof t === 'number');
-  const px = (p: BoundPoint) => Number(xScale(p.x)) + xo;
-  const py = (p: BoundPoint) => Number(yScale(p.y)) + yo;
+  // A nudged layer's marks sit where its line was drawn: shifted.
+  const nudges = geoms.map(g => layerNudgePx(g, xScale, yScale));
+  const pxIn = (li: number) => (p: BoundPoint) => Number(xScale(p.x)) + xo + nudges[li].x;
+  const pyIn = (li: number) => (p: BoundPoint) => Number(yScale(p.y)) + yo + nudges[li].y;
+  let px = pxIn(0);
+  let py = pyIn(0);
   const isLineLike = (t: string) => t === 'line' || t === 'area' || t === 'smooth';
 
   // Obstacles: every line of the panel, as pixel polylines per colour group.
   const polylines: Array<Array<[number, number]>> = [];
+  // groupsOf(li) also points px/py at layer li: every caller reads the
+  // layer's pixels right after asking for its groups.
   const groupsOf = (li: number) => {
+    px = pxIn(li);
+    py = pyIn(li);
     const pts = (layerData[li] ?? []).filter(p =>
       p.x != null && p.y != null && Number.isFinite(px(p)) && Number.isFinite(py(p)));
     return d3.group(pts, p => (p.color === undefined ? '' : String(p.color)));
@@ -601,6 +619,8 @@ export interface PanelInput {
   colorScale?: any;
   /** Unwrapped colour scale for layers exempted from highlighting. */
   colorScaleBase?: any;
+  /** Fill scale for aes.fill (bars fill by it). */
+  fillScale?: (level: string) => string;
   /** Geom configurations. */
   geoms: GeomConfig[];
   /** Pre-bound data per layer (same length as geoms). */
@@ -768,7 +788,14 @@ export function renderPanel(ctx: PanelInput): void {
     .style('fill', ctx.xLabelColor ?? theme.axisTextColor);
   xAxisGroup.selectAll('.tick line')
     .style('stroke', theme.axisTickColor);
-  xAxisGroup.select('.domain').style('display', 'none');
+  // ggplot2 draws no axis line unless the theme asks (axis.line.x).
+  if (theme.axisLineX) {
+    xAxisGroup.select('.domain')
+      .style('stroke', theme.ink)
+      .style('stroke-width', `${Math.max(1, theme.baseLineSize * 2)}px`);
+  } else {
+    xAxisGroup.select('.domain').style('display', 'none');
+  }
   if (ctx.xShowLabels === false) xAxisGroup.selectAll('.tick text').remove();
 
   const yAxisGroup = panelG.append('g')
@@ -783,7 +810,13 @@ export function renderPanel(ctx: PanelInput): void {
     .style('fill', ctx.yLabelColor ?? theme.axisTextColor);
   yAxisGroup.selectAll('.tick line')
     .style('stroke', theme.axisTickColor);
-  yAxisGroup.select('.domain').style('display', 'none');
+  if (theme.axisLineY) {
+    yAxisGroup.select('.domain')
+      .style('stroke', theme.ink)
+      .style('stroke-width', `${Math.max(1, theme.baseLineSize * 2)}px`);
+  } else {
+    yAxisGroup.select('.domain').style('display', 'none');
+  }
   if (ctx.yShowLabels === false) yAxisGroup.selectAll('.tick text').remove();
 
   // Label overlap handling (ggplot2 strategy)
@@ -806,6 +839,7 @@ export function renderPanel(ctx: PanelInput): void {
   const repelShared: PanelSharedState = {
     repelPlaced: [],
     repelAnchors: [],
+    fillScale: ctx.fillScale,
     valueText: {
       x: axisValueText(xScale, xTicks, valuesOf('x'), ctx.xLabelFormat, {
         ...ctx.format, dateFormat: ctx.xDateFormat, unit: ctx.xLabelUnit, unitSuffix: ctx.xUnitSuffix,
@@ -825,6 +859,9 @@ export function renderPanel(ctx: PanelInput): void {
       .attr('data-layer', li)
       .attr('role', 'list')
       .attr('aria-label', 'Data points');
+    // position_nudge: the whole layer moves by one constant offset.
+    const nudge = layerNudgePx(geom, xScale, yScale);
+    if (nudge.x !== 0 || nudge.y !== 0) layerGroup.attr('transform', `translate(${nudge.x},${nudge.y})`);
 
     try {
       const sceneBuilder = sceneBuilders[geom.type];
@@ -836,8 +873,8 @@ export function renderPanel(ctx: PanelInput): void {
         const xo = bandOffset(xScale);
         const yo = bandOffset(yScale);
         for (const bp of layerBound) {
-          const px = xScale(bp.x) + xo;
-          const py = yScale(bp.y) + yo;
+          const px = xScale(bp.x) + xo + nudge.x;
+          const py = yScale(bp.y) + yo + nudge.y;
           if (Number.isFinite(px) && Number.isFinite(py)) {
             repelShared.repelAnchors.push({ x: px, y: py });
           }

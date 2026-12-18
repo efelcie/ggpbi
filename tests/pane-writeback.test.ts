@@ -4,7 +4,7 @@
  *
  * computePaneWriteback maps an applied patch to persistProperties
  * instances and flags as `residual` whatever has no pane home (wells,
- * fourth layers, scale limits, free-text subtitles). The vocabulary it
+ * seventh layers, scale limits, free-text subtitles). The vocabulary it
  * writes must match capabilities.json exactly — an unknown enum value
  * persisted into the report would corrupt it silently.
  */
@@ -96,6 +96,14 @@ describe('what writes back', () => {
       fill: { solid: { color: '#ff0000' } },
       lineStyle: 'dashed', position: 'jitter',
     });
+    expect(result.residual).toBe(false);
+  });
+
+  it('width and position_nudge land on their slices', () => {
+    const result = writebackOf(
+      "ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n  .geom('bar', { width: 0.55, position: 'nudge', nudgeX: -0.08 })\n  .renderTo(element);",
+    );
+    expect(propsOf(result, 'layer1')).toMatchObject({ width: 0.55, position: 'nudge', nudgeX: -0.08 });
     expect(result.residual).toBe(false);
   });
 
@@ -239,16 +247,30 @@ describe('what stays overlay (residual)', () => {
     expect(result.residual).toBe(true);
   });
 
-  it('a fourth layer has no card', () => {
+  it('a fourth layer is written to its own card (layer4)', () => {
     const result = writebackOf(
       "ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n  .geom('point')\n  .geom('line')\n  .geom('area')\n  .geom('smooth')\n  .renderTo(element);",
     );
+    expect(propsOf(result, 'layer4')).toMatchObject({ enabled: true, type: 'smooth' });
+  });
+
+  it('a seventh layer has no card', () => {
+    const geoms = Array.from({ length: 7 }, () => "  .geom('line')").join('\n');
+    const result = writebackOf(`ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n${geoms}\n  .renderTo(element);`);
     expect(result.residual).toBe(true);
   });
 
-  it('scale limits have no slice yet', () => {
+  it('numeric scale limits have their Min / Max slices (#352)', () => {
     const result = writebackOf(
       "ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n  .geom('point')\n  .scale({ y: { min: 0, max: 100 } })\n  .renderTo(element);",
+    );
+    expect(result.residual).toBe(false);
+    expect(propsOf(result, 'scaleY')).toMatchObject({ min: '0', max: '100' });
+  });
+
+  it('a Date limit (time axis) has no slice', () => {
+    const result = writebackOf(
+      "ggpbi()\n  .aes({ x: 'wt', y: 'mpg' })\n  .geom('point')\n  .scale({ x: { type: 'time', min: new Date('2024-01-01') } })\n  .renderTo(element);",
     );
     expect(result.residual).toBe(true);
   });

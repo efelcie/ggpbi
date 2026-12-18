@@ -12,11 +12,13 @@ renders and that this page stays in sync.
 **Try it yourself:** each snippet assumes a container element `el`, the
 builder from the library, and a dataset from
 [`docs/gallery/data.ts`](gallery/data.ts) (verbatim copies of the classic R
-datasets `mtcars`, `iris`, `ToothGrowth`, `economics`):
+datasets `mtcars`, `iris`, `ToothGrowth`, `economics`, plus `sales`,
+twelve invented months, `bridge`, an invented profit bridge, and `units`,
+two invented business units, for the business-chart samples):
 
 ```js
-import { ggpbi, themeDark, themeMinimal } from 'ggpbi';
-import { mtcars, iris, toothGrowth, economics } from './gallery/data';
+import { ggpbi, themeDark, themeMinimal, themeBusiness } from 'ggpbi';
+import { mtcars, iris, toothGrowth, economics, sales, bridge, units } from './gallery/data';
 ```
 
 See the [guide](guide.md) for the full API.
@@ -31,10 +33,19 @@ See the [guide](guide.md) for the full API.
 - [Reference lines](#reference-lines)
 - [Time series line](#time-series-line)
 - [Multiple series (colour grouping)](#multiple-series-colour-grouping)
+- [Legend inside the panel (legend.position = "inside")](#legend-inside-the-panel-legendposition-inside)
+- [Direct labels at the line ends instead of a legend](#direct-labels-at-the-line-ends-instead-of-a-legend)
+- [Legend from layers (aes(colour = "…"))](#legend-from-layers-aescolour)
+- [Legend in two rows, reversed, one label from the data (guide_legend())](#legend-in-two-rows-reversed-one-label-from-the-data-guidelegend)
 - [Bar chart (stat_count)](#bar-chart-statcount)
 - [Stacked bars (weighted count)](#stacked-bars-weighted-count)
 - [Grouped bars (position dodge)](#grouped-bars-position-dodge)
+- [Variance coloured by sign (scale_fill_manual)](#variance-coloured-by-sign-scalefillmanual)
+- [Waterfall from ymin/ymax (geom_crossbar)](#waterfall-from-yminymax-geomcrossbar)
+- [Same scale across charts: the big unit (geom_blank)](#same-scale-across-charts-the-big-unit-geomblank)
+- [Same scale across charts: the small unit (geom_blank)](#same-scale-across-charts-the-small-unit-geomblank)
 - [Horizontal bar chart (coord_flip)](#horizontal-bar-chart-coordflip)
+- [Actual in front of previous year (width + position_nudge)](#actual-in-front-of-previous-year-width-positionnudge)
 - [Histogram](#histogram)
 - [Density curves](#density-curves)
 - [Notched boxplot](#notched-boxplot)
@@ -45,6 +56,8 @@ See the [guide](guide.md) for the full API.
 - [Wrapped facets (facet_wrap)](#wrapped-facets-facetwrap)
 - [Line over bars (facet row heights)](#line-over-bars-facet-row-heights)
 - [The Power BI look](#the-power-bi-look)
+- [The same columns in the default theme](#the-same-columns-in-the-default-theme)
+- [Business-chart theme (theme_business)](#business-chart-theme-themebusiness)
 - [Text labels](#text-labels)
 - [Repelled labels (ggrepel)](#repelled-labels-ggrepel)
 - [Highlighting (gghighlight)](#highlighting-gghighlight)
@@ -52,6 +65,7 @@ See the [guide](guide.md) for the full API.
 - [Dumbbell — min and max per category](#dumbbell-min-and-max-per-category)
 - [Dumbbell from pre-aggregated data (geom_segment)](#dumbbell-from-pre-aggregated-data-geomsegment)
 - [Point range (mean ± sd)](#point-range-mean-sd)
+- [Six layers (mean, ± sd, best and worst)](#six-layers-mean-sd-best-and-worst)
 - [Dark theme](#dark-theme)
 - [Not yet in ggpbi](#not-yet-in-ggpbi)
 
@@ -249,6 +263,155 @@ ggpbi()
 
 ![Multiple series (colour grouping)](gallery/line-multi.svg)
 
+## Legend inside the panel (legend.position = "inside")
+
+**ggplot2**
+
+```r
+economics_long <- economics |>
+  transmute(date, `Unemployed (k)` = unemploy / 1000, `Savings rate (%)` = psavert) |>
+  pivot_longer(-date, names_to = "series")
+ggplot(economics_long, aes(date, value, colour = series)) +
+  geom_line() +
+  theme_minimal() +
+  theme(legend.position = "inside", legend.position.inside = c(0.55, 1),
+        legend.justification = "top") +
+  labs(x = NULL, y = NULL)
+```
+
+**ggpbi**
+
+```js
+const long = economics.flatMap((d) => [
+  { date: d.date, series: 'Unemployed (k)', value: d.unemploy / 1000 },
+  { date: d.date, series: 'Savings rate (%)', value: d.psavert },
+]);
+ggpbi()
+  .data(long)
+  .aes({ x: 'date', y: 'value', color: 'series' })
+  .geom('line')
+  .legend({ position: 'inside', positionInside: [0.55, 1], justification: 'top' })
+  .theme(themeMinimal())
+  .labels(' ', ' ')
+  .size(640, 360)
+  .renderTo(el);
+```
+
+![Legend inside the panel (legend.position = "inside")](gallery/legend-inside.svg)
+
+> The legend moves into the panel and the panel keeps the full width. `justification` names the corner of the legend box, and without `positionInside` the box sits in that corner of the panel. With `positionInside: [x, y]` (relative, 0–1 from the left and bottom) the corner sits on that point instead. The legend has a background in the paper colour, so lines pass behind it. In Power BI: Legend → Position *Inside the panel*, then **Inside: corner**, and optionally **Inside: x, y**.
+
+## Direct labels at the line ends instead of a legend
+
+**ggplot2**
+
+```r
+ggplot(economics, aes(date)) +
+  geom_line(aes(y = psavert), colour = "#118DFF") +
+  geom_line(aes(y = uempmed), colour = "#E66C37") +
+  geom_text(data = ~ slice_max(.x, date), aes(y = psavert, label = "Savings rate (%)"),
+            colour = "#118DFF", hjust = 0, nudge_x = 60) +
+  geom_text(data = ~ slice_max(.x, date), aes(y = uempmed, label = "Median weeks unemployed"),
+            colour = "#E66C37", hjust = 0, nudge_x = 60) +
+  theme_minimal() +
+  labs(x = NULL, y = NULL)
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(economics)
+  .aes({ x: 'date', y: 'psavert' })
+  .layer({ geom: { type: 'line', color: '#118DFF', endLabel: true, labelTemplate: 'Savings rate (%)' }, aes: { y: 'psavert' } })
+  .layer({ geom: { type: 'line', color: '#E66C37', endLabel: true, labelTemplate: 'Median weeks unemployed' }, aes: { y: 'uempmed' } })
+  .theme(themeMinimal())
+  .labels(' ', ' ')
+  .size(640, 360)
+  .renderTo(el);
+```
+
+![Direct labels at the line ends instead of a legend](gallery/end-labels.svg)
+
+> The other way to name series: no legend box at all. Each line names itself at its end, in its own colour (`endLabel` with a `labelTemplate`). This already existed before the inside legend; it suits a few series in wide data, one layer each. In Power BI: one measure per layer in Y, Layer → **End label** on and **Label template** set to the series name.
+
+## Legend from layers (aes(colour = "…"))
+
+**ggplot2**
+
+```r
+ggplot(sales, aes(reorder(month, monthNo), group = 1)) +
+  geom_line(aes(y = ac, colour = "Actual")) +
+  geom_line(aes(y = py, colour = "Previous year")) +
+  geom_line(aes(y = pl, colour = "Plan"), linetype = "dashed") +
+  scale_colour_manual(values = c(Actual = "#404040", `Previous year` = "#A6A6A6", Plan = "#5B8DB8"),
+                      breaks = c("Actual", "Previous year", "Plan")) +
+  theme_minimal() +
+  theme(legend.position = "inside", legend.justification = "top left") +
+  labs(x = NULL, y = "Sales (k)", colour = NULL)
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(sales)
+  .aes({ x: 'month', y: 'ac' })
+  .layer({ geom: { type: 'line', color: '#404040', legendLabel: 'Actual' }, aes: { y: 'ac' } })
+  .layer({ geom: { type: 'line', color: '#A6A6A6', legendLabel: 'Previous year' }, aes: { y: 'py' } })
+  .layer({ geom: { type: 'line', color: '#5B8DB8', linetype: 'dashed', legendLabel: 'Plan' }, aes: { y: 'pl' } })
+  .legend({ position: 'inside', justification: 'top left' })
+  .theme(themeMinimal())
+  .labels(' ', 'Sales (k)')
+  .size(640, 360)
+  .renderTo(el);
+```
+
+![Legend from layers (aes(colour = "…"))](gallery/layer-legend.svg)
+
+> Three measures, one layer each, each in its own fixed colour — no Color field to make a legend from. ggplot2 maps a constant to colour per layer, `aes(colour = "Plan")`; in ggpbi that is the layer's `legendLabel`. The keys come in layer order, in the layer colour and key shape, and the dashed layer has a dashed key. Two layers with the same label share a key; a layer with no data (a measure blank under the current filter) has none. A Color field, when there is one, makes the legend instead. In Power BI: one measure per layer in Y, Layer → General → **Legend label** on each. `sales` is invented data.
+
+## Legend in two rows, reversed, one label from the data (guide_legend())
+
+**ggplot2**
+
+```r
+plan <- sprintf("Plan (%+.0f%% vs PY)", 100 * (sum(sales$pl) / sum(sales$py) - 1))
+ggplot(sales, aes(reorder(month, monthNo), group = 1)) +
+  geom_line(aes(y = py, colour = "Previous year")) +
+  geom_line(aes(y = pl, colour = plan), linetype = "dashed") +
+  geom_line(aes(y = ac, colour = "Actual")) +
+  scale_colour_manual(values = setNames(c("#A6A6A6", "#5B8DB8", "#404040"), c("Previous year", plan, "Actual")),
+                      breaks = c("Previous year", plan, "Actual")) +
+  guides(colour = guide_legend(nrow = 2, reverse = TRUE)) +
+  theme_minimal() +
+  theme(legend.position = "bottom", legend.justification = "left") +
+  labs(x = NULL, y = "Sales (k)", colour = NULL)
+```
+
+**ggpbi**
+
+```js
+// The plan's growth over the previous year: one value on every row,
+// as a measure in the Tooltips well delivers it in Power BI.
+const growth = sales.reduce((s, d) => s + d.pl, 0) / sales.reduce((s, d) => s + d.py, 0) - 1;
+ggpbi()
+  .data(sales.map(d => ({ ...d, planGrowth: growth })))
+  .aes({ x: 'month', y: 'ac' })
+  .layer({ geom: { type: 'line', color: '#A6A6A6', legendLabel: 'Previous year' }, aes: { y: 'py' } })
+  .layer({ geom: { type: 'line', color: '#5B8DB8', linetype: 'dashed', legendLabel: 'Plan ({planGrowth:+.0%} vs PY)' }, aes: { y: 'pl' } })
+  .layer({ geom: { type: 'line', color: '#404040', legendLabel: 'Actual' }, aes: { y: 'ac' } })
+  .legend({ position: 'bottom', nrow: 2, reverse: true })
+  .theme(themeMinimal())
+  .labels(' ', 'Sales (k)')
+  .size(400, 260)
+  .renderTo(el);
+```
+
+![Legend in two rows, reversed, one label from the data (guide_legend())](gallery/legend-rows.svg)
+
+> A small chart with the legend below it, in two rows instead of one long one: ggplot2's `guides(colour = guide_legend(nrow = 2))`, `.legend({ nrow: 2 })`. ggplot2 fills the grid column by column (`byrow = FALSE`), so the first two keys stand one above the other; the room below the panel grows by the extra row. Actual is drawn last, on top of the others, but listed first: `reverse = TRUE`. The plan's key names its growth over the previous year, taken from the data — `legendLabel: 'Plan ({planGrowth:+.0%} vs PY)'` — so under another filter it reads differently; a label that comes out blank drops its key. In Power BI: three measures in Y, the growth measure in Tooltips, Layer 2 → **Legend label** `Plan ({Plan growth:+.0%} vs PY)`, Legend → Position *Bottom*, **Rows** 2, **Reverse order** on. `sales` is invented data.
+
 ## Bar chart (stat_count)
 
 **ggplot2**
@@ -323,6 +486,128 @@ ggpbi()
 
 ![Grouped bars (position dodge)](gallery/bar-dodge.svg)
 
+## Variance coloured by sign (scale_fill_manual)
+
+**ggplot2**
+
+```r
+sales |>
+  mutate(delta = ac - py, sign = ifelse(delta >= 0, "pos", "neg")) |>
+  ggplot(aes(reorder(month, monthNo), delta, fill = sign)) +
+  geom_col() +
+  scale_fill_manual(values = c(pos = "#8CB400", neg = "#E0301E")) +
+  labs(x = NULL, y = "AC - PY (k)")
+```
+
+**ggpbi**
+
+```js
+const variance = sales.map(d => ({
+  ...d, delta: d.ac - d.py, sign: d.ac >= d.py ? 'pos' : 'neg',
+}));
+ggpbi()
+  .data(variance)
+  .aes({ x: 'month', y: 'delta', fill: 'sign' })
+  .geom('col', { alpha: 1 })
+  .scale({ fill: { values: { pos: '#8CB400', neg: '#E0301E' } } })
+  .theme(themeMinimal())
+  .labels(' ', 'AC - PY (k)')
+  .size(640, 360)
+  .renderTo(el);
+```
+
+![Variance coloured by sign (scale_fill_manual)](gallery/bars-sign.svg)
+
+> Green and red by sign from two general pieces: a field in `fill` and a manual scale that names a colour per level. Levels the scale does not name are drawn grey (ggplot2's `na.value`). In Power BI: month in X, the variance measure in Y and a measure returning "pos" or "neg" in Fill (or a sign column), then Fill scale → Values `pos = #8CB400, neg = #E0301E`. `sales` is invented data.
+
+## Waterfall from ymin/ymax (geom_crossbar)
+
+**ggplot2**
+
+```r
+ggplot(bridge, aes(reorder(step, order), y = end, ymin = start, ymax = end, fill = kind)) +
+  geom_crossbar(width = 0.6, fatten = 0, size = 0) +
+  scale_fill_manual(values = c(total = "#404040", up = "#8CB400", down = "#E0301E")) +
+  labs(x = NULL, y = "Profit (k)")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(bridge)
+  .aes({ x: 'step', y: 'end', ymin: 'start', ymax: 'end', fill: 'kind' })
+  .geom('crossbar', { width: 0.6, fatten: 0, size: 0 })
+  .scale({ fill: { values: { total: '#404040', up: '#8CB400', down: '#E0301E' } } })
+  .theme(themeMinimal())
+  .labels(' ', 'Profit (k)')
+  .legend(false)
+  .size(640, 360)
+  .renderTo(el);
+```
+
+![Waterfall from ymin/ymax (geom_crossbar)](gallery/waterfall.svg)
+
+> A waterfall without a waterfall geom: each bar floats from `ymin` to `ymax` — the running total before and after its step — as a crossbar without a middle line (`fatten = 0`) or outline (`size = 0`). The cumulation lives in the data (`start`, `end` — in R `end = cumsum(delta)`, `start = lag(end, default = 0)`, the totals on zero); the colours come from a fill field and `scale_fill_manual()`. In Power BI: step in X, start and end as two measures in Y, layer type Crossbar, Size 0; kind in Fill and Fill scale → Values. `bridge` is invented data.
+
+## Same scale across charts: the big unit (geom_blank)
+
+**ggplot2**
+
+```r
+ggplot(units, aes(reorder(month, monthNo), north)) +
+  geom_col() +
+  geom_blank(aes(y = scaleMax)) +
+  labs(x = NULL, y = "North (k)")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(units)
+  .aes({ x: 'month', y: 'north' })
+  .geom('col')
+  .layer({ geom: { type: 'blank' }, aes: { y: 'scaleMax' } })
+  .theme(themeMinimal())
+  .labels(' ', 'North (k)')
+  .size(640, 300)
+  .renderTo(el);
+```
+
+![Same scale across charts: the big unit (geom_blank)](gallery/same-scale-north.svg)
+
+> Two charts of the same unit must share one scale (IBCS: identical scale for the same unit). `geom_blank()` draws nothing, but its y trains the scale — the layer behind ggplot2's `expand_limits()`. Both this chart and the next one carry a blank layer at `scaleMax`, the largest month of either unit, so both value axes end at the same number. In Power BI: month in X, the unit's measure and a "scale max" measure in Y (here `Scale max = MAXX(ALLSELECTED(units), MAX(units[north], units[south]))`), layer 2 type Blank (scale only) on Y field 2. The fixed alternative is Y Axis → Max. `units` is invented data.
+
+## Same scale across charts: the small unit (geom_blank)
+
+**ggplot2**
+
+```r
+ggplot(units, aes(reorder(month, monthNo), south)) +
+  geom_col() +
+  geom_blank(aes(y = scaleMax)) +
+  labs(x = NULL, y = "South (k)")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(units)
+  .aes({ x: 'month', y: 'south' })
+  .geom('col')
+  .layer({ geom: { type: 'blank' }, aes: { y: 'scaleMax' } })
+  .theme(themeMinimal())
+  .labels(' ', 'South (k)')
+  .size(640, 300)
+  .renderTo(el);
+```
+
+![Same scale across charts: the small unit (geom_blank)](gallery/same-scale-south.svg)
+
+> The same chart for the small unit. On its own scale its bars would be as tall as the big unit's; on the shared scale they are a quarter as tall, as they should be. Equal pixels per unit also need equally tall charts.
+
 ## Horizontal bar chart (coord_flip)
 
 **ggplot2**
@@ -349,6 +634,37 @@ ggpbi()
 ![Horizontal bar chart (coord_flip)](gallery/col-horizontal.svg)
 
 > ggpbi has no `coord_flip()` — horizontal bars use `orientation: 'y'` instead, like modern ggplot2.
+
+## Actual in front of previous year (width + position_nudge)
+
+**ggplot2**
+
+```r
+ggplot(sales, aes(reorder(month, monthNo))) +
+  geom_col(aes(y = py), width = 0.55, fill = "#A6A6A6",
+           position = position_nudge(x = -0.08)) +
+  geom_col(aes(y = ac), width = 0.55, fill = "#404040",
+           position = position_nudge(x = 0.08)) +
+  labs(x = NULL, y = "Sales (k)")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(sales)
+  .aes({ x: 'month', y: 'ac' })
+  .layer({ geom: { type: 'bar', width: 0.55, position: 'nudge', nudgeX: -0.08, color: '#A6A6A6', alpha: 1 }, aes: { y: 'py' } })
+  .layer({ geom: { type: 'bar', width: 0.55, position: 'nudge', nudgeX: 0.08, color: '#404040', alpha: 1 }, aes: { y: 'ac' } })
+  .theme(themeMinimal())
+  .labels(' ', 'Sales (k)')
+  .size(640, 360)
+  .renderTo(el);
+```
+
+![Actual in front of previous year (width + position_nudge)](gallery/bars-nudge.svg)
+
+> The business-chart pair of columns per month, from two general pieces: a narrower `width` and `position_nudge()`. Each layer moves half the offset to its side, the later layer draws on top. A nudge on a category axis counts in category distances — `0.08` is 8 % of the step from one month to the next — on a time axis in days. In Power BI: previous year and actual as two measures in Y, two Bar layers, each with Width 0.55, Position Nudge and Nudge X −0.08 / 0.08. `sales` is invented data.
 
 ## Histogram
 
@@ -629,6 +945,65 @@ ggpbi()
 
 > Right-hand axis in fixed display units (`0M`, `4M`, `8M`, `12M`), a light horizontal grid, no ticks, no titles, the report font — a native Power BI line chart, built from ggplot2 vocabulary.
 
+## The same columns in the default theme
+
+**ggplot2**
+
+```r
+ggplot(sales, aes(reorder(month, monthNo), ac)) +
+  geom_col() +
+  labs(x = NULL, y = "Sales (k)")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(sales)
+  .aes({ x: 'month', y: 'ac' })
+  .geom('col')
+  .labels(' ', 'Sales (k)')
+  .size(640, 340)
+  .renderTo(el);
+```
+
+![The same columns in the default theme](gallery/business-before.svg)
+
+> The starting point for the next sample: grey panel, grid, a value axis to read the columns from. `sales` is invented data.
+
+## Business-chart theme (theme_business)
+
+**ggplot2**
+
+```r
+ggplot(sales, aes(reorder(month, monthNo), ac, label = ac)) +
+  geom_col(fill = "#404040", width = 0.6) +
+  geom_text(vjust = -0.5) +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.ticks = element_blank(),
+        axis.line.x = element_line(colour = "black"), axis.text.y = element_blank()) +
+  labs(x = NULL, y = NULL)
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(sales)
+  .aes({ x: 'month', y: 'ac', label: 'ac' })
+  .geom('col', { color: '#404040', alpha: 1, width: 0.6 })
+  .geom('text', { dy: '-0.5em' })
+  .scale({ y: { showLabels: false } })
+  .theme(themeBusiness())
+  .labels(' ', ' ')
+  .size(640, 320)
+  .renderTo(el);
+```
+
+![Business-chart theme (theme_business)](gallery/theme-business.svg)
+
+> The Business-chart look from ordinary theme elements: white panel, no grid, no ticks, black ink and a solid category axis line (`axis.line.x`). Values are labelled at the bars, so the y axis drops its labels (`axis.text.y = element_blank()`, a scale setting in ggpbi). ggplot2 has no `theme_business()`; the R code spells it out. In Power BI: Theme → Preset *Business charts*, or the style preset of the same name. `sales` is invented data.
+
 ## Text labels
 
 **ggplot2**
@@ -852,6 +1227,56 @@ ggpbi()
 ![Point range (mean ± sd)](gallery/pointrange.svg)
 
 > Vertical when `ymin`/`ymax` are mapped, horizontal with `xmin`/`xmax`. `size` sets the line width; the dot is `size * fatten` (default 4), like ggplot2. In Power BI: three measures in Y (y1 = centre, y2 = min, y3 = max) — or in X for the horizontal version — and layer type **Point range**.
+
+## Six layers (mean, ± sd, best and worst)
+
+**ggplot2**
+
+```r
+stats <- mtcars |>
+  group_by(cyl = factor(cyl)) |>
+  summarise(mean = mean(mpg), lo = mean - sd(mpg), hi = mean + sd(mpg),
+            min = min(mpg), max = max(mpg))
+ggplot(stats, aes(cyl, group = 1)) +
+  geom_col(aes(y = mean), fill = "#C8C6C4") +
+  geom_line(aes(y = lo), linetype = "dashed", colour = "#8A8886") +
+  geom_line(aes(y = hi), linetype = "dashed", colour = "#8A8886") +
+  geom_point(aes(y = min), colour = "#416B84", size = 3) +
+  geom_point(aes(y = max), colour = "#416B84", size = 3) +
+  geom_line(aes(y = mean), colour = "#416B84")
+```
+
+**ggpbi**
+
+```js
+const stats = Object.values(mtcars.reduce((acc, d) => {
+  const g = acc[d.cyl] ?? (acc[d.cyl] = { cyl: d.cyl, vals: [] });
+  g.vals.push(d.mpg);
+  return acc;
+}, {})).map(g => {
+  const mean = g.vals.reduce((a, b) => a + b, 0) / g.vals.length;
+  const sd = Math.sqrt(g.vals.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (g.vals.length - 1));
+  return { cyl: g.cyl, mean, lo: mean - sd, hi: mean + sd,
+           min: Math.min(...g.vals), max: Math.max(...g.vals) };
+});
+ggpbi()
+  .data(stats)
+  .aes({ x: 'cyl', y: 'mean' })
+  .layer({ geom: { type: 'bar', color: '#C8C6C4' }, aes: { y: 'mean' } })
+  .layer({ geom: { type: 'line', linetype: 'dashed', color: '#8A8886' }, aes: { y: 'lo' } })
+  .layer({ geom: { type: 'line', linetype: 'dashed', color: '#8A8886' }, aes: { y: 'hi' } })
+  .layer({ geom: { type: 'point', size: 5, color: '#416B84' }, aes: { y: 'min' } })
+  .layer({ geom: { type: 'point', size: 5, color: '#416B84' }, aes: { y: 'max' } })
+  .layer({ geom: { type: 'line', size: 2, color: '#416B84' }, aes: { y: 'mean' } })
+  .scale({ x: 'category' })
+  .labels('Cylinders', 'Miles per gallon')
+  .size(640, 400)
+  .renderTo(el);
+```
+
+![Six layers (mean, ± sd, best and worst)](gallery/six-layers.svg)
+
+> Six layers in one visual. In Power BI: five measures in Y, and one layer per mark. The Format Pane offers the cards of layers 1 to 3; set `layer4` to `layer6` with `enabled: true` in the report file (see the [ggpbir reference](ggpbir-reference.md)) or add the fourth `.geom(…)` in the code editor, and their cards appear too.
 
 ## Dark theme
 

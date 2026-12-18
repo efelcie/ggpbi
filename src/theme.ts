@@ -62,6 +62,16 @@ export interface ThemeConfig {
   ticks: boolean;
 
   /**
+   * A line along the x axis, at the panel's bottom edge, in the ink colour
+   * (ggplot2 `axis.line.x = element_line()`). Default false, as in
+   * theme_grey().
+   */
+  axisLineX: boolean;
+
+  /** A line along the y axis (ggplot2 `axis.line.y`). Default false. */
+  axisLineY: boolean;
+
+  /**
    * Font family for every text (ggplot2 `base_family`). Default: Power
    * BI's own Segoe UI stack, so the chart reads like the report around it.
    */
@@ -122,6 +132,8 @@ export interface ResolvedTheme {
   gridY: boolean;
   gridMinor: boolean;
   ticks: boolean;
+  axisLineX: boolean;
+  axisLineY: boolean;
   fontFamily: string;
 }
 
@@ -161,6 +173,8 @@ const DEFAULT_CONFIG: ThemeConfig = {
   gridY: true,
   gridMinor: true,
   ticks: true,
+  axisLineX: false,
+  axisLineY: false,
   fontFamily: DEFAULT_FONT_FAMILY,
 };
 
@@ -234,6 +248,8 @@ export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
     gridY: c.gridY,
     gridMinor: c.gridMinor,
     ticks: c.ticks,
+    axisLineX: c.axisLineX,
+    axisLineY: c.axisLineY,
     fontFamily: c.fontFamily || DEFAULT_FONT_FAMILY,
   };
 }
@@ -285,6 +301,34 @@ export const GREY_DEFAULTS = {
 /** Minimal theme: white background, light grey grid. */
 export function themeMinimal(baseSize = 11): Partial<ThemeConfig> {
   return { baseSize, panelFill: '#ffffff', gridColor: '#e0e0e0', ink: '#333333' };
+}
+
+/**
+ * Business-chart theme based on ISO 24896 and IBCS 2.0
+ * (docs/business-charts.md), built from ordinary theme elements: white
+ * panel, no grid, no ticks, black ink and a solid category axis line
+ * (`axis.line.x`). ggplot2 has no such theme; its equivalent is
+ *
+ *   theme_minimal() + theme(panel.grid = element_blank(),
+ *     axis.ticks = element_blank(), axis.line.x = element_line())
+ *
+ * The rest of a business chart stays in the general pieces: value labels
+ * with geom_text, a zero line with geom_hline(yintercept = 0), the unit in
+ * the axis title or labelUnit, colours with scale_fill_manual().
+ */
+export function themeBusiness(baseSize = 11): Partial<ThemeConfig> {
+  return {
+    baseSize,
+    panelFill: '#ffffff',
+    gridColor: '#ffffff',
+    ink: '#000000',
+    paper: '#ffffff',
+    gridX: false,
+    gridY: false,
+    gridMinor: false,
+    ticks: false,
+    axisLineX: true,
+  };
 }
 
 /** Dark theme. */

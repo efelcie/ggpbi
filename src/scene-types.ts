@@ -150,6 +150,8 @@ export interface PanelSharedState {
   repelAnchors: Array<{ x: number; y: number }>;
   /** How marks write their values into their accessible names. */
   valueText?: MarkValueText;
+  /** The fill scale (aes.fill): bars fill by it when the fill aesthetic is mapped. */
+  fillScale?: (level: string) => string;
 }
 
 /** One axis's value as a mark's accessible name reads it. */

@@ -14,5 +14,7 @@ export { vlineToScene } from './vline';
 export { ablineToScene } from './abline';
 export { segmentsToScene } from './segment';
 export { pointrangeToScene } from './pointrange';
+export { rangeToScene } from './range';
+export { blankToScene } from './blank';
 export { sceneBuilders, type SceneBuilder } from './registry';
 export { filterNA } from './util';

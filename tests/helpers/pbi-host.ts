@@ -28,7 +28,8 @@ function rolesOf(role: string | string[]): Record<string, boolean> {
 export interface HarnessMeasure {
   name: string;
   role?: string;
-  values: Array<number | null>;
+  /** Numbers, or text for a text measure (a label in Tooltips). */
+  values: Array<number | string | null>;
   /** Series group (a value of the Color field) when Color arrives as grouped series. */
   group?: string;
 }

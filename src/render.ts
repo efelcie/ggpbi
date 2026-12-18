@@ -8,7 +8,7 @@ import { layoutFacetGrid, facetDims, parseRowAxes } from './facet-layout';
 import { Tooltip, attachTooltip, attachPbiTooltip } from './tooltip';
 import { Selection } from './selection';
 import { inferScaleLevel } from './auto-geom';
-import { renderLegend } from './legend';
+import { renderLegend, resolveJustification, legendContentSize, legendGridOf } from './legend';
 import { renderPanel } from './panel';
 import { renderCodeView } from './code-view';
 import { markRows, RowIndex, sourceRowsOf, type SelectBy, type SeriesAes } from './mark-rows';
@@ -70,12 +70,13 @@ function wireGroupToggles(
       });
   };
 
-  // Legend entries → all rows of that colour group
-  if (spec.aes.color) {
-    const colorField = spec.aes.color;
-    wire(svg.selectAll('.ggpbi-legend-entry'), (el) => {
+  // Legend entries → all rows of that colour (or fill) group
+  for (const aes of ['color', 'fill'] as const) {
+    const field = spec.aes[aes];
+    if (!field) continue;
+    wire(svg.selectAll(`.ggpbi-legend[data-aes="${aes}"] .ggpbi-legend-entry`), (el) => {
       const label = el.getAttribute('data-label');
-      return label == null ? [] : data.filter(d => String(d[colorField]) === label);
+      return label == null ? [] : data.filter(d => String(d[field]) === label);
     });
   }
 
@@ -422,26 +423,20 @@ function renderFaceted(
     const ext = boundExtent(bindings, layerGeoms, axis, false)
       ?? boundExtent(cells.flatMap(cell => cell.layerData), cells.flatMap(() => geoms), axis, false)
       ?? [0, 1];
+    // Bars and areas stand on zero: the baseline joins the domain before the
+    // one expansion and stays on the panel edge, as in the unfaceted pipeline.
+    const onZero = type !== 'log' && bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis)
+      && pts.some(p => !isMissingValue(p[axis]) && Number.isFinite(Number(p[axis]))));
+    const trained: [number, number] = onZero ? [Math.min(ext[0], 0), Math.max(ext[1], 0)] : ext;
     // A single value has no extent; widen it so the panel still has an axis.
-    const domain: [number, number] = ext[0] === ext[1]
-      ? [ext[0] - (Math.abs(ext[0]) || 1) * 0.5, ext[1] + (Math.abs(ext[1]) || 1) * 0.5]
-      : ext;
+    const domain: [number, number] = trained[0] === trained[1]
+      ? [trained[0] - (Math.abs(trained[0]) || 1) * 0.5, trained[1] + (Math.abs(trained[1]) || 1) * 0.5]
+      : trained;
     const scale = freshContinuous(type).domain(domain).range(range);
     // A fixed x expansion (halfStep, none) replaces the geoms' room.
     const expand = axis === 'x' ? cfg.expand : undefined;
     applyExpandAndLimits(scale, type, cfg, padPx, expand,
-      isFixedExpand(expand) ? bindings.flatMap(pts => pts.map(p => p.x)) : undefined);
-    // Bars and areas stand on zero: the baseline joins the domain without
-    // expansion below it, as in the unfaceted pipeline.
-    const onZero = bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis)
-      && pts.some(p => !isMissingValue(p[axis]) && Number.isFinite(Number(p[axis]))));
-    if (onZero && type !== 'log') {
-      const [d0, d1] = scale.domain() as [number, number];
-      scale.domain([
-        cfg.min !== undefined ? d0 : ext[0] >= 0 ? 0 : Math.min(d0, 0),
-        cfg.max !== undefined ? d1 : ext[1] <= 0 ? 0 : Math.max(d1, 0),
-      ]);
-    }
+      isFixedExpand(expand) ? bindings.flatMap(pts => pts.map(p => p.x)) : undefined, onZero);
     return scale;
   };
 
@@ -576,7 +571,7 @@ function renderFaceted(
       panelG, svg, innerWidth: pos.width, innerHeight: pos.height,
       xScale: makeXScale(cell, [0, pos.width]),
       yScale: makeYScale(cell, [pos.height, 0]),
-      theme, colorScale: scales.color, colorScaleBase: scales.colorBase,
+      theme, colorScale: scales.color, colorScaleBase: scales.colorBase, fillScale: scales.fill,
       geoms, layerData: cell.layerData,
       clipSuffix: `facet-${pos.r}-${pos.c}`,
       xLabelFormat: xCfg.labels,
@@ -601,6 +596,7 @@ function renderLabelsAndLegend(
 ): void {
   const { spec, theme, layout, legend } = built;
   const { innerWidth, innerHeight } = layout;
+  const legendRoom = layout.legendRoom ?? { top: 0, right: legend.width, bottom: 0, left: 0 };
 
   // Subtitle: what the plot actually does, above the panel. Resolved in
   // buildPlot (explicit string, or generated for 'auto'/'always').
@@ -620,7 +616,7 @@ function renderLabelsAndLegend(
     g.append('text')
       .attr('class', 'ggpbi-axis-label-x')
       .attr('x', innerWidth / 2)
-      .attr('y', innerHeight + layout.margin.bottom - theme.axisTitleMargin)
+      .attr('y', innerHeight + layout.margin.bottom - legendRoom.bottom - theme.axisTitleMargin)
       .attr('text-anchor', 'middle')
       .attr('font-size', `${theme.axisTitleSize}px`)
       .attr('fill', theme.ink)
@@ -630,7 +626,7 @@ function renderLabelsAndLegend(
   // A right-hand y axis (ggplot2 position = "right") puts its title on the
   // right, reading top to bottom like axis.title.y.right.
   const yRight = parseScaleConfig(spec.scales?.y).position === 'right';
-  const rightAxisRoom = yRight ? layout.margin.right - legend.width - theme.halfLine * 2 : 0;
+  const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - theme.halfLine * 2 : 0;
   if (spec.yLabel && !isBlankLabel(spec.yLabel)) {
     const title = g.append('text')
       .attr('class', 'ggpbi-axis-label-y')
@@ -646,14 +642,55 @@ function renderLabelsAndLegend(
     } else {
       title.attr('transform', 'rotate(-90)')
         .attr('x', -innerHeight / 2)
-        .attr('y', -layout.margin.left + theme.axisTitleSize + theme.axisTitleMargin);
+        .attr('y', -(layout.margin.left - legendRoom.left) + theme.axisTitleSize + theme.axisTitleMargin);
     }
   }
 
   const showLegend = spec.showLegend !== false;
-  if (showLegend && legend.entries.length > 0 && spec.aes.color) {
-    // Past the right-hand axis when there is one.
-    renderLegend(g, legend.entries, spec.aes.color, spec.layers.map(l => l.geom), theme, innerWidth + rightAxisRoom);
+  // A legend from layer labels has an empty title: drawn without one.
+  const legendTitle = legend.title ?? spec.aes.color;
+  if (showLegend && legend.entries.length > 0 && legendTitle !== undefined) {
+    const title = legendTitle;
+    const geoms = spec.layers.map(l => l.geom);
+    const aes = legend.aes ?? 'color';
+    const side = spec.legendPosition ?? 'right';
+    // guide_legend(nrow, ncol, byrow): the same grid for every guide.
+    const grid = legendGridOf(spec);
+    if (side === 'right') {
+      // Past the right-hand axis when there is one.
+      const height = renderLegend(g, legend.entries, title, geoms, theme, innerWidth + rightAxisRoom, { aes, grid });
+      // A Fill guide for another field than Color goes underneath.
+      if (legend.fill && legend.fill.entries.length > 0) {
+        renderLegend(g, legend.fill.entries, legend.fill.title, geoms, theme, innerWidth + rightAxisRoom,
+          { aes: 'fill', grid, offsetY: height + theme.legendTextSize });
+      }
+    } else if (side === 'left') {
+      renderLegend(g, legend.entries, title, geoms, theme, innerWidth,
+        { aes, grid, at: { x: -layout.margin.left + theme.halfLine * 2, y: 0 } });
+    } else if (side === 'top' || side === 'bottom') {
+      // A row of keys (or nrow rows), left-aligned with the panel, in the
+      // room the layout kept above the panel (and subtitle) or below the
+      // x title.
+      const y = side === 'top'
+        ? -layout.margin.top + theme.halfLine * 2
+        : innerHeight + layout.margin.bottom - legendRoom.bottom;
+      renderLegend(g, legend.entries, title, geoms, theme, innerWidth,
+        { aes, grid, direction: 'horizontal', at: { x: 0, y } });
+    } else {
+      // Inside the panel (ggplot2 legend.position = "inside"): the box's
+      // justification point sits on the anchor, legend.position.inside or
+      // the justification itself; legend.background keeps marks behind it.
+      const [jx, jy] = resolveJustification(spec.legendJustification);
+      const [ax, ay] = spec.legendPositionInside ?? [jx, jy];
+      const size = legendContentSize(legend.entries, title, theme, 'vertical', grid);
+      const pad = theme.halfLine;
+      const boxW = size.width + pad * 2;
+      const boxH = size.height + pad * 2;
+      const left = ax * innerWidth - jx * boxW;
+      const top = (1 - ay) * innerHeight - (1 - jy) * boxH;
+      renderLegend(g, legend.entries, title, geoms, theme, innerWidth,
+        { aes, grid, at: { x: left + pad, y: top + pad }, background: true });
+    }
   }
 }
 
@@ -702,6 +739,7 @@ export function renderWithState(
       theme: built.theme,
       colorScale: built.scales.color,
       colorScaleBase: built.scales.colorBase,
+      fillScale: built.scales.fill,
       geoms: built.spec.layers.map(l => l.geom),
       layerData: built.layers.map(l => l.data),
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,
