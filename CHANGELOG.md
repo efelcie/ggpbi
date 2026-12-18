@@ -1,5 +1,141 @@
 # ggpbi Development Log
 
+## 2026-12-18 - v0.11.0
+
+- **Labels at the data** (IBCS SI 3.1, UN 2.3): a text layer stacks like
+  its bars — `position: 'stack'` (or `'fill'`) with `stackVjust` puts
+  each label at that share of its segment, ggplot2
+  `geom_text(position = position_stack(vjust = 0.5))`; 0 the lower edge,
+  1 the upper (default). The text rows stack exactly like the bar rows
+  (category, group order, negatives below zero); labels and `{y}` show
+  the value, not the stack position; blank values draw nothing and stay
+  out of the stack. `position: 'dodge'` puts labels over dodged bars
+  across the layer's `width` (`position_dodge(width = 0.9)`).
+- On a stacked text layer `nudgeX` / `nudgeY` move the labels after
+  stacking — series names beside the last column instead of a legend
+  (ggpp `position_stacknudge(x =)`); a category axis widens its outer
+  padding so labels past the last band stay in the panel.
+- A colour set on a text layer wins over a Color mapping, as a ggplot2
+  parameter overrides the aesthetic.
+- Power BI: Text layers show **Place in segment** with Position Stacked
+  / Fill, **Width** with Dodge, **Nudge X / Y** with Stacked / Fill.
+  R code view writes and reads `position_stack(vjust =)`,
+  `position_fill(vjust =)`, `position_dodge(width =)` (text) and
+  `ggpp::position_stacknudge(vjust =, x =, y =)`; the code editor writes
+  `stackVjust` back to the pane.
+- **Fixed: position_nudge on a continuous axis** grew the axis far beyond
+  the nudge — the room was the nudge over the *layer's own* data span,
+  so a filtered label layer (two bars' worth of values) nudged by 0.5
+  stretched −7 … 13 to −10 … 20, and two such layers shrank the bars to
+  a tenth. The scale now trains on the nudged positions, as ggplot2's
+  does.
+- **Room for text by justification**: a text layer no longer pads a
+  continuous axis by 2 em at both ends. Each label reaches out by its
+  estimated width on the side its `hjust` puts it (and its height by
+  `vjust`), and the axis widens only by what reaches past the data.
+  Visible in the gallery: the *table with a bar column* numbers now end
+  at the right of their column (as in ggplot2); the *Business-chart theme* sample's
+  top value label no longer touches the panel edge.
+- New gallery sample **Stacked columns with labels at the data**:
+  values centred in grey segments, totals above, series names beside the
+  last column, no legend, no y labels; invented `revenueMix`. Demo page
+  *Gallery: Labels & Highlight*, with `Stats[Mix total]` and
+  `Stats[Mix last]`.
+- **Reference lines from the data**: `xintercept` / `yintercept` as
+  aesthetics, ggplot2 `geom_vline(aes(xintercept = f))` /
+  `geom_hline(aes(yintercept = f))` — `.layer({ geom: { type: 'vline' },
+  aes: { xintercept: 'f' } })`. One line per row with a value, so facets
+  split them: a target line per facet, or a line in only the facet that
+  has the layer's rows. Identical positions in a panel draw one line
+  (ggplot2 draws `unique()` rows); rows without a value drop with the
+  usual console warning (`naRm` silences it). The field trains its
+  position scale, as in ggplot2. Fixed `xintercept` / `yintercept`
+  options are unchanged: every panel, no scale training (ggplot2 does
+  train on them; saved charts keep their axes). Lines stay inert — no
+  selection, no tooltip.
+- Power BI: layer types **Vertical line** (at the layer's X field) and
+  **Horizontal line** (at its Y field); Line type now shows for them. The
+  X well takes **four** measures (was three) and X field offers *4. X
+  field*. The Reference Lines card is unchanged.
+- Code views: `geom_vline(aes(xintercept = field))` and
+  `.geom('vline', { aes: { xintercept: 'field' } })`, written with the
+  field's well name and read back; `aes(xintercept = 0)` in R points to
+  the fixed spelling `geom_vline(xintercept = 0)`. Editor completions
+  know `xintercept` / `yintercept`.
+- The **table with a bar column** sample draws the zero line in the
+  bar column only: `geom_vline(data = ~ subset(.x, column == "ΔPL bar"),
+  aes(xintercept = zero))`; on the demo page a Vertical line layer at the
+  new measure `Stats[Table zero line]` (X field 4).
+- New gallery sample **Table with a bar column (facets as columns)**
+  (IBCS CO 4.4, UN 4.1): AC | PL | ΔPL right-aligned as text plus a ΔPL
+  column of green/red bars, one facet per table column with free x
+  scales, the strips as headers, column widths `1,1,1,3`, regions top to
+  bottom. Invented long table `regionTable` (the `regions` figures
+  reshaped); also on the demo page *Gallery: Tables*, beside the text
+  table, with the text measure `Stats[Table bar label]`.
+- **X field per layer** in Power BI, the twin of Y field: Layer →
+  General → **X field** (*Auto*, *1.* … *3. X field*) gives a layer one of
+  the X well's measures as its x (ggplot2 `aes(x =)` per layer). Auto
+  keeps the first measure; segment ends and ranges still take the others.
+- **Facet column widths**, the mirror of row heights: `.facet({ widths:
+  [1, 1, 1, 3] })`, ggh4x `force_panelsizes(cols = c(1, 1, 1, 3))`.
+  Recycled over the columns of a `facet_grid` or a `facet_wrap` grid.
+  Facets (Small Multiples) → **Column widths** (text, e.g. `1,1,1,3`).
+  The R code view writes rows and cols in one `force_panelsizes()` call
+  and reads either back; the code view edits write back to the pane.
+- The R code view reads the `vars()` spelling of facets:
+  `facet_grid(rows = vars(a), cols = vars(b))`, `facet_wrap(vars(g))`.
+- **Fix: positions mapped by a layer only.** `aes(y = region)` with
+  `geom_text(aes(x = ...))` and `geom_col(aes(x = ...))` drew every bar
+  at `x="NaN"`: without a plot-level x the pipeline gave the chart a
+  single-category pseudo x and typed the scale from it. Now the first
+  layer's field types the axis, and a scale trains on every field mapped
+  to it — the plot's and each layer's, on x as on y (x used to take only
+  the plot's field). Faceted panels train both axes on their layers'
+  bound values, so free x and free y scales work with layer-level
+  positions for every geom. Bar orientation is inferred per layer. A
+  blank layer's own x now widens the x axis like its y the y axis. A
+  field that only some rows of a long table hold no longer fails the
+  "field not found" check.
+- **A single value on a continuous axis** spans the value ± 0.05, as in
+  ggplot2 (`scales::expand_range()`, `zero_width = 1`): the value sits in
+  the middle of the panel. Free facet panels used to widen it by half its
+  size.
+- New gallery sample **Text table (cross of two discrete scales)** on
+  the invented `regions` table (five regions × AC, PL, ΔPL): right-aligned
+  numbers (`hjust = 1`, `position_nudge(x = 0.2)`), headers on top,
+  regions top to bottom, a signed variance coloured green/red through a
+  `sign` field and `scale_colour_manual()`. Also on the new demo page
+  *Gallery: Tables*, with the text measure `Stats[Table label]` (Power
+  BI takes one Label field per visual, so the measure formats each
+  figure; the variance gets `+` or the minus U+2212).
+- **Text justification**, ggplot2 `geom_text(hjust =, vjust =)`: numeric
+  `hjust` / `vjust` on text layers besides `'inward'`. 0, 0.5 and 1 are
+  exact (the text starts, centres or ends on its position); values in
+  between or outside shift the label by its estimated width (0.6 em per
+  character), as the inward and overlap checks already estimate it.
+  Right-aligned numbers in a column: `hjust: 1` with
+  `position_nudge(x = 0.4)` into the band. Layer → Position →
+  **Horizontal justification** (Left / Centre / Right / Inward) and
+  **Vertical justification** (Bottom / Middle / Top / Inward); `repel`
+  ignores both. Both code views read and write them.
+- **Signed numbers** documented and tested: `labelTemplate:
+  '{label:+,.0f}'`, R `scales::label_number(style_positive = "plus")`,
+  gives `+13` and `−7` (d3 writes the typographic minus U+2212).
+- **X axis at the top**, ggplot2 `scale_x_discrete(position = "top")`:
+  X Axis → **Position** *Bottom* / *Top* (`.scale({ x: { position:
+  'top' } })`). Labels, ticks, the axis title and an x axis line move
+  above the panel; a subtitle and a top legend stay above them. With
+  facets the axis sits above the top panel of each column, outside its
+  strip; a free x scale gives every row one.
+- **Reverse order of a discrete axis**, ggplot2 `scale_y_discrete(limits
+  = rev)`: X Axis / Y Axis → **Reverse order** (`.scale({ y: { reverse:
+  true } })`). A discrete y puts the first level (in data order) at the
+  bottom; reversed it is at the top. Bars inside a band, the legend and
+  axis-label selection keep their order; facets reverse every panel. The
+  R code view now writes `scale_x_discrete()` / `scale_y_discrete()` for
+  a discrete axis.
+
 ## 2026-12-18 - v0.10.0
 
 - **Business charts**: a theme preset for management reports, based on

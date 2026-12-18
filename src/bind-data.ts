@@ -23,6 +23,9 @@ export interface BoundPoint {
   xmax?: any;
   ymin?: any;
   ymax?: any;
+  /** Reference line positions (geom_vline / geom_hline aesthetics). */
+  xintercept?: any;
+  yintercept?: any;
   /** Original data point for tooltips etc. */
   datum: DataPoint;
 }
@@ -44,13 +47,15 @@ export function validateAes(data: DataPoint[], aes: AesMapping, geomTypes?: stri
   const sample = data[0];
   if (!sample) return; // empty data is handled elsewhere
 
-  if (aes.x && !(aes.x in sample)) {
-    const available = Object.keys(sample).join(', ');
-    throw new Error(`ggpbi: field "${aes.x}" not found in data. Available: ${available}`);
+  // A long table need not hold every field in every row (text rows without
+  // the bar value, bar rows without the label): any row will do.
+  const missing = (field: string) => !data.some(d => field in d);
+  const available = () => [...new Set(data.flatMap(d => Object.keys(d)))].join(', ');
+  if (aes.x && missing(aes.x)) {
+    throw new Error(`ggpbi: field "${aes.x}" not found in data. Available: ${available()}`);
   }
-  if (!(aes.y in sample)) {
-    const available = Object.keys(sample).join(', ');
-    throw new Error(`ggpbi: field "${aes.y}" not found in data. Available: ${available}`);
+  if (missing(aes.y)) {
+    throw new Error(`ggpbi: field "${aes.y}" not found in data. Available: ${available()}`);
   }
 }
 
@@ -80,6 +85,8 @@ export function bindData(data: DataPoint[], aes: AesMapping): BoundPoint[] {
     if (aes.xmax) bound.xmax = datum[aes.xmax];
     if (aes.ymin) bound.ymin = datum[aes.ymin];
     if (aes.ymax) bound.ymax = datum[aes.ymax];
+    if (aes.xintercept) bound.xintercept = datum[aes.xintercept];
+    if (aes.yintercept) bound.yintercept = datum[aes.yintercept];
 
     return bound;
   });

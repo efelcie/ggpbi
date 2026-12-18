@@ -270,10 +270,14 @@ class Parser {
           this.expect(')');
           return { call: { fn: 'aes', args, line: t.line } };
         }
-        // position = position_nudge(x = 0.2, y = 0) — the one position
-        // that carries parameters the layer card has slots for — and
+        // facet_grid(cols = vars(g)) — the tidy-eval spelling of a facet
+        // field; position = position_nudge(x = 0.2, y = 0),
+        // position_stack(vjust = 0.5), position_fill(vjust =),
+        // position_dodge(width =) and ggpp::position_stacknudge(vjust =,
+        // x =, y =) — the positions whose parameters the
+        // layer card has slots for — and
         // guides(colour = guide_legend(nrow = 2)), the legend's key layout.
-        if (t.text === 'position_nudge' || t.text === 'guide_legend' || t.text === 'guide_colourbar' || t.text === 'guide_colorbar') {
+        if (t.text === 'vars' || /^(?:ggpp::)?position_(nudge|stack|fill|dodge2?|stacknudge|fillnudge)$/.test(t.text) || t.text === 'guide_legend' || t.text === 'guide_colourbar' || t.text === 'guide_colorbar') {
           this.next(); // (
           const args: RArg[] = [];
           if (this.peek()?.text !== ')') {
@@ -333,18 +337,37 @@ function mapAes(call: RCall): Record<string, unknown> {
 }
 
 /**
- * A layer's aes(colour = "Plan"): a constant mapped to colour, the layer's
- * legend label. Other per-layer aesthetics have no ggpbi home yet.
+ * A layer's aes(): a constant mapped to colour, aes(colour = "Plan") — the
+ * layer's legend label — and on geom_vline / geom_hline the line's
+ * position field, aes(xintercept = zero) / aes(yintercept = target).
+ * Other per-layer aesthetics have no ggpbi home yet.
  */
-function layerLegendLabel(call: RCall): string {
-  const [arg, extra] = call.args;
-  if (!arg || extra || (arg.name !== 'colour' && arg.name !== 'color') || typeof arg.value !== 'string') {
-    throw new ParseError(
-      'per-layer aes() takes only a constant colour, aes(colour = "Label") — move other aesthetics to the top-level aes()',
-      (arg ?? { line: call.line }).line,
-    );
+function layerAes(fn: string, call: RCall): Record<string, unknown> {
+  const intercept = fn === 'geom_vline' ? 'xintercept' : fn === 'geom_hline' ? 'yintercept' : undefined;
+  const out: Record<string, unknown> = {};
+  if (call.args.length === 0) throw new ParseError('empty aes()', call.line);
+  for (const arg of call.args) {
+    if ((arg.name === 'colour' || arg.name === 'color') && typeof arg.value === 'string') {
+      out.legendLabel = arg.value;
+    } else if (intercept && arg.name === intercept) {
+      const v = arg.value;
+      if (!v || typeof v !== 'object' || !('symbol' in v)) {
+        throw new ParseError(
+          `aes(${intercept} = …) takes a field; for a line at a fixed position write ${fn}(${intercept} = 0)`,
+          arg.line,
+        );
+      }
+      out.aes = { [intercept]: v.symbol };
+    } else {
+      throw new ParseError(
+        intercept
+          ? `per-layer aes() takes ${intercept} = field and a constant colour, aes(colour = "Label") — move other aesthetics to the top-level aes()`
+          : 'per-layer aes() takes only a constant colour, aes(colour = "Label") — move other aesthetics to the top-level aes()',
+        arg.line,
+      );
+    }
   }
-  return arg.value;
+  return out;
 }
 
 /**
@@ -419,7 +442,7 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
     if (arg.name === null) {
       const v = arg.value;
       if (v !== null && typeof v === 'object' && 'call' in v && v.call.fn === 'aes') {
-        opts.legendLabel = layerLegendLabel(v.call);
+        Object.assign(opts, layerAes(call.fn, v.call));
         continue;
       }
       throw new ParseError(`${call.fn}() takes named arguments only in this dialect`, arg.line);
@@ -442,6 +465,52 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
           throw new ParseError('position_nudge() takes numbers x = and y =', a.line);
         }
         opts[axis === 'x' ? 'nudgeX' : 'nudgeY'] = a.value;
+      }
+      continue;
+    }
+    // position_stack(vjust =) / position_fill(vjust =): the label's place
+    // in its segment; position_dodge(width =): on text, the width of the
+    // bars the labels dodge over.
+    // ggpp::position_stacknudge(vjust =, x =, y =): stacked text moved
+    // after stacking — on a text layer, stack plus nudgeX / nudgeY.
+    if (key === 'position' && value !== null && typeof value === 'object'
+      && 'call' in value && /^(?:ggpp::)?position_(stack|fill)nudge$/.test(value.call.fn)) {
+      if (type !== 'text') {
+        throw new ParseError(`${value.call.fn}() is read on geom_text only`, arg.line);
+      }
+      opts.position = /stacknudge$/.test(value.call.fn) ? 'stack' : 'fill';
+      for (const a of value.call.args) {
+        if (typeof a.value !== 'number' || !['vjust', 'x', 'y'].includes(a.name ?? '')) {
+          throw new ParseError(`${value.call.fn}() takes numbers vjust =, x = and y =`, a.line);
+        }
+        opts[a.name === 'vjust' ? 'stackVjust' : a.name === 'x' ? 'nudgeX' : 'nudgeY'] = a.value;
+      }
+      continue;
+    }
+    if (key === 'position' && value !== null && typeof value === 'object'
+      && 'call' in value && /^position_(stack|fill|dodge2?)$/.test(value.call.fn)) {
+      const fn = value.call.fn;
+      opts.position = fn.slice('position_'.length);
+      const isText = type === 'text';
+      for (const a of value.call.args) {
+        if ((fn === 'position_stack' || fn === 'position_fill')
+          && a.name === 'vjust' && typeof a.value === 'number') {
+          opts.stackVjust = a.value;
+        } else if (fn.startsWith('position_dodge') && a.name === 'width' && typeof a.value === 'number') {
+          // Bars dodge across their own width: position_dodge(width = 0.9)
+          // is the default there; any other width is the bars' width =.
+          if (isText) opts.width = a.value;
+          else if (a.value !== 0.9) {
+            throw new ParseError(`${fn}(width = ${a.value}) is read on geom_text — set a bar's width with width =`, a.line);
+          }
+        } else {
+          throw new ParseError(
+            fn.startsWith('position_dodge')
+              ? `${fn}() takes width = only`
+              : `${fn}() takes vjust = only`,
+            a.line,
+          );
+        }
       }
       continue;
     }
@@ -468,7 +537,7 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
 }
 
 function mapScale(call: RCall, patch: CodePatch): void {
-  const m = /^scale_([xy])_(log10|continuous|sqrt)$/.exec(call.fn)!;
+  const m = /^scale_([xy])_(log10|continuous|sqrt|discrete)$/.exec(call.fn)!;
   const axis = m[1] as 'x' | 'y';
   const kind = m[2];
   const cfg: Record<string, unknown> = {};
@@ -478,6 +547,8 @@ function mapScale(call: RCall, patch: CodePatch): void {
     if (arg.name === null) throw new ParseError(`${call.fn}() takes named arguments`, arg.line);
     if (arg.name === 'limits') {
       const v = arg.value;
+      // limits = rev: the levels of a discrete scale in reverse order.
+      if (v && typeof v === 'object' && 'symbol' in v && v.symbol === 'rev') { cfg.reverse = true; continue; }
       if (!Array.isArray(v) || v.length !== 2) throw new ParseError('limits needs c(min, max)', arg.line);
       if (v[0] !== undefined && v[0] !== null) cfg.min = v[0];
       if (v[1] !== undefined && v[1] !== null) cfg.max = v[1];
@@ -537,19 +608,21 @@ function mapManualScale(call: RCall, key: 'color' | 'fill', patch: CodePatch): v
 }
 
 /**
- * ggh4x::force_panelsizes(rows = c(4, 1)) — relative row heights, the
- * facet's `heights`. Only `rows` has a ggpbi counterpart.
+ * ggh4x::force_panelsizes(rows = c(4, 1), cols = c(1, 3)) — relative row
+ * heights and column widths, the facet's `heights` and `widths`. Only
+ * `rows` and `cols` have a ggpbi counterpart.
  */
 function mapPanelSizes(call: RCall, patch: CodePatch): void {
   for (const arg of call.args) {
-    if (arg.name !== 'rows') {
-      throw new ParseError(`force_panelsizes(${arg.name ?? '…'} = …) is not supported — only rows = c(…)`, arg.line);
+    if (arg.name !== 'rows' && arg.name !== 'cols') {
+      throw new ParseError(`force_panelsizes(${arg.name ?? '…'} = …) is not supported — only rows = c(…) and cols = c(…)`, arg.line);
     }
     const v = Array.isArray(arg.value) ? arg.value : [arg.value];
     if (v.length === 0 || !v.every(h => typeof h === 'number' && h > 0)) {
-      throw new ParseError('rows needs positive numbers, e.g. c(4, 1)', arg.line);
+      throw new ParseError(`${arg.name} needs positive numbers, e.g. c(4, 1)`, arg.line);
     }
-    patch.facet = { ...(patch.facet ?? {}), heights: v as number[] };
+    const key = arg.name === 'rows' ? 'heights' : 'widths';
+    patch.facet = { ...(patch.facet ?? {}), [key]: v as number[] };
   }
 }
 
@@ -557,9 +630,30 @@ function mapFacet(call: RCall, patch: CodePatch): void {
   const facet: Record<string, unknown> = {};
   for (const arg of call.args) {
     const v = arg.value;
+    // facet_grid(rows = vars(a), cols = vars(b)) and facet_wrap(vars(g)):
+    // the field inside vars() is the formula's side.
+    const varsField = (): string | undefined => {
+      if (!(v && typeof v === 'object' && 'call' in v) || v.call.fn !== 'vars') return undefined;
+      const inner = v.call.args.map(a => a.value);
+      const field = inner.length === 1 && inner[0] && typeof inner[0] === 'object' && 'symbol' in inner[0]
+        ? inner[0].symbol
+        : typeof inner[0] === 'string' && inner.length === 1 ? inner[0] : undefined;
+      if (!field) throw new ParseError('vars() takes one field, e.g. vars(region)', arg.line);
+      return field;
+    };
+    if ((arg.name === 'rows' || arg.name === 'cols') && call.fn === 'facet_grid') {
+      const field = varsField();
+      if (!field) throw new ParseError(`${arg.name} = vars(field) expected`, arg.line);
+      facet[arg.name === 'rows' ? 'row' : 'col'] = field;
+      continue;
+    }
+    if ((arg.name === null || arg.name === 'facets') && call.fn === 'facet_wrap' && varsField()) {
+      facet.wrap = varsField();
+      continue;
+    }
     if (arg.name === null) {
       if (!(v && typeof v === 'object' && 'formula' in v)) {
-        throw new ParseError(`${call.fn}() expects a ~ formula`, arg.line);
+        throw new ParseError(`${call.fn}() expects a ~ formula or vars()`, arg.line);
       }
       const [lhs, rhs] = v.formula;
       if (call.fn === 'facet_wrap') {
@@ -596,8 +690,12 @@ function mapFacet(call: RCall, patch: CodePatch): void {
     throw new ParseError(`${call.fn}(${arg.name} = …) is not supported`, arg.line);
   }
   // Panel sizes may come before or after the facet call.
-  const heights = (patch.facet as { heights?: number[] } | undefined)?.heights;
-  patch.facet = heights ? { ...facet, heights } : facet;
+  const sizes = (patch.facet ?? {}) as { heights?: number[]; widths?: number[] };
+  patch.facet = {
+    ...facet,
+    ...(sizes.heights && { heights: sizes.heights }),
+    ...(sizes.widths && { widths: sizes.widths }),
+  };
 }
 
 /**
@@ -627,7 +725,7 @@ export function parseR(code: string): ParseResult {
         patch.layers.push(mapGeom(call));
         continue;
       }
-      if (/^scale_[xy]_(log10|continuous|sqrt)$/.test(call.fn)) {
+      if (/^scale_[xy]_(log10|continuous|sqrt|discrete)$/.test(call.fn)) {
         mapScale(call, patch);
         continue;
       }

@@ -353,6 +353,9 @@ function axis(orient, scale) {
   };
   return axis2;
 }
+function axisTop(scale) {
+  return axis(top, scale);
+}
 function axisRight(scale) {
   return axis(right, scale);
 }
@@ -5291,13 +5294,13 @@ function validateAes(data, aes, geomTypes) {
   if (!aes.y) throw new Error("ggpbi: aes.y is not set \u2014 which column should map to the y-axis?");
   const sample = data[0];
   if (!sample) return;
-  if (aes.x && !(aes.x in sample)) {
-    const available = Object.keys(sample).join(", ");
-    throw new Error(`ggpbi: field "${aes.x}" not found in data. Available: ${available}`);
+  const missing = (field) => !data.some((d) => field in d);
+  const available = () => [...new Set(data.flatMap((d) => Object.keys(d)))].join(", ");
+  if (aes.x && missing(aes.x)) {
+    throw new Error(`ggpbi: field "${aes.x}" not found in data. Available: ${available()}`);
   }
-  if (!(aes.y in sample)) {
-    const available = Object.keys(sample).join(", ");
-    throw new Error(`ggpbi: field "${aes.y}" not found in data. Available: ${available}`);
+  if (missing(aes.y)) {
+    throw new Error(`ggpbi: field "${aes.y}" not found in data. Available: ${available()}`);
   }
 }
 function bindData(data, aes) {
@@ -5321,6 +5324,8 @@ function bindData(data, aes) {
     if (aes.xmax) bound.xmax = datum2[aes.xmax];
     if (aes.ymin) bound.ymin = datum2[aes.ymin];
     if (aes.ymax) bound.ymax = datum2[aes.ymax];
+    if (aes.xintercept) bound.xintercept = datum2[aes.xintercept];
+    if (aes.yintercept) bound.yintercept = datum2[aes.yintercept];
     return bound;
   });
 }
@@ -5462,6 +5467,28 @@ function continuousBandPx(positions, evenShare) {
   let min2 = Infinity;
   for (let i = 1; i < distinct.length; i++) min2 = Math.min(min2, distinct[i] - distinct[i - 1]);
   return min2;
+}
+function referenceLinePositions(points, scale, fixed, key, geomName, naRm) {
+  const band2 = typeof scale.bandwidth === "function";
+  if (fixed !== void 0 && fixed !== null) {
+    const values = Array.isArray(fixed) ? fixed : [fixed];
+    return values.map((v) => Number(scale(v))).filter(Number.isFinite);
+  }
+  const rows = filterNA(points.filter((p) => key in p), naRm, geomName, [key]);
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const p of rows) {
+    const raw = p[key];
+    const value = raw instanceof Date || band2 && typeof raw === "string" ? raw : Number(raw);
+    let px = Number(scale(value));
+    if (!Number.isFinite(px)) continue;
+    if (band2) px += scale.bandwidth() / 2;
+    const k = Math.round(px * 1e6) / 1e6;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(px);
+  }
+  return out;
 }
 
 // src/geoms/point.ts
@@ -5912,6 +5939,16 @@ function renderLabelTemplate(template, d) {
     return String(v);
   });
 }
+var GLYPH_EM = 0.6;
+function hjustAnchor(hjust, estimatedWidth) {
+  const nearest = hjust <= 0.25 ? 0 : hjust < 0.75 ? 0.5 : 1;
+  const textAnchor = nearest === 0 ? "start" : nearest === 0.5 ? "middle" : "end";
+  const rest = hjust - nearest;
+  return { textAnchor, dx: rest === 0 ? 0 : -rest * estimatedWidth };
+}
+function vjustDy(vjust) {
+  return `${Math.round(vjust * 0.7 * 1e3) / 1e3}em`;
+}
 var REPEL_MAX_LABELS = 250;
 function repelLayout(boxes, anchors, innerWidth, innerHeight2, placed = []) {
   const PAD = 3;
@@ -5975,10 +6012,27 @@ function boxEntryPoint(b) {
   const t2 = Math.max(0, Math.min(1, Math.max(tx, ty)));
   return { x: b.ax + t2 * dx, y: b.ay + t2 * dy };
 }
+function dodgeOffsetPx(points, xScale, yScale, config) {
+  const none5 = { offset: () => 0 };
+  if (config.position !== "dodge" && config.position !== "dodge2") return none5;
+  const sample = points[0];
+  const n = sample?._dodgeN ?? 1;
+  const axis2 = typeof xScale.bandwidth !== "function" && typeof yScale.bandwidth === "function" ? "y" : "x";
+  const scale = axis2 === "x" ? xScale : yScale;
+  const band2 = typeof scale.bandwidth === "function" ? scale.bandwidth() : continuousBandPx(points.map((d) => Number(scale(axis2 === "x" ? d.x : d.y))), 20);
+  const total = band2 * (config.width ?? 0.9);
+  const gap = sample?._dodgePadded ? total / n * 0.1 : 0;
+  const slot = (total - gap * (n - 1)) / n;
+  return {
+    axis: axis2,
+    offset: (d) => -total / 2 + (d._dodgeIndex ?? 0) * (slot + gap) + slot / 2
+  };
+}
 function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0, innerHeight2 = 0, shared) {
   const textPoints = filterNA(points, config.naRm, "geom_text");
   if (textPoints.length === 0) return [];
   const defaultColor = config.color ?? "#333333";
+  const colorOf = (d) => config.color === void 0 && d.color !== void 0 && colorScale ? colorScale(String(d.color)) : defaultColor;
   const defaultSize = config.size ?? 12;
   const configAnchor = config.textAnchor ?? "middle";
   const angle = config.angle ?? 0;
@@ -5988,7 +6042,12 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
   const xBandOffset = bandOffset(xScale);
   const yBandOffset = bandOffset(yScale);
   const hasExplicitLabel = textPoints.some((p) => Object.prototype.hasOwnProperty.call(p, "label"));
-  const labelOf = (d) => config.labelTemplate ? renderLabelTemplate(config.labelTemplate, d) : String(d.label ?? d.y ?? "");
+  const unstacked = (d) => {
+    const axis2 = d._stackAxis;
+    return axis2 ? { ...d, [axis2]: d._value } : d;
+  };
+  const labelOf = (d) => config.labelTemplate ? renderLabelTemplate(config.labelTemplate, unstacked(d)) : String(d.label ?? unstacked(d).y ?? "");
+  const dodge = dodgeOffsetPx(textPoints, xScale, yScale, config);
   const occupied = [];
   const emOf = (dy) => {
     const m = /^(-?[\d.]+)em$/.exec(dy.trim());
@@ -6054,7 +6113,7 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
     }
     for (const b of boxes) {
       if (b.hidden) continue;
-      const fill2 = b.d.color !== void 0 && colorScale ? colorScale(String(b.d.color)) : defaultColor;
+      const fill2 = colorOf(b.d);
       out.push({
         type: "text",
         class: "ggpbi-text",
@@ -6076,15 +6135,23 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
   const nodes = [];
   for (const d of textPoints) {
     if (hasExplicitLabel && (d.label == null || d.label === "")) continue;
-    const xPos = xScale(d.x) + xBandOffset;
-    const yPos = yScale(d.y) + yBandOffset;
-    const textAnchor = config.hjust === "inward" ? xPos < innerWidth / 2 ? "start" : "end" : configAnchor;
-    const dy = config.vjust === "inward" ? yPos < innerHeight2 / 2 ? "1.1em" : "-0.5em" : configDy;
+    const xPos = xScale(d.x) + xBandOffset + (dodge.axis === "x" ? dodge.offset(d) : 0);
+    const yPos = yScale(d.y) + yBandOffset + (dodge.axis === "y" ? dodge.offset(d) : 0);
+    const fontSize = d.size ?? defaultSize;
+    const label = labelOf(d);
+    const estimatedWidth = label.length * fontSize * GLYPH_EM;
+    let textAnchor = configAnchor;
+    let dx = 0;
+    if (config.hjust === "inward") {
+      textAnchor = xPos < innerWidth / 2 ? "start" : "end";
+    } else if (typeof config.hjust === "number" && Number.isFinite(config.hjust)) {
+      ({ textAnchor, dx } = hjustAnchor(config.hjust, estimatedWidth));
+    }
+    const dy = config.vjust === "inward" ? yPos < innerHeight2 / 2 ? "1.1em" : "-0.5em" : typeof config.vjust === "number" && Number.isFinite(config.vjust) ? vjustDy(config.vjust) : configDy;
     if (config.checkOverlap) {
-      const fontSize = d.size ?? defaultSize;
-      const label = labelOf(d);
-      const w = label.length * fontSize * 0.6;
-      const x0 = textAnchor === "start" ? xPos : textAnchor === "end" ? xPos - w : xPos - w / 2;
+      const w = estimatedWidth;
+      const anchorX = xPos + dx;
+      const x0 = textAnchor === "start" ? anchorX : textAnchor === "end" ? anchorX - w : anchorX - w / 2;
       const cy = yPos + emOf(dy) * fontSize;
       const box = { x0, x1: x0 + w, y0: cy - fontSize * 0.8, y1: cy + fontSize * 0.2 };
       const pad2 = 1;
@@ -6092,20 +6159,22 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
       if (collides) continue;
       occupied.push(box);
     }
-    const fill2 = d.color !== void 0 && colorScale ? colorScale(String(d.color)) : defaultColor;
+    const fill2 = colorOf(d);
     const style = { fill: fill2 };
-    const xVal = valueText.x(d.x);
-    const yVal = valueText.y(d.y);
+    const raw = unstacked(d);
+    const xVal = valueText.x(raw.x);
+    const yVal = valueText.y(raw.y);
     const node = {
       type: "text",
       class: "ggpbi-text",
       select: "row",
       x: xPos,
       y: yPos,
-      text: labelOf(d),
+      text: label,
       textAnchor,
+      ...dx !== 0 && { dx },
       dy,
-      fontSize: d.size ?? defaultSize,
+      fontSize,
       fontFamily,
       style,
       aria: { role: "listitem", tabindex: "0", label: `${xVal}: ${yVal}` },
@@ -7663,53 +7732,39 @@ function violinToScene(points, xScale, yScale, config, colorScale, innerWidth) {
 }
 
 // src/geoms/hline.ts
-function hlineToScene(_points, _xScale, yScale, config, _colorScale, innerWidth = 0) {
-  const intercepts = Array.isArray(config.yintercept) ? config.yintercept : [config.yintercept];
-  const nodes = [];
-  for (const intercept of intercepts) {
-    const y2 = Number(yScale(intercept));
-    if (!Number.isFinite(y2)) continue;
-    nodes.push({
-      type: "line",
-      class: "ggpbi-hline",
-      x1: 0,
-      x2: innerWidth,
-      y1: y2,
-      y2,
-      style: {
-        stroke: config.color ?? REFLINE_DEFAULT_COLOR,
-        strokeWidth: config.size ?? 1,
-        strokeDasharray: linetypeToDasharray(config.linetype) ?? void 0,
-        opacity: config.alpha ?? 1
-      }
-    });
-  }
-  return nodes;
+function hlineToScene(points, _xScale, yScale, config, _colorScale, innerWidth = 0) {
+  return referenceLinePositions(points, yScale, config.yintercept, "yintercept", "geom_hline", config.naRm).map((y2) => ({
+    type: "line",
+    class: "ggpbi-hline",
+    x1: 0,
+    x2: innerWidth,
+    y1: y2,
+    y2,
+    style: {
+      stroke: config.color ?? REFLINE_DEFAULT_COLOR,
+      strokeWidth: config.size ?? 1,
+      strokeDasharray: linetypeToDasharray(config.linetype) ?? void 0,
+      opacity: config.alpha ?? 1
+    }
+  }));
 }
 
 // src/geoms/vline.ts
-function vlineToScene(_points, xScale, _yScale, config, _colorScale, _innerWidth = 0, innerHeight2 = 0) {
-  const intercepts = Array.isArray(config.xintercept) ? config.xintercept : [config.xintercept];
-  const nodes = [];
-  for (const intercept of intercepts) {
-    const x2 = Number(xScale(intercept));
-    if (!Number.isFinite(x2)) continue;
-    nodes.push({
-      type: "line",
-      class: "ggpbi-vline",
-      x1: x2,
-      x2,
-      y1: 0,
-      y2: innerHeight2,
-      style: {
-        stroke: config.color ?? REFLINE_DEFAULT_COLOR,
-        strokeWidth: config.size ?? 1,
-        strokeDasharray: linetypeToDasharray(config.linetype) ?? void 0,
-        opacity: config.alpha ?? 1
-      }
-    });
-  }
-  return nodes;
+function vlineToScene(points, xScale, _yScale, config, _colorScale, _innerWidth = 0, innerHeight2 = 0) {
+  return referenceLinePositions(points, xScale, config.xintercept, "xintercept", "geom_vline", config.naRm).map((x2) => ({
+    type: "line",
+    class: "ggpbi-vline",
+    x1: x2,
+    x2,
+    y1: 0,
+    y2: innerHeight2,
+    style: {
+      stroke: config.color ?? REFLINE_DEFAULT_COLOR,
+      strokeWidth: config.size ?? 1,
+      strokeDasharray: linetypeToDasharray(config.linetype) ?? void 0,
+      opacity: config.alpha ?? 1
+    }
+  }));
 }
 
 // src/geoms/abline.ts
@@ -7988,163 +8043,6 @@ var sceneBuilders = {
   blank: () => blankToScene()
 };
 
-// src/position.ts
-function applyDodge(points, padded = false) {
-  const groupKey = (d) => d.fill === void 0 ? String(d.color ?? "__none__") : `${String(d.color ?? "__none__")}\0${String(d.fill)}`;
-  const colorGroups = Array.from(new Set(points.map(groupKey)));
-  const nColors = colorGroups.length;
-  return points.map((d) => ({
-    ...d,
-    _dodgeIndex: colorGroups.indexOf(groupKey(d)),
-    _dodgeN: nColors,
-    _dodgePadded: padded
-  }));
-}
-function applyStack(points, orientation = "x") {
-  const isHorizontal = orientation === "y";
-  const catKey = (d) => String(isHorizontal ? d.y : d.x);
-  const seriesKey = (d) => `${String(d.group ?? "")}|${String(d.color ?? "")}|${String(d.fill ?? "")}`;
-  const groups2 = /* @__PURE__ */ new Map();
-  for (const d of points) {
-    const key = catKey(d);
-    if (!groups2.has(key)) groups2.set(key, []);
-    groups2.get(key).push(d);
-  }
-  const seriesOrder = /* @__PURE__ */ new Map();
-  for (const d of points) {
-    const key = seriesKey(d);
-    if (!seriesOrder.has(key)) seriesOrder.set(key, seriesOrder.size);
-  }
-  if (seriesOrder.size > 1) {
-    for (const group2 of groups2.values()) {
-      group2.sort((a, b) => seriesOrder.get(seriesKey(a)) - seriesOrder.get(seriesKey(b)));
-    }
-  }
-  const result = new Array(points.length);
-  const pointIndex = /* @__PURE__ */ new Map();
-  for (let i = 0; i < points.length; i++) {
-    pointIndex.set(points[i], i);
-  }
-  for (const [, group2] of groups2) {
-    let cumPos = 0;
-    let cumNeg = 0;
-    for (const d of group2) {
-      const val = Number(isHorizontal ? d.x : d.y);
-      const idx = pointIndex.get(d);
-      if (!Number.isFinite(val)) {
-        result[idx] = { ...d, _v0: cumPos, _v1: cumPos };
-        continue;
-      }
-      if (val >= 0) {
-        result[idx] = { ...d, _v0: cumPos, _v1: cumPos + val };
-        cumPos += val;
-      } else {
-        result[idx] = { ...d, _v0: cumNeg + val, _v1: cumNeg };
-        cumNeg += val;
-      }
-    }
-  }
-  return result;
-}
-function applyFill(points, orientation = "x") {
-  const stacked = applyStack(points, orientation);
-  const isHorizontal = orientation === "y";
-  const catKey = (d) => String(isHorizontal ? d.y : d.x);
-  const posTotal = /* @__PURE__ */ new Map();
-  const negTotal = /* @__PURE__ */ new Map();
-  for (const d of stacked) {
-    const key = catKey(d);
-    const v1 = d._v1;
-    const v0 = d._v0;
-    if (v1 > 0) posTotal.set(key, Math.max(posTotal.get(key) ?? 0, v1));
-    if (v0 < 0) negTotal.set(key, Math.min(negTotal.get(key) ?? 0, v0));
-  }
-  return stacked.map((d) => {
-    const key = catKey(d);
-    const v0 = d._v0;
-    const v1 = d._v1;
-    if (v1 > 0 && v0 >= 0) {
-      const total = posTotal.get(key) ?? 1;
-      if (total === 0) return d;
-      return { ...d, _v0: v0 / total, _v1: v1 / total };
-    } else if (v0 < 0 && v1 <= 0) {
-      const total = Math.abs(negTotal.get(key) ?? -1);
-      if (total === 0) return d;
-      return { ...d, _v0: v0 / total, _v1: v1 / total };
-    }
-    return d;
-  });
-}
-function computePosition(points, geom) {
-  const position = geom.position ?? "stack";
-  const orientation = ("orientation" in geom ? geom.orientation : void 0) ?? "x";
-  switch (position) {
-    case "dodge":
-      return applyDodge(points);
-    case "dodge2":
-      return applyDodge(points, true);
-    case "stack":
-      return applyStack(points, orientation);
-    case "fill":
-      return applyFill(points, orientation);
-    case "identity":
-    case "jitter":
-    case "nudge":
-      return points.map((d) => ({ ...d }));
-  }
-}
-var DAY_MS = 24 * 60 * 60 * 1e3;
-function nudgeOffsetPx(scale, nudge) {
-  if (!nudge || !Number.isFinite(nudge) || !scale) return 0;
-  if (typeof scale.bandwidth === "function" && typeof scale.step === "function") {
-    const [r0, r1] = scale.range();
-    return nudge * scale.step() * (r1 < r0 ? -1 : 1);
-  }
-  const domain = typeof scale.domain === "function" ? scale.domain() : void 0;
-  const range2 = typeof scale.range === "function" ? scale.range() : void 0;
-  if (!domain || !range2 || domain.length < 2 || range2.length < 2) return 0;
-  const [d0, d1] = domain;
-  const span = range2[range2.length - 1] - range2[0];
-  if (d0 instanceof Date && d1 instanceof Date) {
-    const px = Number(scale(new Date(d0.getTime() + nudge * DAY_MS))) - Number(scale(d0));
-    return Number.isFinite(px) ? px : 0;
-  }
-  const a = Number(d0);
-  const b = Number(d1);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return 0;
-  if (typeof scale.base === "function") {
-    if (a <= 0 || b <= 0) return 0;
-    return nudge * span / (Math.log10(b) - Math.log10(a));
-  }
-  if (typeof scale.exponent === "function") {
-    const e = scale.exponent();
-    const t2 = (v) => Math.sign(v) * Math.pow(Math.abs(v), e);
-    const dt = t2(b) - t2(a);
-    return dt === 0 ? 0 : nudge * span / dt;
-  }
-  return nudge * span / (b - a);
-}
-function nudgeExtentPx(values, type2, nudge, sizePx) {
-  if (!nudge || !Number.isFinite(nudge) || !(sizePx > 0)) return 0;
-  const t2 = (v) => {
-    if (v instanceof Date) return v.getTime() / DAY_MS;
-    const n = Number(v);
-    if (type2 === "log") return n > 0 ? Math.log10(n) : NaN;
-    if (type2 === "sqrt") return Math.sign(n) * Math.sqrt(Math.abs(n));
-    return n;
-  };
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const v of values) {
-    const n = t2(v);
-    if (!Number.isFinite(n)) continue;
-    if (n < lo) lo = n;
-    if (n > hi) hi = n;
-  }
-  const span = hi - lo;
-  return Number.isFinite(span) && span > 0 ? Math.abs(nudge) / span * sizePx : 0;
-}
-
 // src/facet-layout.ts
 function parseRowAxes(entry) {
   if (typeof entry !== "string") return void 0;
@@ -8189,12 +8087,20 @@ function layoutFacetGrid(input) {
   const right2 = input.yAxisSide === "right";
   const outerCol = right2 ? nCols - 1 : 0;
   const override = (r) => input.rowAxes?.[r];
-  const showX = (r, c) => override(r)?.x ?? (input.freeX || r === nRows - 1 || !present(r + 1, c));
+  const top3 = input.xAxisSide === "top";
+  const showX = (r, c) => override(r)?.x ?? (input.freeX || (top3 ? r === 0 || !present(r - 1, c) : r === nRows - 1 || !present(r + 1, c)));
   const showY = (r, c) => override(r)?.y ?? (input.freeY || c === outerCol);
   const xAxisRoom = (r) => {
-    if (r >= nRows - 1) return 0;
+    if (top3 || r >= nRows - 1) return 0;
     for (let c = 0; c < nCols; c++) {
       if (present(r, c) && showX(r, c) && present(r + 1, c)) return metrics.xAxis;
+    }
+    return 0;
+  };
+  const xAxisRoomAbove = (r) => {
+    if (!top3 || r === 0) return 0;
+    for (let c = 0; c < nCols; c++) {
+      if (present(r, c) && showX(r, c) && present(r - 1, c)) return metrics.xAxis;
     }
     return 0;
   };
@@ -8212,9 +8118,11 @@ function layoutFacetGrid(input) {
   for (let c = 0; c < nCols; c++) interiorY += yAxisRoom(c);
   const colGap = metrics.colSpacing ?? metrics.spacing;
   const availW = innerWidth - extraOuter - interiorY - colGap * (nCols - 1) - stripRight;
-  const panelW = Math.max(1, availW / nCols);
+  const colWeights = rowWeights(nCols, input.widths);
+  const totalW = colWeights.reduce((a, w) => a + w, 0);
+  const colW = colWeights.map((w) => Math.max(1, Math.max(nCols, availW) * w / totalW));
   let fixedH = metrics.spacing * (nRows - 1);
-  for (let r = 0; r < nRows; r++) fixedH += stripAbove(r) + xAxisRoom(r);
+  for (let r = 0; r < nRows; r++) fixedH += xAxisRoomAbove(r) + stripAbove(r) + xAxisRoom(r);
   const availH = Math.max(nRows, innerHeight2 - fixedH);
   const weights = rowWeights(nRows, input.heights);
   const total = weights.reduce((a, w) => a + w, 0);
@@ -8224,13 +8132,13 @@ function layoutFacetGrid(input) {
   for (let c = 0; c < nCols; c++) {
     if (!right2) x2 += yAxisRoom(c);
     colX.push(x2);
-    x2 += panelW + colGap;
+    x2 += colW[c] + colGap;
     if (right2) x2 += yAxisRoom(c);
   }
   const rowY = [];
   let y2 = 0;
   for (let r = 0; r < nRows; r++) {
-    y2 += stripAbove(r);
+    y2 += xAxisRoomAbove(r) + stripAbove(r);
     rowY.push(y2);
     y2 += rowH[r] + xAxisRoom(r) + metrics.spacing;
   }
@@ -8243,10 +8151,11 @@ function layoutFacetGrid(input) {
         c,
         x: colX[c],
         y: rowY[r],
-        width: panelW,
+        width: colW[c],
         height: rowH[r],
         showXAxis: showX(r, c),
-        showYAxis: showY(r, c)
+        showYAxis: showY(r, c),
+        xAxisOffset: top3 ? stripAbove(r) : 0
       });
     }
   }
@@ -9336,6 +9245,7 @@ function renderNode(parent, node) {
     case "text": {
       const el = parent.append("text").attr("class", node.class).attr("x", node.x).attr("y", node.y).text(node.text);
       if (node.textAnchor) el.attr("text-anchor", node.textAnchor);
+      if (node.dx) el.attr("dx", node.dx);
       if (node.dy) el.attr("dy", node.dy);
       if (node.fontSize != null) el.attr("font-size", node.fontSize);
       if (node.fontFamily) el.attr("font-family", node.fontFamily);
@@ -9364,6 +9274,173 @@ function renderSceneNodes(g, nodes) {
   for (const node of nodes) {
     renderNode(g, node);
   }
+}
+
+// src/position.ts
+function applyDodge(points, padded = false) {
+  const groupKey = (d) => d.fill === void 0 ? String(d.color ?? "__none__") : `${String(d.color ?? "__none__")}\0${String(d.fill)}`;
+  const colorGroups = Array.from(new Set(points.map(groupKey)));
+  const nColors = colorGroups.length;
+  return points.map((d) => ({
+    ...d,
+    _dodgeIndex: colorGroups.indexOf(groupKey(d)),
+    _dodgeN: nColors,
+    _dodgePadded: padded
+  }));
+}
+function applyStack(points, orientation = "x") {
+  const isHorizontal = orientation === "y";
+  const catKey = (d) => String(isHorizontal ? d.y : d.x);
+  const seriesKey = (d) => `${String(d.group ?? "")}|${String(d.color ?? "")}|${String(d.fill ?? "")}`;
+  const groups2 = /* @__PURE__ */ new Map();
+  for (const d of points) {
+    const key = catKey(d);
+    if (!groups2.has(key)) groups2.set(key, []);
+    groups2.get(key).push(d);
+  }
+  const seriesOrder = /* @__PURE__ */ new Map();
+  for (const d of points) {
+    const key = seriesKey(d);
+    if (!seriesOrder.has(key)) seriesOrder.set(key, seriesOrder.size);
+  }
+  if (seriesOrder.size > 1) {
+    for (const group2 of groups2.values()) {
+      group2.sort((a, b) => seriesOrder.get(seriesKey(a)) - seriesOrder.get(seriesKey(b)));
+    }
+  }
+  const result = new Array(points.length);
+  const pointIndex = /* @__PURE__ */ new Map();
+  for (let i = 0; i < points.length; i++) {
+    pointIndex.set(points[i], i);
+  }
+  for (const [, group2] of groups2) {
+    let cumPos = 0;
+    let cumNeg = 0;
+    for (const d of group2) {
+      const val = Number(isHorizontal ? d.x : d.y);
+      const idx = pointIndex.get(d);
+      if (!Number.isFinite(val)) {
+        result[idx] = { ...d, _v0: cumPos, _v1: cumPos };
+        continue;
+      }
+      if (val >= 0) {
+        result[idx] = { ...d, _v0: cumPos, _v1: cumPos + val };
+        cumPos += val;
+      } else {
+        result[idx] = { ...d, _v0: cumNeg + val, _v1: cumNeg };
+        cumNeg += val;
+      }
+    }
+  }
+  return result;
+}
+function applyFill(points, orientation = "x") {
+  const stacked = applyStack(points, orientation);
+  const isHorizontal = orientation === "y";
+  const catKey = (d) => String(isHorizontal ? d.y : d.x);
+  const posTotal = /* @__PURE__ */ new Map();
+  const negTotal = /* @__PURE__ */ new Map();
+  for (const d of stacked) {
+    const key = catKey(d);
+    const v1 = d._v1;
+    const v0 = d._v0;
+    if (v1 > 0) posTotal.set(key, Math.max(posTotal.get(key) ?? 0, v1));
+    if (v0 < 0) negTotal.set(key, Math.min(negTotal.get(key) ?? 0, v0));
+  }
+  return stacked.map((d) => {
+    const key = catKey(d);
+    const v0 = d._v0;
+    const v1 = d._v1;
+    if (v1 > 0 && v0 >= 0) {
+      const total = posTotal.get(key) ?? 1;
+      if (total === 0) return d;
+      return { ...d, _v0: v0 / total, _v1: v1 / total };
+    } else if (v0 < 0 && v1 <= 0) {
+      const total = Math.abs(negTotal.get(key) ?? -1);
+      if (total === 0) return d;
+      return { ...d, _v0: v0 / total, _v1: v1 / total };
+    }
+    return d;
+  });
+}
+function computePosition(points, geom) {
+  const position = geom.position ?? "stack";
+  const orientation = ("orientation" in geom ? geom.orientation : void 0) ?? "x";
+  switch (position) {
+    case "dodge":
+      return applyDodge(points);
+    case "dodge2":
+      return applyDodge(points, true);
+    case "stack":
+      return applyStack(points, orientation);
+    case "fill":
+      return applyFill(points, orientation);
+    case "identity":
+    case "jitter":
+    case "nudge":
+      return points.map((d) => ({ ...d }));
+  }
+}
+function positionText(points, geom, orientation = "x") {
+  const position = geom.position;
+  if (position === "dodge" || position === "dodge2") return applyDodge(points, position === "dodge2");
+  if (position !== "stack" && position !== "fill") return points.map((d) => ({ ...d }));
+  const vjustRaw = geom.stackVjust;
+  const vjust = typeof vjustRaw === "number" && Number.isFinite(vjustRaw) ? vjustRaw : 1;
+  const stacked = position === "fill" ? applyFill(points, orientation) : applyStack(points, orientation);
+  const axis2 = orientation === "y" ? "x" : "y";
+  return stacked.map((d) => {
+    const v0 = d._v0;
+    const v1 = d._v1;
+    const raw = d[axis2];
+    if (v0 === void 0 || v1 === void 0 || raw == null || raw === "" || !Number.isFinite(Number(raw))) return d;
+    return { ...d, _value: raw, _stackAxis: axis2, [axis2]: (1 - vjust) * Math.min(v0, v1) + vjust * Math.max(v0, v1) };
+  });
+}
+var DAY_MS = 24 * 60 * 60 * 1e3;
+function nudgeOffsetPx(scale, nudge) {
+  if (!nudge || !Number.isFinite(nudge) || !scale) return 0;
+  if (typeof scale.bandwidth === "function" && typeof scale.step === "function") {
+    const [r0, r1] = scale.range();
+    return nudge * scale.step() * (r1 < r0 ? -1 : 1);
+  }
+  const domain = typeof scale.domain === "function" ? scale.domain() : void 0;
+  const range2 = typeof scale.range === "function" ? scale.range() : void 0;
+  if (!domain || !range2 || domain.length < 2 || range2.length < 2) return 0;
+  const [d0, d1] = domain;
+  const span = range2[range2.length - 1] - range2[0];
+  if (d0 instanceof Date && d1 instanceof Date) {
+    const px = Number(scale(new Date(d0.getTime() + nudge * DAY_MS))) - Number(scale(d0));
+    return Number.isFinite(px) ? px : 0;
+  }
+  const a = Number(d0);
+  const b = Number(d1);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return 0;
+  if (typeof scale.base === "function") {
+    if (a <= 0 || b <= 0) return 0;
+    return nudge * span / (Math.log10(b) - Math.log10(a));
+  }
+  if (typeof scale.exponent === "function") {
+    const e = scale.exponent();
+    const t2 = (v) => Math.sign(v) * Math.pow(Math.abs(v), e);
+    const dt = t2(b) - t2(a);
+    return dt === 0 ? 0 : nudge * span / dt;
+  }
+  return nudge * span / (b - a);
+}
+function layerNudge(geom) {
+  const stackedText = geom.type === "text" && (geom.position === "stack" || geom.position === "fill");
+  return geom.position === "nudge" || stackedText ? { x: geom.nudgeX, y: geom.nudgeY } : {};
+}
+function nudgedPosition(value, type2, nudge) {
+  if (!nudge || !Number.isFinite(nudge) || !Number.isFinite(value)) return value;
+  if (type2 === "time") return value + nudge * DAY_MS;
+  if (type2 === "log") return value > 0 ? value * 10 ** nudge : NaN;
+  if (type2 === "sqrt") {
+    const t2 = Math.sign(value) * Math.sqrt(Math.abs(value)) + nudge;
+    return Math.sign(t2) * t2 * t2;
+  }
+  return value + nudge;
 }
 
 // src/panel.ts
@@ -9401,7 +9478,7 @@ function breakOffset(breaks, explicit) {
   const gap = +b - +a;
   return (d, k) => new Date(+d + k * gap);
 }
-function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt) {
+function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt, top3 = false) {
   const step = breakOffset(breaks, parseDateBreaks(fmt.dateBreaks));
   if (!step || breaks.length === 0) return;
   const xs = layerData.flat().map((p) => p.x instanceof Date ? +p.x : NaN).filter(Number.isFinite).sort((a, b) => a - b);
@@ -9409,20 +9486,20 @@ function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt) {
   const starts = [step(breaks[0], -1), ...breaks];
   const labels = formatDates(starts, fmt.dateFormat, fmt);
   const tickText = axisGroup.select(".tick text");
-  const y2 = tickText.empty() ? 9 : Number(tickText.attr("y"));
+  const y2 = tickText.empty() ? top3 ? -9 : 9 : Number(tickText.attr("y"));
   axisGroup.selectAll(".tick text").remove();
   starts.forEach((start2, i) => {
     const end = i + 1 < starts.length ? starts[i + 1] : step(start2, 1);
     const inside = xs.filter((v) => v >= +start2 && v < +end);
     if (inside.length === 0) return;
     const x2 = (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2;
-    axisGroup.append("text").attr("class", "ggpbi-period-label").attr("x", x2).attr("y", y2).attr("dy", "0.71em").attr("text-anchor", "middle").attr("fill", "currentColor").attr("data-period-start", +start2).attr("data-period-end", +end).text(labels[i]);
+    axisGroup.append("text").attr("class", "ggpbi-period-label").attr("x", x2).attr("y", y2).attr("dy", top3 ? "0em" : "0.71em").attr("text-anchor", "middle").attr("fill", "currentColor").attr("data-period-start", +start2).attr("data-period-end", +end).text(labels[i]);
   });
 }
 var clipCounter = 0;
 function layerNudgePx(geom, xScale, yScale) {
-  if (geom.position !== "nudge") return { x: 0, y: 0 };
-  return { x: nudgeOffsetPx(xScale, geom.nudgeX), y: nudgeOffsetPx(yScale, geom.nudgeY) };
+  const nudge = layerNudge(geom);
+  return { x: nudgeOffsetPx(xScale, nudge.x), y: nudgeOffsetPx(yScale, nudge.y) };
 }
 function nextClipId(suffix) {
   clipCounter += 1;
@@ -9756,7 +9833,8 @@ function renderPanel(ctx) {
   const clipId = nextClipId(ctx.clipSuffix ?? "panel");
   svg.insert("defs", ":first-child").append("clipPath").attr("id", clipId).append("rect").attr("x", 0).attr("y", 0).attr("width", innerWidth).attr("height", innerHeight2);
   const geomClipGroup = panelG.append("g").attr("class", "ggpbi-geom-clip").attr("clip-path", `url(#${clipId})`);
-  const xAxis = axisBottom(xScale).tickSize(theme2.tickLength).tickSizeOuter(0);
+  const xTop = ctx.xPosition === "top";
+  const xAxis = (xTop ? axisTop : axisBottom)(xScale).tickSize(theme2.tickLength).tickSizeOuter(0);
   if (xBreaks) {
     xAxis.tickValues(xBreaks.ticks).tickFormat((_d, i) => xBreaks.labels[i] ?? "");
   } else {
@@ -9769,7 +9847,8 @@ function renderPanel(ctx) {
   } else {
     yAxis.ticks(theme2.nBreaks);
   }
-  const xAxisGroup = panelG.append("g").attr("class", "ggpbi-axis-x").attr("transform", `translate(0,${innerHeight2})`).call(xAxis);
+  const xAxisOffset = ctx.xAxisOffset ?? 0;
+  const xAxisGroup = panelG.append("g").attr("class", "ggpbi-axis-x").attr("transform", `translate(0,${xTop ? -xAxisOffset : innerHeight2 + xAxisOffset})`).call(xAxis);
   if (ctx.showXAxis === false) xAxisGroup.remove();
   else if (ctx.xDateLabelPosition === "period" && xBreaks && xBreaks.ticks[0] instanceof Date) {
     placePeriodLabels(
@@ -9777,7 +9856,8 @@ function renderPanel(ctx) {
       xScale,
       xBreaks.ticks,
       ctx.layerData,
-      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks }
+      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks },
+      xTop
     );
   }
   xAxisGroup.attr("font-family", theme2.fontFamily);
@@ -9804,7 +9884,7 @@ function renderPanel(ctx) {
     applyOverlapCheck(xAxisGroup, "x");
     applyOverlapCheck(yAxisGroup, "y");
   } else if (theme2.axisTextOverlap === "rotate") {
-    xAxisGroup.selectAll("text").attr("transform", "rotate(-45)").style("text-anchor", "end").attr("dx", "-0.5em").attr("dy", "0.25em");
+    xAxisGroup.selectAll("text").attr("transform", "rotate(-45)").style("text-anchor", xTop ? "start" : "end").attr("dx", xTop ? "0.5em" : "-0.5em").attr("dy", xTop ? "0em" : "0.25em");
   }
   const valuesOf = (key) => () => layerData.flatMap((pts) => pts.map((p) => p[key]));
   const repelShared = {
@@ -9918,8 +9998,16 @@ function fieldName(aes, key, labels) {
   if (bound.startsWith("__")) return void 0;
   return labels[key] ?? bound;
 }
-function geomOptions(geom) {
+function interceptAesOf(layer2, names = {}) {
+  const key = layer2.geom.type === "vline" ? "xintercept" : layer2.geom.type === "hline" ? "yintercept" : void 0;
+  if (!key || layer2.geom[key] != null) return void 0;
+  const field = (layer2.aes ?? layer2.geom.aes)?.[key];
+  if (typeof field !== "string" || !field || field.startsWith("__")) return void 0;
+  return { key, field, label: names[field] ?? field };
+}
+function geomOptions(geom, intercept) {
   const out = {};
+  if (intercept) out.aes = { [intercept.key]: intercept.label };
   for (const [key, value] of Object.entries(geom)) {
     if (SKIP_GEOM_KEYS.has(key)) continue;
     if (value === void 0 || value === null || value === "") continue;
@@ -9951,7 +10039,7 @@ function specToCode(spec, labels = {}) {
   }
   if (aesParts.length > 0) lines.push(`  .aes({ ${aesParts.join(", ")} })`);
   for (const layer2 of spec.layers) {
-    const opts = geomOptions(layer2.geom);
+    const opts = geomOptions(layer2.geom, interceptAesOf(layer2, spec.dataFieldNames));
     lines.push(`  .geom(${q(layer2.geom.type)}${opts ? `, ${opts}` : ""})`);
   }
   if (spec.layers.length === 0) lines.push("  // no explicit layer \u2014 ggpbi picks one from the fields");
@@ -10099,15 +10187,19 @@ function fieldName2(aes, key, labels) {
   if (typeof bound !== "string" || !bound || bound.startsWith("__")) return void 0;
   return labels[key] ?? bound;
 }
-function geomArgs(geom, layerLegend = false) {
+function geomArgs(geom, layerLegend = false, intercept) {
   const parts = [];
   const label = layerLegend ? geom.legendLabel?.trim() : void 0;
-  if (label) parts.push(`aes(colour = ${rString(label)})`);
+  const aesParts = [
+    ...intercept ? [`${intercept.key} = ${rName(intercept.label)}`] : [],
+    ...label ? [`colour = ${rString(label)}`] : []
+  ];
+  if (aesParts.length > 0) parts.push(`aes(${aesParts.join(", ")})`);
   for (const [key, value] of Object.entries(geom)) {
     if (SKIP_OPT.has(key)) continue;
     if (key === "legendLabel" && label) continue;
     if (label && key === "color") continue;
-    if (key === "nudgeX" || key === "nudgeY") continue;
+    if (key === "nudgeX" || key === "nudgeY" || key === "stackVjust") continue;
     if (key === "position" && value === "nudge") {
       const xy = [
         geom.nudgeX ? `x = ${rValue(geom.nudgeX)}` : "",
@@ -10116,6 +10208,24 @@ function geomArgs(geom, layerLegend = false) {
       parts.push(`position = position_nudge(${xy})`);
       continue;
     }
+    if (key === "position" && (value === "stack" || value === "fill") && geom.type === "text" && (geom.nudgeX || geom.nudgeY)) {
+      const args = [
+        geom.stackVjust !== void 0 ? `vjust = ${rValue(geom.stackVjust)}` : "",
+        geom.nudgeX ? `x = ${rValue(geom.nudgeX)}` : "",
+        geom.nudgeY ? `y = ${rValue(geom.nudgeY)}` : ""
+      ].filter(Boolean).join(", ");
+      parts.push(`position = ggpp::position_${value}nudge(${args})`);
+      continue;
+    }
+    if (key === "position" && (value === "stack" || value === "fill") && geom.stackVjust !== void 0) {
+      parts.push(`position = position_${value}(vjust = ${rValue(geom.stackVjust)})`);
+      continue;
+    }
+    if (geom.type === "text" && (value === "dodge" || value === "dodge2") && key === "position") {
+      parts.push(`position = position_${value}(width = ${rValue(geom.width ?? 0.9)})`);
+      continue;
+    }
+    if (geom.type === "text" && key === "width") continue;
     if (value === void 0 || value === null || value === "") continue;
     if (key in GEOM_DEFAULTS2 && GEOM_DEFAULTS2[key] === value) continue;
     if (typeof value === "function") continue;
@@ -10131,7 +10241,13 @@ var R_SCALE_ARG = {
   unitSuffix: "unit_suffix",
   labelColor: "label_colour"
 };
-function scaleLine(axis2, cfg) {
+function discreteAxis(spec, axis2) {
+  const field = spec.aes[axis2];
+  const data = spec.data;
+  if (!field || !data || data.length === 0) return false;
+  return inferScaleType(data, field) === "ordinal";
+}
+function scaleLine(axis2, cfg, discrete = false) {
   if (!cfg) return void 0;
   const conf = typeof cfg === "string" ? { type: cfg } : cfg;
   const args = [];
@@ -10172,13 +10288,17 @@ function scaleLine(axis2, cfg) {
       continue;
     }
     if (key === "min" || key === "max") continue;
+    if (key === "reverse") {
+      if (value === true) args.push("limits = rev");
+      continue;
+    }
     const rKey = R_SCALE_ARG[key] ?? key;
     args.push(`${rKey} = ${rValue(value)}`);
   }
-  const limits = limitsArg(conf);
+  const limits = discrete ? void 0 : limitsArg(conf);
   if (limits) args.push(limits);
   if (args.length === 0) return void 0;
-  return `scale_${axis2}_continuous(${args.join(", ")})`;
+  return `scale_${axis2}_${discrete ? "discrete" : "continuous"}(${args.join(", ")})`;
 }
 function layerLegendValues(spec) {
   const values = {};
@@ -10236,10 +10356,10 @@ function specToR(spec, labels = {}) {
   for (const layer2 of spec.layers) {
     const fn = GEOM_TO_R[layer2.geom.type];
     if (!fn) continue;
-    lines.push(`  ${fn}(${geomArgs(layer2.geom, layerLegend)})`);
+    lines.push(`  ${fn}(${geomArgs(layer2.geom, layerLegend, interceptAesOf(layer2, spec.dataFieldNames))})`);
   }
   for (const axis2 of ["x", "y"]) {
-    const line = scaleLine(axis2, spec.scales?.[axis2]);
+    const line = scaleLine(axis2, spec.scales?.[axis2], discreteAxis(spec, axis2));
     if (line) lines.push(`  ${line}`);
   }
   const layerColours = layerLegend ? layerLegendValues(spec) : void 0;
@@ -10253,7 +10373,7 @@ function specToR(spec, labels = {}) {
     lines.push(`  scale_${rName2}_manual(values = ${manualValuesR(cfg.values)})`);
   }
   if (spec.facet) {
-    const { wrap, row, col, ncol, nrow, freeX, freeY, heights, strips, rowAxes } = spec.facet;
+    const { wrap, row, col, ncol, nrow, freeX, freeY, heights, widths, strips, rowAxes } = spec.facet;
     const scalesArg = freeX && freeY ? ', scales = "free"' : freeX ? ', scales = "free_x"' : freeY ? ', scales = "free_y"' : "";
     const extArgs = (strips === false ? ", strip = FALSE" : "") + (rowAxes && rowAxes.length > 0 ? `, row_axes = ${rValue(rowAxes)}` : "");
     if (wrap) {
@@ -10262,8 +10382,12 @@ function specToR(spec, labels = {}) {
     } else if (row || col) {
       lines.push(`  facet_grid(${row ? rName(row) : "."} ~ ${col ? rName(col) : "."}${scalesArg}${extArgs})`);
     }
-    if (heights && heights.length > 0 && (wrap || row || col)) {
-      lines.push(`  ggh4x::force_panelsizes(rows = c(${heights.join(", ")}))`);
+    const sizes = [
+      heights && heights.length > 0 ? `rows = c(${heights.join(", ")})` : "",
+      widths && widths.length > 0 ? `cols = c(${widths.join(", ")})` : ""
+    ].filter(Boolean);
+    if (sizes.length > 0 && (wrap || row || col)) {
+      lines.push(`  ggh4x::force_panelsizes(${sizes.join(", ")})`);
     }
   }
   if (spec.highlight) {
@@ -38849,7 +38973,7 @@ function mergeAes(liveAes, patchAes, labels) {
   }
   return out;
 }
-function mergeLayers(liveLayers, patchLayers) {
+function mergeLayers(liveLayers, patchLayers, names = {}) {
   return patchLayers.map((pl, i) => {
     const liveLayer = liveLayers[i];
     const sameType = liveLayer?.geom.type === pl.type;
@@ -38859,8 +38983,26 @@ function mergeLayers(liveLayers, patchLayers) {
     const layer2 = { geom };
     if (sameType && liveLayer.stat !== void 0) layer2.stat = liveLayer.stat;
     if (sameType && liveLayer.aes !== void 0) layer2.aes = liveLayer.aes;
+    if (pl.type === "vline" || pl.type === "hline") {
+      const aes = interceptAes(pl.type, geom, sameType ? liveLayer.aes ?? liveLayer.geom.aes : void 0, names);
+      if (aes) layer2.aes = aes;
+      else delete layer2.aes;
+    }
     return layer2;
   });
+}
+function interceptAes(type2, geom, liveAes, names) {
+  const key = type2 === "vline" ? "xintercept" : "yintercept";
+  const written = geom.aes?.[key];
+  delete geom.aes;
+  const rest = { ...liveAes ?? {} };
+  delete rest[key];
+  if (typeof written === "string" && written) {
+    const liveField = liveAes?.[key];
+    const field = liveField && (written === liveField || written === names[liveField]) ? liveField : Object.keys(names).find((k) => names[k] === written) ?? written;
+    rest[key] = field;
+  }
+  return Object.keys(rest).length > 0 ? rest : void 0;
 }
 function mergeHighlight(live, patchHl, aes) {
   if (patchHl === FUNC) return live;
@@ -38879,7 +39021,7 @@ function mergeHighlight(live, patchHl, aes) {
 function applyCodeEdit(live, patch, labels = {}) {
   const spec = { ...live };
   if (patch.aes) spec.aes = mergeAes(live.aes, patch.aes, labels);
-  spec.layers = mergeLayers(live.layers, patch.layers);
+  spec.layers = mergeLayers(live.layers, patch.layers, live.dataFieldNames);
   spec.scales = patch.scales ? resolve(patch.scales, live.scales) : void 0;
   spec.facet = patch.facet ? resolve(patch.facet, live.facet) : void 0;
   spec.theme = patch.theme === FUNC ? live.theme : patch.theme ? resolve(patch.theme, live.theme) : void 0;
@@ -38951,12 +39093,15 @@ var GEOM_OPTIONS = [
   "jitterHeight",
   "nudgeX",
   "nudgeY",
+  "stackVjust",
   "lineend",
   "linejoin",
   "orientation",
   "just",
   "width",
   "repel",
+  "hjust",
+  "vjust",
   "labelTemplate",
   "legendLabel",
   "method",
@@ -38970,10 +39115,13 @@ var GEOM_OPTIONS = [
   "trim",
   "notch",
   "varwidth",
-  "naRm"
+  "naRm",
+  "xintercept",
+  "yintercept",
+  "aes"
 ];
-var SCALE_KEYS = ["type", "min", "max", "labels", "dateLabels", "dateBreaks", "dateLabelPosition", "labelUnit", "unitSuffix", "labelDecimals", "labelColor", "showLabels", "position", "expand"];
-var FACET_KEYS = ["wrap", "row", "col", "ncol", "nrow", "freeX", "freeY", "heights", "strips", "rowAxes"];
+var SCALE_KEYS = ["type", "min", "max", "labels", "dateLabels", "dateBreaks", "dateLabelPosition", "labelUnit", "unitSuffix", "labelDecimals", "labelColor", "showLabels", "position", "expand", "reverse"];
+var FACET_KEYS = ["wrap", "row", "col", "ncol", "nrow", "freeX", "freeY", "heights", "widths", "strips", "rowAxes"];
 var THEME_KEYS = ["preset", "panelFill", "gridColor", "ink", "paper", "baseSize", "fontFamily", "gridX", "gridY", "gridMinor", "ticks"];
 var THEME_PRESETS = ["grey", "minimal", "dark"];
 var options = (labels, type2) => labels.map((label) => ({ label, type: type2 }));
@@ -38983,7 +39131,7 @@ function createGgpbiCompletions(fields = []) {
 function ggpbiCompletionsWith(context, fields) {
   const line = context.state.doc.lineAt(context.pos);
   const before = line.text.slice(0, context.pos - line.from);
-  const fieldString = /\.(?:aes|facet)\(\{[^}]*?:\s*'([^']*)$/.exec(before);
+  const fieldString = /\.(?:aes|facet)\(\{[^}]*?:\s*'([^']*)$/.exec(before) ?? /\.geom\([^)]*\baes:\s*\{[^}]*?:\s*'([^']*)$/.exec(before);
   if (fieldString) {
     if (fields.length === 0) return null;
     return {
@@ -39064,6 +39212,8 @@ var R_FUNCTIONS = [
   "scale_y_log10",
   "scale_x_continuous",
   "scale_y_continuous",
+  "scale_x_discrete",
+  "scale_y_discrete",
   "scale_fill_manual",
   "scale_colour_manual",
   "facet_wrap",
@@ -39092,7 +39242,9 @@ var R_AES_ARGS = [
   "xmin",
   "xmax",
   "ymin",
-  "ymax"
+  "ymax",
+  "xintercept",
+  "yintercept"
 ];
 var R_NAMED_ARGS = [
   "alpha",
@@ -39103,6 +39255,8 @@ var R_NAMED_ARGS = [
   "position",
   "shape",
   "width",
+  "hjust",
+  "vjust",
   "method",
   "se",
   "bins",
@@ -39111,6 +39265,8 @@ var R_NAMED_ARGS = [
   "ncol",
   "nrow",
   "scales",
+  "xintercept",
+  "yintercept",
   "limits",
   "labels",
   "values",
@@ -39754,19 +39910,53 @@ function inferBarOrientation(spec, data) {
   const needsInference = spec.layers.some(
     (l) => isBar(l.geom) && !l.geom.orientation
   );
-  if (!needsInference || !spec.aes.x || !spec.aes.y || data.length === 0) return spec;
+  if (!needsInference || data.length === 0) return spec;
   const declaredType = (s) => typeof s === "string" ? s : s?.type;
-  const xType = declaredType(spec.scales?.x) ?? inferScaleType(data, spec.aes.x);
-  const yType = declaredType(spec.scales?.y) ?? inferScaleType(data, spec.aes.y);
-  const xContinuous = xType === "linear" || xType === "log" || xType === "sqrt" || xType === "time";
-  const yDiscrete = yType === "ordinal" || yType === "category";
-  if (!(xContinuous && yDiscrete)) return spec;
-  return {
-    ...spec,
-    layers: spec.layers.map(
-      (l) => isBar(l.geom) && !l.geom.orientation ? { ...l, geom: { ...l.geom, orientation: "y" } } : l
-    )
+  const horizontal = (layer2) => {
+    const aes = mergeAes2(spec.aes, layer2.aes ?? layer2.geom.aes);
+    if (!aes.x || !aes.y) return false;
+    const xType = declaredType(spec.scales?.x) ?? inferScaleType(data, aes.x);
+    const yType = declaredType(spec.scales?.y) ?? inferScaleType(data, aes.y);
+    const xContinuous = xType === "linear" || xType === "log" || xType === "sqrt" || xType === "time";
+    const yDiscrete = yType === "ordinal" || yType === "category";
+    return xContinuous && yDiscrete;
   };
+  let changed = false;
+  const layers = spec.layers.map((l) => {
+    if (!isBar(l.geom) || l.geom.orientation || !horizontal(l)) return l;
+    changed = true;
+    return { ...l, geom: { ...l.geom, orientation: "y" } };
+  });
+  return changed ? { ...spec, layers } : spec;
+}
+function liftLayerPositions(spec) {
+  const lifted = {};
+  for (const axis2 of ["x", "y"]) {
+    if (spec.aes[axis2]) continue;
+    const field = spec.layers.map((l) => (l.aes ?? l.geom.aes)?.[axis2]).find((f) => typeof f === "string" && f !== "");
+    if (field) lifted[axis2] = field;
+  }
+  return Object.keys(lifted).length > 0 ? { ...spec, aes: { ...spec.aes, ...lifted } } : spec;
+}
+function axisFields(spec, axis2, withRanges) {
+  const keys2 = axis2 === "x" ? ["x", ...withRanges ? ["xend", "xmin", "xmax"] : []] : ["y", ...withRanges ? ["yend", "ymin", "ymax"] : []];
+  const fields = /* @__PURE__ */ new Set();
+  for (const a of [spec.aes, ...spec.layers.map((l) => l.aes ?? l.geom.aes)]) {
+    if (!a) continue;
+    for (const k of keys2) {
+      const f = a[k];
+      if (typeof f === "string" && f) fields.add(f);
+    }
+  }
+  if (withRanges) {
+    const key = axis2 === "x" ? "xintercept" : "yintercept";
+    const type2 = axis2 === "x" ? "vline" : "hline";
+    for (const l of spec.layers) {
+      const f = (l.aes ?? l.geom.aes)?.[key];
+      if (l.geom.type === type2 && l.geom[key] == null && typeof f === "string" && f) fields.add(f);
+    }
+  }
+  return [...fields];
 }
 function mergeAes2(base2, overrides) {
   if (!overrides) return base2;
@@ -39781,8 +39971,8 @@ function mergeAes2(base2, overrides) {
 function computeLayerBindings(data, globalAes, layers, scales) {
   const globalBound = bindData(data, globalAes);
   return layers.map((layer2) => {
-    const layerAes = layer2.aes ?? layer2.geom.aes;
-    const merged = layerAes ? mergeAes2(globalAes, layerAes) : globalAes;
+    const layerAes2 = layer2.aes ?? layer2.geom.aes;
+    const merged = layerAes2 ? mergeAes2(globalAes, layerAes2) : globalAes;
     const layerData = applyLayerFilter(data, layer2.geom, merged, scales);
     const statType = resolveLayerStat(layer2, globalAes, data);
     if (statType === "smooth") {
@@ -39791,7 +39981,7 @@ function computeLayerBindings(data, globalAes, layers, scales) {
       const smoothAes = result.aesOverrides ? mergeAes2(merged, result.aesOverrides) : merged;
       return bindData(result.data, smoothAes);
     }
-    if (layerAes || layerData !== data) {
+    if (layerAes2 || layerData !== data) {
       return bindData(layerData, merged);
     }
     return globalBound;
@@ -39901,12 +40091,12 @@ function stripStatAes(layers, keys2) {
     return changed ? out : a;
   };
   return layers.map((layer2) => {
-    const layerAes = strip(layer2.aes);
+    const layerAes2 = strip(layer2.aes);
     const geomAes = strip(layer2.geom.aes);
-    if (layerAes === layer2.aes && geomAes === layer2.geom.aes) return layer2;
+    if (layerAes2 === layer2.aes && geomAes === layer2.geom.aes) return layer2;
     return {
       ...layer2,
-      ...layerAes !== layer2.aes && { aes: layerAes },
+      ...layerAes2 !== layer2.aes && { aes: layerAes2 },
       ...geomAes !== layer2.geom.aes && { geom: { ...layer2.geom, aes: geomAes } }
     };
   });
@@ -40019,15 +40209,29 @@ function isFixedExpand(expand) {
   return expand === "halfStep" || expand === "none";
 }
 function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0, expand, positions, pinZero = false) {
-  if (scaleType === "ordinal" || scaleType === "category") return;
+  if (scaleType === "ordinal" || scaleType === "category") {
+    if (limits?.reverse === true && typeof scale.domain === "function") {
+      scale.domain([...scale.domain()].reverse());
+    }
+    return;
+  }
   const dom = scale.domain();
   if (!dom || dom.length < 2) return;
   const range2 = Number(dom[1]) - Number(dom[0]);
   const expandAmount = isFixedExpand(expand) ? 0 : range2 * EXPAND_MULT;
   let newMin = Number(dom[0]) - expandAmount;
   let newMax = Number(dom[1]) + expandAmount;
-  const fwd = scaleType === "log" ? Math.log : scaleType === "sqrt" ? Math.sqrt : (v) => v;
-  const inv = scaleType === "log" ? Math.exp : scaleType === "sqrt" ? (t2) => t2 * t2 : (t2) => t2;
+  const fwd = scaleType === "log" ? Math.log10 : scaleType === "sqrt" ? Math.sqrt : (v) => v;
+  const inv = scaleType === "log" ? (t2) => 10 ** t2 : scaleType === "sqrt" ? (t2) => t2 * t2 : (t2) => t2;
+  if (range2 === 0 && Number.isFinite(range2) && !isFixedExpand(expand) && !pinZero) {
+    const t2 = fwd(Number(dom[0]));
+    const lo = inv(t2 - EXPAND_MULT);
+    const hi = inv(t2 + EXPAND_MULT);
+    if (Number.isFinite(lo) && Number.isFinite(hi)) {
+      newMin = lo;
+      newMax = hi;
+    }
+  }
   if (expand === "halfStep" && positions) {
     const step = continuousBandPx(positions.map((v) => fwd(positionNumber(v))), NaN);
     if (Number.isFinite(step) && step > 0) {
@@ -40037,18 +40241,19 @@ function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0, expand, 
       if (Number.isFinite(hi)) newMax = hi;
     }
   }
-  if (!isFixedExpand(expand) && extraPadPx > 0 && typeof scale.range === "function") {
+  const [padLo, padHi] = typeof extraPadPx === "number" ? [extraPadPx, extraPadPx] : extraPadPx;
+  if (!isFixedExpand(expand) && (padLo > 0 || padHi > 0) && typeof scale.range === "function") {
     try {
       const r = scale.range();
       const rLen = Math.abs(Number(r[1]) - Number(r[0]));
-      if (rLen > 2 * extraPadPx) {
+      if (rLen > padLo + padHi) {
         const t02 = fwd(Number(dom[0]));
         const t12 = fwd(Number(dom[1]));
         const tSpan = t12 - t02;
         if (Number.isFinite(tSpan) && tSpan > 0) {
-          const delta = extraPadPx * tSpan / (rLen - 2 * extraPadPx);
-          const lo = inv(t02 - delta);
-          const hi = inv(t12 + delta);
+          const unitsPerPx = tSpan / (rLen - padLo - padHi);
+          const lo = inv(t02 - padLo * unitsPerPx);
+          const hi = inv(t12 + padHi * unitsPerPx);
           if (Number.isFinite(lo)) newMin = Math.min(newMin, lo);
           if (Number.isFinite(hi)) newMax = Math.max(newMax, hi);
         }
@@ -40096,6 +40301,26 @@ function trainBaselineAxes(spec, layerBindings, xScale, yScale, xType, yType) {
   if (x2) widen(xScale);
   return { x: x2, y: y2 };
 }
+function positionLayer(points, geom, spec) {
+  if (geom.type === "bar" || geom.type === "col" || geom.type === "histogram") {
+    return computePosition(points, geom);
+  }
+  if (geom.type === "text" && geom.position && geom.position !== "identity") {
+    return positionText(points, geom, textStackOrientation(spec, points));
+  }
+  return points;
+}
+function textStackOrientation(spec, points) {
+  for (const l of spec.layers) {
+    const g = l.geom;
+    if (g.type === "bar" || g.type === "col" || g.type === "histogram") {
+      return "orientation" in g && g.orientation === "y" ? "y" : "x";
+    }
+  }
+  const numeric = (v) => typeof v === "number" || v instanceof Date;
+  const sample = points.find((p) => !isMissingValue(p.x) && !isMissingValue(p.y));
+  return sample && numeric(sample.x) && !numeric(sample.y) ? "y" : "x";
+}
 function computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth, innerHeight2) {
   let xPad = 0;
   let yPad = 0;
@@ -40124,14 +40349,7 @@ function computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth
         yPad = Math.max(yPad, pad2);
         break;
       }
-      case "text": {
-        const fontSize = geom.size ?? 12;
-        xPad = Math.max(xPad, fontSize * 2);
-        const em = /^(-?[\d.]+)em$/.exec((geom.dy ?? "0.35em").trim());
-        const baseline = em && !geom.repel && geom.vjust !== "inward" ? Number(em[1]) : 0.35;
-        yPad = Math.max(yPad, fontSize * Math.max(0.5, 0.8 - baseline, baseline + 0.2));
-        break;
-      }
+      // Text makes its own room, per side and by its labels: textPadSides.
       case "bar":
       case "col":
       case "histogram":
@@ -40162,17 +40380,129 @@ function computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth
         break;
       }
     }
-    if (geom.position === "nudge") {
-      const rows = layerBindings[gi] ?? [];
-      if (xType !== "ordinal" && xType !== "category") {
-        xPad += nudgeExtentPx(rows.map((d) => d.x), xType, geom.nudgeX, innerWidth);
-      }
-      if (yType !== "ordinal" && yType !== "category") {
-        yPad += nudgeExtentPx(rows.map((d) => d.y), yType, geom.nudgeY, innerHeight2);
-      }
-    }
   }
   return { x: xPad, y: yPad };
+}
+function scaleForward(type2) {
+  if (type2 === "log") return (v) => v > 0 ? Math.log10(v) : NaN;
+  if (type2 === "sqrt") return (v) => Math.sign(v) * Math.sqrt(Math.abs(v));
+  return (v) => v;
+}
+function markPositions(points, geom, axis2, type2) {
+  const nudge = layerNudge(geom)[axis2];
+  const out = [];
+  for (const p of points) {
+    if (isMissingValue(p[axis2])) continue;
+    const v = nudgedPosition(positionNumber(p[axis2]), type2, nudge);
+    if (Number.isFinite(v)) out.push(v);
+  }
+  return out;
+}
+function positionedExtent(bindings, geoms, axis2, type2) {
+  if (type2 === "ordinal" || type2 === "category") return void 0;
+  let lo = Infinity;
+  let hi = -Infinity;
+  bindings.forEach((points, i) => {
+    const geom = geoms[i];
+    if (!geom) return;
+    const moved = layerNudge(geom)[axis2] !== void 0 || geom.type === "text" && (geom.position === "stack" || geom.position === "fill");
+    if (!moved) return;
+    for (const v of markPositions(points, geom, axis2, type2)) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  });
+  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : void 0;
+}
+function hjustShare(geom) {
+  if (typeof geom.hjust === "number" && Number.isFinite(geom.hjust)) return geom.hjust;
+  return geom.textAnchor === "start" ? 0 : geom.textAnchor === "end" ? 1 : 0.5;
+}
+function baselineEm(geom) {
+  if (typeof geom.vjust === "number" && Number.isFinite(geom.vjust)) return geom.vjust * 0.7;
+  const m = /^(-?[\d.]+)em$/.exec((geom.dy ?? "0.35em").trim());
+  return m ? Number(m[1]) : 0.35;
+}
+function textPadSides(geoms, bindings, axis2, type2, sizePx, extent2) {
+  if (type2 === "ordinal" || type2 === "category") return [0, 0];
+  const fwd = scaleForward(type2);
+  const t02 = extent2 ? fwd(extent2[0]) : NaN;
+  const t12 = extent2 ? fwd(extent2[1]) : NaN;
+  const pxPerUnit = Number.isFinite(t12 - t02) && t12 > t02 && sizePx > 0 ? sizePx / (t12 - t02) : 0;
+  let lo = 0;
+  let hi = 0;
+  geoms.forEach((geom, i) => {
+    if (geom?.type !== "text") return;
+    const points = bindings[i] ?? [];
+    const hasExplicitLabel = points.some((p) => Object.prototype.hasOwnProperty.call(p, "label"));
+    const fixed = geom.repel === true || (geom.angle ?? 0) !== 0;
+    if ((axis2 === "x" ? geom.hjust : geom.vjust) === "inward" && !fixed) return;
+    const positions = markPositions(points, geom, axis2, type2);
+    let k = 0;
+    for (const p of points) {
+      if (isMissingValue(p[axis2])) continue;
+      const pos = positions[k++];
+      if (hasExplicitLabel && (p.label == null || p.label === "")) continue;
+      const fontSize = typeof p.size === "number" && Number.isFinite(p.size) ? p.size : geom.size ?? 12;
+      if (fixed) {
+        const pad2 = axis2 === "x" ? fontSize * 2 : fontSize / 2;
+        lo = Math.max(lo, pad2);
+        hi = Math.max(hi, pad2);
+        continue;
+      }
+      let towardLo;
+      let towardHi;
+      if (axis2 === "x") {
+        const w = estimateTextWidth(textLabelOf(geom, p), fontSize);
+        const share = hjustShare(geom);
+        towardLo = w * share;
+        towardHi = w * (1 - share);
+      } else {
+        const baseline = baselineEm(geom) * fontSize;
+        towardLo = baseline + 0.2 * fontSize;
+        towardHi = 0.8 * fontSize - baseline;
+      }
+      const t2 = fwd(pos);
+      if (pos === void 0 || !Number.isFinite(t2)) continue;
+      const roomLo = pxPerUnit > 0 ? (t2 - t02) * pxPerUnit : 0;
+      const roomHi = pxPerUnit > 0 ? (t12 - t2) * pxPerUnit : 0;
+      lo = Math.max(lo, towardLo - roomLo);
+      hi = Math.max(hi, towardHi - roomHi);
+    }
+  });
+  return [Math.max(0, lo), Math.max(0, hi)];
+}
+function bandTextPaddingOuter(geoms, bindings, levels, widthPx, paddingInner) {
+  const n = levels.length;
+  if (n === 0 || !(widthPx > 0)) return 0;
+  const index2 = new Map(levels.map((l, i) => [String(l), i]));
+  let needed = 0;
+  const require2 = (reach, c) => {
+    if (!(reach > 0) || 2 * reach >= widthPx) return;
+    needed = Math.max(needed, (c + reach * (n - paddingInner) / widthPx) / (1 - 2 * reach / widthPx));
+  };
+  geoms.forEach((geom, gi) => {
+    if (geom?.type !== "text" || geom.repel || (geom.angle ?? 0) !== 0 || geom.hjust === "inward") return;
+    const points = bindings[gi] ?? [];
+    const hasExplicitLabel = points.some((p) => Object.prototype.hasOwnProperty.call(p, "label"));
+    const nudge = layerNudge(geom).x ?? 0;
+    const share = hjustShare(geom);
+    for (const p of points) {
+      const i = index2.get(String(p.x));
+      if (i === void 0) continue;
+      if (hasExplicitLabel && (p.label == null || p.label === "")) continue;
+      const fontSize = typeof p.size === "number" && Number.isFinite(p.size) ? p.size : geom.size ?? 12;
+      const w = estimateTextWidth(textLabelOf(geom, p), fontSize);
+      require2(w * (1 - share), nudge - (n - i - 0.5 - paddingInner / 2));
+      require2(w * share, -nudge - (i + (1 - paddingInner) / 2));
+    }
+  });
+  return needed;
+}
+function textLabelOf(geom, p) {
+  const pp = p;
+  const raw = pp._stackAxis ? { ...p, [pp._stackAxis]: pp._value } : p;
+  return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw) : String(raw.label ?? raw.y ?? "");
 }
 function createColorScale(data, aes, theme2, scales) {
   if (!aes.color) return void 0;
@@ -40182,7 +40512,7 @@ function createFillScale(data, aes, theme2, scales) {
   if (!aes.fill) return void 0;
   return createDiscreteScale(data, aes.fill, theme2.colorPalette, scales?.fill);
 }
-function boundExtent(bindings, geoms, axis2, includeZeroBaseline = true) {
+function boundExtent(bindings, geoms, axis2, includeZeroBaseline = true, type2) {
   let lo = Infinity;
   let hi = -Infinity;
   const add = (v) => {
@@ -40199,6 +40529,11 @@ function boundExtent(bindings, geoms, axis2, includeZeroBaseline = true) {
     const horizontal = !!geom && "orientation" in geom && geom.orientation === "y";
     const valueAxis = horizontal ? "x" : "y";
     const onZero = !!geom && standsOnZero(geom, axis2);
+    const ref = interceptKeyOf(geom, points);
+    if (ref) {
+      if (ref.axis === axis2) for (const p of points) add(p[ref.key]);
+      return;
+    }
     let any = false;
     for (const p of points) {
       if (barLike && axis2 === valueAxis && (p._v0 !== void 0 || p._v1 !== void 0)) {
@@ -40215,13 +40550,40 @@ function boundExtent(bindings, geoms, axis2, includeZeroBaseline = true) {
     }
     if (onZero && includeZeroBaseline && any) add(0);
   });
+  const moved = type2 ? positionedExtent(bindings, geoms, axis2, type2) : void 0;
+  if (moved) {
+    add(moved[0]);
+    add(moved[1]);
+  }
   return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : void 0;
+}
+function interceptKeyOf(geom, points) {
+  if (geom?.type === "vline" && geom.xintercept == null && points.some((p) => "xintercept" in p)) {
+    return { key: "xintercept", axis: "x" };
+  }
+  if (geom?.type === "hline" && geom.yintercept == null && points.some((p) => "yintercept" in p)) {
+    return { key: "yintercept", axis: "y" };
+  }
+  return void 0;
 }
 function standsOnZero(geom, axis2) {
   const barLike = geom.type === "bar" || geom.type === "col" || geom.type === "histogram";
   const horizontal = "orientation" in geom && geom.orientation === "y";
   if (barLike) return axis2 === (horizontal ? "x" : "y");
   return geom.type === "area" && axis2 === "y";
+}
+function numericDomain(scale) {
+  if (typeof scale.bandwidth === "function") return void 0;
+  const dom = scale.domain();
+  if (!dom || dom.length < 2) return void 0;
+  const a = positionNumber(dom[0]);
+  const b = positionNumber(dom[dom.length - 1]);
+  return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : void 0;
+}
+function widenDomain(scale, extent2) {
+  const dom = numericDomain(scale);
+  if (!dom || !extent2) return;
+  scale.domain([Math.min(dom[0], extent2[0]), Math.max(dom[1], extent2[1])]);
 }
 function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2) {
   const xCfg = parseScaleConfig(spec.scales?.x);
@@ -40240,80 +40602,59 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
     const baseOuter = xBandOpts.paddingOuter ?? 0.5;
     xBandOpts.paddingOuter = Math.max(baseOuter, extraFrac);
   }
-  const collectRangeFields = (axis2) => {
-    const keys2 = axis2 === "x" ? ["xend", "xmin", "xmax"] : ["yend", "ymin", "ymax"];
-    const fields = [];
-    const layerAesList = [spec.aes, ...spec.layers.map((l) => l.aes ?? l.geom.aes)];
-    for (const a of layerAesList) {
-      if (!a) continue;
-      for (const k of keys2) {
-        const f = a[k];
-        if (typeof f === "string" && f) fields.push(f);
+  const unionDomain = (scale, fields) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const field of fields) {
+      for (const d of data) {
+        if (isMissingValue(d[field])) continue;
+        const v = Number(d[field]);
+        if (!isNaN(v)) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
       }
     }
-    return fields;
+    if (isFinite(lo) && isFinite(hi)) scale.domain([lo, hi]);
   };
-  const xScale = createScale(data, spec.aes.x, xType, [0, innerWidth], xBandOpts);
-  const xRangeFields = collectRangeFields("x");
-  if (xRangeFields.length > 0 && xType !== "ordinal" && xType !== "category") {
-    let xMin = Infinity;
-    let xMax = -Infinity;
-    for (const field of [spec.aes.x, ...xRangeFields]) {
-      for (const d of data) {
-        if (isMissingValue(d[field])) continue;
-        const v = Number(d[field]);
-        if (!isNaN(v)) {
-          if (v < xMin) xMin = v;
-          if (v > xMax) xMax = v;
-        }
-      }
-    }
-    if (isFinite(xMin) && isFinite(xMax)) {
-      xScale.domain([xMin, xMax]);
-    }
-  }
-  const allYFields = /* @__PURE__ */ new Set();
-  if (spec.aes.y) allYFields.add(spec.aes.y);
-  for (const layer2 of spec.layers) {
-    const layerAes = layer2.aes ?? layer2.geom.aes;
-    if (layerAes?.y) allYFields.add(layerAes.y);
-  }
-  for (const f of collectRangeFields("y")) {
-    if (yType !== "ordinal" && yType !== "category") allYFields.add(f);
-  }
-  let yScale;
-  if (allYFields.size > 1) {
-    let yMin = Infinity;
-    let yMax = -Infinity;
-    for (const field of allYFields) {
-      for (const d of data) {
-        if (isMissingValue(d[field])) continue;
-        const v = Number(d[field]);
-        if (!isNaN(v)) {
-          if (v < yMin) yMin = v;
-          if (v > yMax) yMax = v;
-        }
-      }
-    }
-    const scaleField = [spec.aes.y, ...allYFields].find((f) => data.some((d) => !isMissingValue(d[f]))) ?? spec.aes.y;
-    yScale = createScale(data, scaleField, yType, [innerHeight2, 0]);
-    if (isFinite(yMin) && isFinite(yMax)) {
-      yScale.domain([yMin, yMax]);
-    }
-  } else {
-    yScale = createScale(data, spec.aes.y, yType, [innerHeight2, 0]);
-  }
+  const isDiscreteType = (t2) => t2 === "ordinal" || t2 === "category";
+  const scaleFieldOf = (main, fields) => [main, ...fields].find((f) => data.some((d) => !isMissingValue(d[f]))) ?? main;
+  const allXFields = axisFields(spec, "x", !isDiscreteType(xType));
+  const xScale = createScale(data, scaleFieldOf(spec.aes.x, allXFields), xType, [0, innerWidth], xBandOpts);
+  if (allXFields.length > 1 && !isDiscreteType(xType)) unionDomain(xScale, allXFields);
+  const allYFields = axisFields(spec, "y", !isDiscreteType(yType));
+  const yScale = createScale(data, scaleFieldOf(spec.aes.y, allYFields), yType, [innerHeight2, 0]);
+  if (allYFields.length > 1 && !isDiscreteType(yType)) unionDomain(yScale, allYFields);
   const onZero = trainBaselineAxes(spec, layerBindings, xScale, yScale, xType, yType);
+  widenDomain(xScale, positionedExtent(layerBindings, geoms, "x", xType));
+  widenDomain(yScale, positionedExtent(layerBindings, geoms, "y", yType));
+  const sides = (scale, axis2, type2, size, pad2) => {
+    const [lo, hi] = textPadSides(geoms, layerBindings, axis2, type2, size, numericDomain(scale));
+    return [Math.max(pad2, lo), Math.max(pad2, hi)];
+  };
   applyExpandAndLimits(
     xScale,
     xType,
     xCfg,
-    geomPad.x,
+    sides(xScale, "x", xType, innerWidth, geomPad.x),
     xCfg.expand,
     isFixedExpand(xCfg.expand) ? data.map((d) => d[spec.aes.x]) : void 0,
     onZero.x
   );
-  applyExpandAndLimits(yScale, yType, yCfg, geomPad.y, void 0, void 0, onZero.y);
+  applyExpandAndLimits(
+    yScale,
+    yType,
+    yCfg,
+    sides(yScale, "y", yType, innerHeight2, geomPad.y),
+    void 0,
+    void 0,
+    onZero.y
+  );
+  if (xBandOpts && !isFixedExpand(xCfg.expand)) {
+    const band2 = xScale;
+    const needed = bandTextPaddingOuter(geoms, layerBindings, band2.domain(), innerWidth, band2.paddingInner());
+    if (needed > band2.paddingOuter()) band2.paddingOuter(needed);
+  }
   const colorScale = createColorScale(data, spec.aes, theme2, spec.scales);
   const fillScale = createFillScale(data, spec.aes, theme2, spec.scales);
   return { x: xScale, y: yScale, color: colorScale, fill: fillScale, xType, yType, geomPad };
@@ -40449,7 +40790,9 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
   const height = spec.height ?? 400;
   let baseMargin = margin ?? theme2.margin;
   let yAxisRoom = 0;
+  let xAxisRoomTop = 0;
   const yRight = parseScaleConfig(spec.scales?.y).position === "right";
+  const xTop = parseScaleConfig(spec.scales?.x).position === "top";
   if (!margin) {
     const yTitle = !isBlankLabel(spec.yLabel);
     const yText = parseScaleConfig(spec.scales?.y).showLabels !== false;
@@ -40463,13 +40806,17 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
     const side = Math.max(floor, Math.min(required, cap));
     yAxisRoom = Math.max(0, side - theme2.halfLine * 2 - titleRoom);
     const xTitle = !isBlankLabel(spec.xLabel);
-    const xAxis = drawsBottomXAxis(spec);
+    const xAxis = drawsOuterXAxis(spec);
     const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
-    const bottom2 = xTitle && xText ? theme2.margin.bottom : Math.round(
+    const xSide = xTitle && xText ? theme2.margin.bottom : Math.round(
       theme2.halfLine * 2 + (xText ? theme2.axisTextSize + theme2.halfLine / 2 : xAxis ? theme2.tickLength : 0) + (xTitle ? theme2.axisTitleSize + theme2.halfLine / 2 : 0)
     );
+    const outer = Math.round(theme2.halfLine * 2);
+    const bottom2 = xTop ? outer : xSide;
+    xAxisRoomTop = xTop ? Math.max(0, xSide - outer) : 0;
     const left2 = yRight ? Math.max(Math.round(theme2.halfLine * 2), Math.ceil(estimateXTickLabelWidth(spec, theme2) / 2)) : side;
-    baseMargin = yRight ? { ...theme2.margin, left: left2, right: side, bottom: bottom2 } : { ...theme2.margin, left: side, bottom: bottom2 };
+    const top3 = theme2.margin.top + xAxisRoomTop;
+    baseMargin = yRight ? { ...theme2.margin, top: top3, left: left2, right: side, bottom: bottom2 } : { ...theme2.margin, top: top3, left: side, bottom: bottom2 };
   }
   const legendSide = spec.legendPosition ?? "right";
   const legendRowHeight = legendWidth > 0 ? Math.ceil((legendHeight ?? theme2.legendTextSize * 1.2) + theme2.halfLine * 2) : 0;
@@ -40494,7 +40841,8 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
     innerHeight: height - effectiveMargin.top - effectiveMargin.bottom,
     margin: effectiveMargin,
     yAxisRoom,
-    legendRoom
+    legendRoom,
+    xAxisRoomTop
   };
 }
 function estimateXTickLabelWidth(spec, theme2) {
@@ -40525,11 +40873,12 @@ function estimateXTickLabelWidth(spec, theme2) {
 function isBlankLabel(label) {
   return label !== void 0 && label.trim() === "";
 }
-function drawsBottomXAxis(spec) {
+function drawsOuterXAxis(spec) {
   const facet = spec.facet;
   if (!facet?.rowAxes || !(facet.wrap || facet.row || facet.col)) return true;
   const { nRows } = facetDims(facet, spec.data ?? []);
-  return parseRowAxes(facet.rowAxes[nRows - 1])?.x ?? true;
+  const top3 = parseScaleConfig(spec.scales?.x).position === "top";
+  return parseRowAxes(facet.rowAxes[top3 ? 0 : nRows - 1])?.x ?? true;
 }
 function resolveSubtitle(spec, inputSpec, preStatSpec, rawData) {
   const notes = [];
@@ -40630,6 +40979,7 @@ function buildPlot(inputSpec, externalMargin) {
   let spec = resolveGeoms(inputSpec);
   spec = inferBarOrientation(spec, data);
   const preStatSpec = spec;
+  spec = liftLayerPositions(spec);
   const statResult = computeStat(spec, data);
   spec = statResult.spec;
   let statData = statResult.data;
@@ -40655,14 +41005,7 @@ function buildPlot(inputSpec, externalMargin) {
   const layout = computeLayout(spec, theme2, legend.width, externalMargin, !!subtitleText, legend.height);
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);
   layerBindings = computeSizeScale(layerBindings, statData, spec.aes.size);
-  const positionedBindings = spec.layers.map((layer2, i) => {
-    const geom = layer2.geom;
-    const needsPosition = geom.type === "bar" || geom.type === "col" || geom.type === "histogram";
-    if (needsPosition) {
-      return computePosition(layerBindings[i], geom);
-    }
-    return layerBindings[i];
-  });
+  const positionedBindings = spec.layers.map((layer2, i) => positionLayer(layerBindings[i], layer2.geom, spec));
   const finalBindings = applyHighlightToBindings(positionedBindings, spec);
   const scales = trainScales(
     spec,
@@ -40693,11 +41036,11 @@ function buildPlot(inputSpec, externalMargin) {
     }
   }
   const builtLayers = spec.layers.map((layer2, i) => {
-    const layerAes = layer2.aes ?? layer2.geom.aes;
+    const layerAes2 = layer2.aes ?? layer2.geom.aes;
     return {
       geom: layer2.geom,
       data: finalBindings[i],
-      aes: layerAes ? mergeAes2(spec.aes, layerAes) : spec.aes
+      aes: layerAes2 ? mergeAes2(spec.aes, layerAes2) : spec.aes
     };
   });
   return {
@@ -40881,7 +41224,10 @@ function createSvg(container, built) {
 }
 function axisOptions(xCfg, yCfg) {
   return {
-    yPosition: yCfg.position,
+    // Each axis takes only its own sides: 'top' on y or 'right' on x is
+    // nothing ggplot2 offers, and draws the default side.
+    yPosition: yCfg.position === "right" ? "right" : "left",
+    xPosition: xCfg.position === "top" ? "top" : "bottom",
     xLabelUnit: xCfg.labelUnit,
     yLabelUnit: yCfg.labelUnit,
     xUnitSuffix: xCfg.unitSuffix,
@@ -40936,8 +41282,7 @@ function renderFaceted(g, svg, built) {
             if (bp.size != null) bp.size = facetSizeScale(Number(bp.size));
           }
         }
-        const t2 = layer2.geom.type;
-        return t2 === "bar" || t2 === "col" || t2 === "histogram" ? computePosition(bound, layer2.geom) : bound;
+        return positionLayer(bound, layer2.geom, spec);
       });
       layerData = applyHighlightToBindings(layerData, spec);
       cells.push({ r, c, label: { wrap: wrapVal, row: rowVal, col: colVal }, rows, layerData });
@@ -40948,30 +41293,44 @@ function renderFaceted(g, svg, built) {
   const trainValueScale = (axis2, type2, scope, range2, cfg, padPx) => {
     const bindings = scope.flatMap((cell) => cell.layerData);
     const layerGeoms = scope.flatMap(() => geoms);
-    const ext = boundExtent(bindings, layerGeoms, axis2, false) ?? boundExtent(cells.flatMap((cell) => cell.layerData), cells.flatMap(() => geoms), axis2, false) ?? [0, 1];
+    const ext = boundExtent(bindings, layerGeoms, axis2, false, type2) ?? boundExtent(cells.flatMap((cell) => cell.layerData), cells.flatMap(() => geoms), axis2, false, type2) ?? [0, 1];
     const onZero = type2 !== "log" && bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis2) && pts.some((p) => !isMissingValue(p[axis2]) && Number.isFinite(Number(p[axis2]))));
     const trained = onZero ? [Math.min(ext[0], 0), Math.max(ext[1], 0)] : ext;
-    const domain = trained[0] === trained[1] ? [trained[0] - (Math.abs(trained[0]) || 1) * 0.5, trained[1] + (Math.abs(trained[1]) || 1) * 0.5] : trained;
-    const scale = freshContinuous(type2).domain(domain).range(range2);
+    const scale = freshContinuous(type2).domain(trained).range(range2);
     const expand = axis2 === "x" ? cfg.expand : void 0;
+    const [textLo, textHi] = textPadSides(
+      layerGeoms,
+      bindings,
+      axis2,
+      type2,
+      Math.abs(range2[1] - range2[0]),
+      trained
+    );
+    const pads2 = [Math.max(padPx, textLo), Math.max(padPx, textHi)];
     applyExpandAndLimits(
       scale,
       type2,
       cfg,
-      padPx,
+      pads2,
       expand,
       isFixedExpand(expand) ? bindings.flatMap((pts) => pts.map((p) => p.x)) : void 0,
       onZero
     );
     return scale;
   };
-  const hasHorizontalBars = geoms.some((gm) => standsOnZero(gm, "x"));
+  const makeDiscreteScale = (axis2, rows, type2, range2, scope, bandOpts) => {
+    const field = spec.aes[axis2];
+    if (rows.some((d) => !isMissingValue(d[field]))) return createScale(rows, field, type2, range2, bandOpts);
+    const bound = scope.flatMap((cell) => cell.layerData.flat()).filter((p) => !isMissingValue(p[axis2])).map((p) => ({ [field]: p[axis2] }));
+    return createScale(bound.length > 0 ? bound : rows, field, type2, range2, bandOpts);
+  };
   const makeXScale = (cell, range2) => {
-    if (hasHorizontalBars && isContinuous(xType)) {
-      return trainValueScale("x", xType, facet.freeX ? [cell] : cells, range2, xCfg, built.geomPadPx.x);
+    const scope = facet.freeX ? [cell] : cells;
+    if (isContinuous(xType)) {
+      return trainValueScale("x", xType, scope, range2, xCfg, built.geomPadPx.x);
     }
     const rows = facet.freeX ? cell.rows : data;
-    const scale = createScale(rows, spec.aes.x, xType, range2, xBandOpts);
+    const scale = makeDiscreteScale("x", rows, xType, range2, scope, xBandOpts);
     applyExpandAndLimits(
       scale,
       xType,
@@ -40983,10 +41342,11 @@ function renderFaceted(g, svg, built) {
     return scale;
   };
   const makeYScale = (cell, range2) => {
+    const scope = facet.freeY ? [cell] : cells;
     if (isContinuous(yType)) {
-      return trainValueScale("y", yType, facet.freeY ? [cell] : cells, range2, yCfg, built.geomPadPx.y);
+      return trainValueScale("y", yType, scope, range2, yCfg, built.geomPadPx.y);
     }
-    const scale = createScale(facet.freeY ? cell.rows : data, spec.aes.y, yType, range2);
+    const scale = makeDiscreteScale("y", facet.freeY ? cell.rows : data, yType, range2, scope);
     applyExpandAndLimits(scale, yType, yCfg, built.geomPadPx.y);
     return scale;
   };
@@ -41033,8 +41393,10 @@ function renderFaceted(g, svg, built) {
     stripAbove: (r) => showStrips && (!!wrapField || !!colField && r === 0),
     stripRight: showStrips && !wrapField && !!rowField,
     yAxisSide: yRight ? "right" : "left",
+    xAxisSide: xCfg.position === "top" ? "top" : "bottom",
     rowAxes,
     heights: facet.heights,
+    widths: facet.widths,
     yAxisWidth: (c) => colLabelWidth[c] + yTickRoom,
     reservedLeft,
     metrics: {
@@ -41085,7 +41447,8 @@ function renderFaceted(g, svg, built) {
       yDateFormat: yCfg.dateLabels,
       ...axisOptions(xCfg, yCfg),
       showXAxis: pos.showXAxis,
-      showYAxis: pos.showYAxis
+      showYAxis: pos.showYAxis,
+      xAxisOffset: pos.xAxisOffset
     });
   }
 }
@@ -41094,11 +41457,14 @@ function renderLabelsAndLegend(g, built) {
   const { innerWidth, innerHeight: innerHeight2 } = layout;
   const legendRoom = layout.legendRoom ?? { top: 0, right: legend.width, bottom: 0, left: 0 };
   const subtitle = built.subtitleText;
+  const xTopRoom = layout.xAxisRoomTop ?? 0;
   if (subtitle) {
-    g.append("text").attr("class", "ggpbi-subtitle").attr("x", 0).attr("y", -theme2.halfLine).attr("text-anchor", "start").attr("font-size", `${theme2.plotCaptionSize}px`).attr("fill", theme2.axisTextColor).text(subtitle);
+    g.append("text").attr("class", "ggpbi-subtitle").attr("x", 0).attr("y", xTopRoom > 0 ? -(xTopRoom + theme2.halfLine * 3) : -theme2.halfLine).attr("text-anchor", "start").attr("font-size", `${theme2.plotCaptionSize}px`).attr("fill", theme2.axisTextColor).text(subtitle);
   }
   if (spec.xLabel && !isBlankLabel(spec.xLabel)) {
-    g.append("text").attr("class", "ggpbi-axis-label-x").attr("x", innerWidth / 2).attr("y", innerHeight2 + layout.margin.bottom - legendRoom.bottom - theme2.axisTitleMargin).attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.xLabel);
+    const xTop = parseScaleConfig(spec.scales?.x).position === "top";
+    const y2 = xTop ? -(xTopRoom + theme2.halfLine * 2 - theme2.axisTitleMargin - theme2.axisTitleSize * 0.75) : innerHeight2 + layout.margin.bottom - legendRoom.bottom - theme2.axisTitleMargin;
+    g.append("text").attr("class", "ggpbi-axis-label-x").attr("x", innerWidth / 2).attr("y", y2).attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.xLabel);
   }
   const yRight = parseScaleConfig(spec.scales?.y).position === "right";
   const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - theme2.halfLine * 2 : 0;
@@ -41696,7 +42062,7 @@ var Parser3 = class {
           this.expect(")");
           return { call: { fn: "aes", args, line: t2.line } };
         }
-        if (t2.text === "position_nudge" || t2.text === "guide_legend" || t2.text === "guide_colourbar" || t2.text === "guide_colorbar") {
+        if (t2.text === "vars" || /^(?:ggpp::)?position_(nudge|stack|fill|dodge2?|stacknudge|fillnudge)$/.test(t2.text) || t2.text === "guide_legend" || t2.text === "guide_colourbar" || t2.text === "guide_colorbar") {
           this.next();
           const args = [];
           if (this.peek()?.text !== ")") {
@@ -41748,15 +42114,30 @@ function mapAes(call) {
   }
   return aes;
 }
-function layerLegendLabel(call) {
-  const [arg, extra] = call.args;
-  if (!arg || extra || arg.name !== "colour" && arg.name !== "color" || typeof arg.value !== "string") {
-    throw new ParseError2(
-      'per-layer aes() takes only a constant colour, aes(colour = "Label") \u2014 move other aesthetics to the top-level aes()',
-      (arg ?? { line: call.line }).line
-    );
+function layerAes(fn, call) {
+  const intercept = fn === "geom_vline" ? "xintercept" : fn === "geom_hline" ? "yintercept" : void 0;
+  const out = {};
+  if (call.args.length === 0) throw new ParseError2("empty aes()", call.line);
+  for (const arg of call.args) {
+    if ((arg.name === "colour" || arg.name === "color") && typeof arg.value === "string") {
+      out.legendLabel = arg.value;
+    } else if (intercept && arg.name === intercept) {
+      const v = arg.value;
+      if (!v || typeof v !== "object" || !("symbol" in v)) {
+        throw new ParseError2(
+          `aes(${intercept} = \u2026) takes a field; for a line at a fixed position write ${fn}(${intercept} = 0)`,
+          arg.line
+        );
+      }
+      out.aes = { [intercept]: v.symbol };
+    } else {
+      throw new ParseError2(
+        intercept ? `per-layer aes() takes ${intercept} = field and a constant colour, aes(colour = "Label") \u2014 move other aesthetics to the top-level aes()` : 'per-layer aes() takes only a constant colour, aes(colour = "Label") \u2014 move other aesthetics to the top-level aes()',
+        arg.line
+      );
+    }
   }
-  return arg.value;
+  return out;
 }
 function applyLayerColours(patch) {
   const scale = patch.scales?.color;
@@ -41816,7 +42197,7 @@ function mapGeom(call) {
     if (arg.name === null) {
       const v = arg.value;
       if (v !== null && typeof v === "object" && "call" in v && v.call.fn === "aes") {
-        opts.legendLabel = layerLegendLabel(v.call);
+        Object.assign(opts, layerAes(call.fn, v.call));
         continue;
       }
       throw new ParseError2(`${call.fn}() takes named arguments only in this dialect`, arg.line);
@@ -41843,6 +42224,40 @@ function mapGeom(call) {
       }
       continue;
     }
+    if (key === "position" && value !== null && typeof value === "object" && "call" in value && /^(?:ggpp::)?position_(stack|fill)nudge$/.test(value.call.fn)) {
+      if (type2 !== "text") {
+        throw new ParseError2(`${value.call.fn}() is read on geom_text only`, arg.line);
+      }
+      opts.position = /stacknudge$/.test(value.call.fn) ? "stack" : "fill";
+      for (const a of value.call.args) {
+        if (typeof a.value !== "number" || !["vjust", "x", "y"].includes(a.name ?? "")) {
+          throw new ParseError2(`${value.call.fn}() takes numbers vjust =, x = and y =`, a.line);
+        }
+        opts[a.name === "vjust" ? "stackVjust" : a.name === "x" ? "nudgeX" : "nudgeY"] = a.value;
+      }
+      continue;
+    }
+    if (key === "position" && value !== null && typeof value === "object" && "call" in value && /^position_(stack|fill|dodge2?)$/.test(value.call.fn)) {
+      const fn = value.call.fn;
+      opts.position = fn.slice("position_".length);
+      const isText = type2 === "text";
+      for (const a of value.call.args) {
+        if ((fn === "position_stack" || fn === "position_fill") && a.name === "vjust" && typeof a.value === "number") {
+          opts.stackVjust = a.value;
+        } else if (fn.startsWith("position_dodge") && a.name === "width" && typeof a.value === "number") {
+          if (isText) opts.width = a.value;
+          else if (a.value !== 0.9) {
+            throw new ParseError2(`${fn}(width = ${a.value}) is read on geom_text \u2014 set a bar's width with width =`, a.line);
+          }
+        } else {
+          throw new ParseError2(
+            fn.startsWith("position_dodge") ? `${fn}() takes width = only` : `${fn}() takes vjust = only`,
+            a.line
+          );
+        }
+      }
+      continue;
+    }
     if (key === "shape" && typeof value === "number") {
       const mapped = R_SHAPES[value];
       if (!mapped) throw new ParseError2(`shape ${value} has no ggpbi equivalent`, arg.line);
@@ -41864,7 +42279,7 @@ function mapGeom(call) {
   return { type: type2, opts };
 }
 function mapScale(call, patch) {
-  const m = /^scale_([xy])_(log10|continuous|sqrt)$/.exec(call.fn);
+  const m = /^scale_([xy])_(log10|continuous|sqrt|discrete)$/.exec(call.fn);
   const axis2 = m[1];
   const kind = m[2];
   const cfg = {};
@@ -41874,6 +42289,10 @@ function mapScale(call, patch) {
     if (arg.name === null) throw new ParseError2(`${call.fn}() takes named arguments`, arg.line);
     if (arg.name === "limits") {
       const v = arg.value;
+      if (v && typeof v === "object" && "symbol" in v && v.symbol === "rev") {
+        cfg.reverse = true;
+        continue;
+      }
       if (!Array.isArray(v) || v.length !== 2) throw new ParseError2("limits needs c(min, max)", arg.line);
       if (v[0] !== void 0 && v[0] !== null) cfg.min = v[0];
       if (v[1] !== void 0 && v[1] !== null) cfg.max = v[1];
@@ -41963,23 +42382,41 @@ function mapManualScale(call, key, patch) {
 }
 function mapPanelSizes(call, patch) {
   for (const arg of call.args) {
-    if (arg.name !== "rows") {
-      throw new ParseError2(`force_panelsizes(${arg.name ?? "\u2026"} = \u2026) is not supported \u2014 only rows = c(\u2026)`, arg.line);
+    if (arg.name !== "rows" && arg.name !== "cols") {
+      throw new ParseError2(`force_panelsizes(${arg.name ?? "\u2026"} = \u2026) is not supported \u2014 only rows = c(\u2026) and cols = c(\u2026)`, arg.line);
     }
     const v = Array.isArray(arg.value) ? arg.value : [arg.value];
     if (v.length === 0 || !v.every((h) => typeof h === "number" && h > 0)) {
-      throw new ParseError2("rows needs positive numbers, e.g. c(4, 1)", arg.line);
+      throw new ParseError2(`${arg.name} needs positive numbers, e.g. c(4, 1)`, arg.line);
     }
-    patch.facet = { ...patch.facet ?? {}, heights: v };
+    const key = arg.name === "rows" ? "heights" : "widths";
+    patch.facet = { ...patch.facet ?? {}, [key]: v };
   }
 }
 function mapFacet(call, patch) {
   const facet = {};
   for (const arg of call.args) {
     const v = arg.value;
+    const varsField = () => {
+      if (!(v && typeof v === "object" && "call" in v) || v.call.fn !== "vars") return void 0;
+      const inner = v.call.args.map((a) => a.value);
+      const field = inner.length === 1 && inner[0] && typeof inner[0] === "object" && "symbol" in inner[0] ? inner[0].symbol : typeof inner[0] === "string" && inner.length === 1 ? inner[0] : void 0;
+      if (!field) throw new ParseError2("vars() takes one field, e.g. vars(region)", arg.line);
+      return field;
+    };
+    if ((arg.name === "rows" || arg.name === "cols") && call.fn === "facet_grid") {
+      const field = varsField();
+      if (!field) throw new ParseError2(`${arg.name} = vars(field) expected`, arg.line);
+      facet[arg.name === "rows" ? "row" : "col"] = field;
+      continue;
+    }
+    if ((arg.name === null || arg.name === "facets") && call.fn === "facet_wrap" && varsField()) {
+      facet.wrap = varsField();
+      continue;
+    }
     if (arg.name === null) {
       if (!(v && typeof v === "object" && "formula" in v)) {
-        throw new ParseError2(`${call.fn}() expects a ~ formula`, arg.line);
+        throw new ParseError2(`${call.fn}() expects a ~ formula or vars()`, arg.line);
       }
       const [lhs, rhs] = v.formula;
       if (call.fn === "facet_wrap") {
@@ -42019,8 +42456,12 @@ function mapFacet(call, patch) {
     }
     throw new ParseError2(`${call.fn}(${arg.name} = \u2026) is not supported`, arg.line);
   }
-  const heights = patch.facet?.heights;
-  patch.facet = heights ? { ...facet, heights } : facet;
+  const sizes = patch.facet ?? {};
+  patch.facet = {
+    ...facet,
+    ...sizes.heights && { heights: sizes.heights },
+    ...sizes.widths && { widths: sizes.widths }
+  };
 }
 function parseR(code) {
   try {
@@ -42044,7 +42485,7 @@ function parseR(code) {
         patch.layers.push(mapGeom(call));
         continue;
       }
-      if (/^scale_[xy]_(log10|continuous|sqrt)$/.test(call.fn)) {
+      if (/^scale_[xy]_(log10|continuous|sqrt|discrete)$/.test(call.fn)) {
         mapScale(call, patch);
         continue;
       }
@@ -42521,6 +42962,11 @@ function createLayerCard(index2) {
     displayName: "Y field",
     value: "auto"
   });
+  const xField = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "xField",
+    displayName: "X field",
+    value: "auto"
+  });
   const alpha = new FormattingSettingsComponents_exports.NumUpDown({
     name: "alpha",
     displayName: "Transparency",
@@ -42624,10 +43070,29 @@ function createLayerCard(index2) {
     displayName: "Nudge Y",
     value: 0
   });
+  const stackVjust = new FormattingSettingsComponents_exports.NumUpDown({
+    name: "stackVjust",
+    displayName: "Place in segment",
+    value: 1,
+    options: {
+      minValue: { value: 0, type: 0 },
+      maxValue: { value: 1, type: 1 }
+    }
+  });
   const repel = new FormattingSettingsComponents_exports.ToggleSwitch({
     name: "repel",
     displayName: "Repel labels",
     value: false
+  });
+  const hjust = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "hjust",
+    displayName: "Horizontal justification",
+    value: "center"
+  });
+  const vjust = new FormattingSettingsComponents_exports.AutoDropdown({
+    name: "vjust",
+    displayName: "Vertical justification",
+    value: "middle"
   });
   const applyHighlight = new FormattingSettingsComponents_exports.ToggleSwitch({
     name: "applyHighlight",
@@ -42723,7 +43188,7 @@ function createLayerCard(index2) {
   const generalGroup = new FormattingSettingsComponents_exports.Group({
     name: `general${suffix}`,
     displayName: "General",
-    slices: [type2, yField, legendLabel]
+    slices: [type2, yField, xField, legendLabel]
   });
   const appearanceGroup = new FormattingSettingsComponents_exports.Group({
     name: `appearance${suffix}`,
@@ -42741,7 +43206,7 @@ function createLayerCard(index2) {
     name: `positionSettings${suffix}`,
     displayName: "Position & Layout",
     collapsible: true,
-    slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, layerFilter, repel, labelTemplate, applyHighlight]
+    slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, stackVjust, layerFilter, repel, hjust, vjust, labelTemplate, applyHighlight]
   });
   const lineGroup = new FormattingSettingsComponents_exports.Group({
     name: `lineSettings${suffix}`,
@@ -42756,6 +43221,7 @@ function createLayerCard(index2) {
       this.enabled = enabled;
       this.type = type2;
       this.yField = yField;
+      this.xField = xField;
       this.alpha = alpha;
       this.size = size;
       this.fill = fill2;
@@ -42766,12 +43232,15 @@ function createLayerCard(index2) {
       this.width = width;
       this.nudgeX = nudgeX;
       this.nudgeY = nudgeY;
+      this.stackVjust = stackVjust;
       this.shape = shape;
       this.pointFill = pointFill;
       this.strokeWidth = strokeWidth;
       this.jitterWidth = jitterWidth;
       this.jitterHeight = jitterHeight;
       this.repel = repel;
+      this.hjust = hjust;
+      this.vjust = vjust;
       this.applyHighlight = applyHighlight;
       this.layerFilter = layerFilter;
       this.labelTemplate = labelTemplate;
@@ -42817,10 +43286,14 @@ function createLayerCard(index2) {
       const pos = extractEnumValue(this.position.value);
       jitterWidth.visible = pos === "jitter";
       jitterHeight.visible = pos === "jitter";
-      nudgeX.visible = pos === "nudge";
-      nudgeY.visible = pos === "nudge";
-      width.visible = BAR_GEOMS.has(geomType);
+      const stackedText = geomType === "text" && (pos === "stack" || pos === "fill");
+      nudgeX.visible = pos === "nudge" || stackedText;
+      nudgeY.visible = nudgeX.visible;
+      stackVjust.visible = geomType === "text" && (pos === "stack" || pos === "fill");
+      width.visible = BAR_GEOMS.has(geomType) || geomType === "text" && (pos === "dodge" || pos === "dodge2");
       repel.visible = geomType === "text";
+      hjust.visible = geomType === "text" && !this.repel.value;
+      vjust.visible = hjust.visible;
       const endLabelled = (geomType === "line" || geomType === "area" || geomType === "auto") && this.endLabel.value;
       labelTemplate.visible = geomType === "text" || endLabelled;
       endPoint.visible = geomType === "line" || geomType === "area" || geomType === "auto";
@@ -42828,7 +43301,7 @@ function createLayerCard(index2) {
       endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
       lastFill.visible = BAR_GEOMS.has(geomType);
       selectedFill.visible = BAR_GEOMS.has(geomType);
-      lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === "point";
+      lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === "point" || geomType === "hline" || geomType === "vline";
     }
   }
   return new LayerCard();
@@ -42867,6 +43340,11 @@ var showLabelsSlice = () => new FormattingSettingsComponents_exports.ToggleSwitc
   name: "showLabels",
   displayName: "Show labels",
   value: true
+});
+var reverseSlice = () => new FormattingSettingsComponents_exports.ToggleSwitch({
+  name: "reverse",
+  displayName: "Reverse order",
+  value: false
 });
 var dateBreaksSlice = () => new FormattingSettingsComponents_exports.TextInput({
   name: "dateBreaks",
@@ -42908,6 +43386,7 @@ var ScaleXCard = class extends FormattingSettingsComponents_exports.SimpleCard {
     this.labelDecimals = labelDecimalsSlice();
     this.labelColor = labelColorSlice();
     this.showLabels = showLabelsSlice();
+    this.reverse = reverseSlice();
     this.dateBreaks = dateBreaksSlice();
     /**
      * How far the axis reaches past the data (ggplot2 expand). Anything but
@@ -42917,6 +43396,12 @@ var ScaleXCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       name: "expand",
       displayName: "Expand",
       value: "auto"
+    });
+    /** Which side the axis sits on (ggplot2 scale_x_discrete(position = "top")). */
+    this.position = new FormattingSettingsComponents_exports.AutoDropdown({
+      name: "position",
+      displayName: "Position",
+      value: "bottom"
     });
     /** Time labels on the break (ggplot2) or centred over each period's data. */
     this.dateLabelPosition = new FormattingSettingsComponents_exports.AutoDropdown({
@@ -42931,6 +43416,7 @@ var ScaleXCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       this.min,
       this.max,
       this.label,
+      this.position,
       this.labelFormat,
       this.labelUnit,
       this.unitSuffix,
@@ -42940,6 +43426,7 @@ var ScaleXCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       this.dateLabelPosition,
       this.labelColor,
       this.showLabels,
+      this.reverse,
       this.expand
     ];
   }
@@ -42975,6 +43462,7 @@ var ScaleYCard = class extends FormattingSettingsComponents_exports.SimpleCard {
     this.labelDecimals = labelDecimalsSlice();
     this.labelColor = labelColorSlice();
     this.showLabels = showLabelsSlice();
+    this.reverse = reverseSlice();
     this.dateBreaks = dateBreaksSlice();
     /** Which side the axis sits on (ggplot2 scale_y_continuous(position = "right")). */
     this.position = new FormattingSettingsComponents_exports.AutoDropdown({
@@ -42997,7 +43485,8 @@ var ScaleYCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       this.dateFormat,
       this.dateBreaks,
       this.labelColor,
-      this.showLabels
+      this.showLabels,
+      this.reverse
     ];
   }
 };
@@ -43743,6 +44232,13 @@ var FacetCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       value: "",
       placeholder: "e.g. 4,1"
     });
+    /** Relative column widths as text ("1,1,1,3"), like patchwork's widths. */
+    this.widths = new FormattingSettingsComponents_exports.TextInput({
+      name: "widths",
+      displayName: "Column widths",
+      value: "",
+      placeholder: "e.g. 1,3"
+    });
     /** Strip labels on/off (ggplot2 strip.text = element_blank()). */
     this.strips = new FormattingSettingsComponents_exports.ToggleSwitch({
       name: "strips",
@@ -43758,7 +44254,7 @@ var FacetCard = class extends FormattingSettingsComponents_exports.SimpleCard {
     });
     this.name = "facet";
     this.displayName = "Facets (Small Multiples)";
-    this.slices = [this.columns, this.freeX, this.freeY, this.heights, this.strips, this.rowAxes];
+    this.slices = [this.columns, this.freeX, this.freeY, this.heights, this.widths, this.strips, this.rowAxes];
   }
 };
 var GgpbiFormattingSettings = class extends FormattingSettingsComponents_exports.Model {
@@ -43884,8 +44380,8 @@ var GEOM_LABELS = {
   errorbar: "Error bar",
   crossbar: "Crossbar",
   blank: "Blank (scale only)",
-  hline: "Reference line",
-  vline: "Reference line",
+  hline: "Horizontal line",
+  vline: "Vertical line",
   abline: "Reference line"
 };
 
@@ -43907,7 +44403,9 @@ var LAYER_TYPES = /* @__PURE__ */ new Set([
   "crossbar",
   "blank",
   "density",
-  "violin"
+  "violin",
+  "hline",
+  "vline"
 ]);
 var POSITIONS = /* @__PURE__ */ new Set(["identity", "stack", "dodge", "dodge2", "fill", "jitter", "nudge"]);
 var LINE_STYLES = /* @__PURE__ */ new Set(["solid", "dashed", "dotted", "dashdot", "longdash", "twodash"]);
@@ -43955,8 +44453,13 @@ var LAYER_OPTION_MAP = {
   width: { prop: "width", map: (v) => typeof v === "number" && v > 0 && v <= 1 ? v : void 0 },
   nudgeX: { prop: "nudgeX", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
   nudgeY: { prop: "nudgeY", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
+  stackVjust: { prop: "stackVjust", map: (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0 },
   orientation: { prop: "orientation", map: (v) => v === "x" || v === "y" ? v : void 0 },
   repel: { prop: "repel", map: (v) => typeof v === "boolean" ? v : void 0 },
+  // ggplot2's hjust / vjust numbers as the pane's words; values between
+  // (hjust = 0.2) have no pane slice.
+  hjust: { prop: "hjust", map: (v) => v === "inward" ? v : v === 0 ? "left" : v === 0.5 ? "center" : v === 1 ? "right" : void 0 },
+  vjust: { prop: "vjust", map: (v) => v === "inward" ? v : v === 0 ? "bottom" : v === 0.5 ? "middle" : v === 1 ? "top" : void 0 },
   labelTemplate: { prop: "labelTemplate", map: (v) => typeof v === "string" ? v : void 0 },
   legendLabel: { prop: "legendLabel", map: (v) => typeof v === "string" ? v : void 0 },
   endPoint: { prop: "endPoint", map: (v) => typeof v === "boolean" ? v : void 0 },
@@ -44015,15 +44518,23 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
   cardLayers.forEach((layer2, i) => {
     const properties = { enabled: true };
     const paneType = layer2.type === "col" ? "bar" : layer2.type;
-    if (LAYER_TYPES.has(paneType)) properties.type = paneType;
-    else if (["hline", "vline", "abline"].includes(layer2.type)) {
-      residual = true;
-      return;
-    } else {
+    const refLine = paneType === "hline" || paneType === "vline";
+    const interceptKey = paneType === "vline" ? "xintercept" : "yintercept";
+    const mergedAes = refLine ? merged.layers[i]?.aes ?? merged.layers[i]?.geom.aes : void 0;
+    const liveLayer = live.layers[i];
+    const liveAes = liveLayer?.geom.type === paneType ? liveLayer.aes ?? liveLayer.geom.aes : void 0;
+    if (refLine && (layer2.opts[interceptKey] !== void 0 || !mergedAes?.[interceptKey])) {
       residual = true;
       return;
     }
+    if (LAYER_TYPES.has(paneType)) properties.type = paneType;
+    else {
+      residual = true;
+      return;
+    }
+    if (refLine && mergedAes?.[interceptKey] !== liveAes?.[interceptKey]) residual = true;
     for (const [key, value] of Object.entries(layer2.opts)) {
+      if (refLine && key === "aes") continue;
       if (value === FUNC || typeof value === "function") continue;
       const entry = LAYER_OPTION_MAP[key];
       const mapped = entry?.map(value);
@@ -44055,6 +44566,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
     position: "position",
     showLabels: "showLabels",
     expand: "expand",
+    reverse: "reverse",
     dateLabelPosition: "dateLabelPosition",
     labelDecimals: "labelDecimals",
     min: "min",
@@ -44075,7 +44587,9 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
       else if (key === "labelDecimals" && typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
       else if (key === "dateLabelPosition" && axis2 === "x" && (value === "break" || value === "period")) properties.dateLabelPosition = value;
       else if (key === "position" && axis2 === "y" && (value === "left" || value === "right")) properties.position = value;
+      else if (key === "position" && axis2 === "x" && (value === "bottom" || value === "top")) properties.position = value;
       else if (key === "showLabels" && typeof value === "boolean") properties.showLabels = value;
+      else if (key === "reverse" && typeof value === "boolean") properties.reverse = value;
       else if (key === "expand" && axis2 === "x" && EXPANDS.has(value)) properties.expand = value;
       else if ((key === "min" || key === "max") && typeof value === "number" && Number.isFinite(value)) properties[key] = String(value);
       else residual = true;
@@ -44115,6 +44629,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
       freeX: "freeX",
       freeY: "freeY",
       heights: "heights",
+      widths: "widths",
       strips: "strips",
       rowAxes: "rowAxes"
     };
@@ -44124,8 +44639,8 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
         if (key === "ncol" && typeof value === "number") properties.columns = value;
         else if (key === "freeX" && typeof value === "boolean") properties.freeX = value;
         else if (key === "freeY" && typeof value === "boolean") properties.freeY = value;
-        else if (key === "heights" && Array.isArray(value) && value.length > 0 && value.every((h) => typeof h === "number" && h > 0)) {
-          properties.heights = value.join(",");
+        else if ((key === "heights" || key === "widths") && Array.isArray(value) && value.length > 0 && value.every((h) => typeof h === "number" && h > 0)) {
+          properties[key] = value.join(",");
         } else if (key === "strips" && typeof value === "boolean") properties.strips = value;
         else if (key === "rowAxes" && Array.isArray(value) && value.length > 0 && value.every((e) => parseRowAxes(e) !== void 0)) {
           properties.rowAxes = value.join(",");
@@ -44141,7 +44656,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
     for (const [key, prop] of Object.entries(FACET_PROP)) {
       if (liveFacet[key] === void 0) continue;
       if (patch.facet && key in patch.facet) continue;
-      if (prop === "heights" || prop === "rowAxes") properties[prop] = "";
+      if (prop === "heights" || prop === "widths" || prop === "rowAxes") properties[prop] = "";
       else if (prop === "strips") properties.strips = true;
       else revert(properties, "facet", prop);
     }

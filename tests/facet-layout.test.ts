@@ -180,7 +180,7 @@ describe('row heights outside the library', () => {
   });
 
   it('the R parser refuses what it cannot express', () => {
-    const parsed = parseR('ggplot(d, aes(x = x, y = y)) +\n  geom_line() +\n  ggh4x::force_panelsizes(cols = c(1, 2))');
+    const parsed = parseR('ggplot(d, aes(x = x, y = y)) +\n  geom_line() +\n  ggh4x::force_panelsizes(respect = TRUE)');
     expect(parsed.ok).toBe(false);
   });
 
@@ -197,5 +197,97 @@ describe('row heights outside the library', () => {
       .map(r => parseFloat(r.getAttribute('height')!));
     expect(heights).toHaveLength(2);
     expect(heights[0] / heights[1]).toBeCloseTo(4, 3);
+  });
+});
+
+describe('column widths (ggh4x::force_panelsizes(cols =))', () => {
+  const grid: FacetGridInput = { ...base, nRows: 1, nCols: 4, yAxisWidth: () => 0, reservedLeft: 0 };
+
+  it('splits the free width by the column weights, gaps taken off first', () => {
+    const cells = layoutFacetGrid({ ...grid, widths: [1, 1, 1, 3] });
+    expect(cells.map(c => c.width / cells[0].width)).toEqual([1, 1, 1, 3].map(w => expect.closeTo(w, 5)));
+    expect(cells.reduce((a, c) => a + c.width, 0)).toBeCloseTo(600 - 3 * 5, 5);
+    for (let i = 1; i < cells.length; i++) {
+      expect(cells[i].x).toBeCloseTo(cells[i - 1].x + cells[i - 1].width + 5, 5);
+    }
+  });
+
+  it('recycles like the row heights; nothing set means equal columns', () => {
+    const recycled = layoutFacetGrid({ ...grid, widths: [1, 2] }).map(c => c.width);
+    expect(recycled[1] / recycled[0]).toBeCloseTo(2, 5);
+    expect(recycled[3] / recycled[2]).toBeCloseTo(2, 5);
+    const equal = layoutFacetGrid(grid).map(c => c.width);
+    expect(new Set(equal.map(w => w.toFixed(6))).size).toBe(1);
+  });
+
+  const data = ['a', 'b', 'c', 'd'].flatMap(g => [1, 2].map(x => ({ x, y: x, g })));
+  const widthsOf = (root: Element) => Array.from(root.querySelectorAll('.ggpbi-facet .ggpbi-panel'))
+    .map(r => parseFloat(r.getAttribute('width')!));
+
+  it('facet_grid columns and facet_wrap columns take them', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    ggpbi().data(data).aes({ x: 'x', y: 'y' }).geom('point')
+      .facet({ col: 'g', widths: [1, 1, 1, 3] }).size(800, 300).renderTo(el);
+    const grid = widthsOf(el);
+    expect(grid[3] / grid[0]).toBeCloseTo(3, 3);
+
+    el.innerHTML = '';
+    ggpbi().data(data).aes({ x: 'x', y: 'y' }).geom('point')
+      .facet({ wrap: 'g', ncol: 2, widths: [1, 2] }).size(800, 400).renderTo(el);
+    const wrap = widthsOf(el);
+    expect(wrap).toHaveLength(4);
+    expect(wrap[1] / wrap[0]).toBeCloseTo(2, 3);
+    expect(wrap[3] / wrap[2]).toBeCloseTo(2, 3);
+  });
+
+  it('the R code view writes rows and cols in one force_panelsizes() and reads both back', () => {
+    const spec = {
+      data: [{ x: 1, y: 2, g: 'a' }],
+      aes: { x: 'x', y: 'y' },
+      layers: [{ geom: { type: 'line' as const } }],
+      facet: { col: 'g', widths: [1, 1, 1, 3] },
+    };
+    const code = specToR(spec as any, {});
+    expect(code).toContain('ggh4x::force_panelsizes(cols = c(1, 1, 1, 3))');
+    const parsed = parseR(code);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok !== true) return;
+    expect(parsed.patch.facet).toEqual({ col: 'g', widths: [1, 1, 1, 3] });
+
+    const both = specToR({ ...spec, facet: { wrap: 'g', heights: [4, 1], widths: [1, 3] } } as any, {});
+    expect(both).toContain('ggh4x::force_panelsizes(rows = c(4, 1), cols = c(1, 3))');
+    const back = parseR(both);
+    expect(back.ok).toBe(true);
+    if (back.ok !== true) return;
+    expect(back.patch.facet).toEqual({ wrap: 'g', heights: [4, 1], widths: [1, 3] });
+  });
+
+  it('the R parser takes cols before the facet call, and facet_grid(cols = vars())', () => {
+    const parsed = parseR(
+      'ggplot(d, aes(x = x, y = y)) +\n  geom_line() +\n  force_panelsizes(cols = c(1, 3)) +\n  facet_grid(cols = vars(g), scales = "free_x")',
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok !== true) return;
+    expect(parsed.patch.facet).toEqual({ col: 'g', freeX: true, widths: [1, 3] });
+    const rows = parseR('ggplot(d, aes(x = x, y = y)) +\n  geom_line() +\n  facet_grid(rows = vars(a), cols = vars(b))');
+    expect(rows.ok && rows.patch.facet).toEqual({ row: 'a', col: 'b' });
+    const wrap = parseR('ggplot(d, aes(x = x, y = y)) +\n  geom_line() +\n  facet_wrap(vars(g), ncol = 2)');
+    expect(wrap.ok && wrap.patch.facet).toEqual({ wrap: 'g', ncol: 2 });
+    expect(parseR('ggplot(d, aes(x = x, y = y)) +\n  geom_line() +\n  facet_grid(cols = vars(a, b))').ok).toBe(false);
+  });
+
+  it('the Format Pane text "1,3" sizes the panel columns in the visual', () => {
+    const { container } = renderVisual({
+      categories: [
+        { name: 'Month', role: 'x', values: ['Jan', 'Feb', 'Jan', 'Feb'] },
+        { name: 'Panel', role: 'facet', values: ['A', 'A', 'B', 'B'] },
+      ],
+      measures: [{ name: 'Sales', values: [1, 3, 2, 4] }],
+      objects: { layer1: { enabled: true, type: 'line' }, facet: { columns: 2, widths: '1,3' } },
+    });
+    const widths = widthsOf(container);
+    expect(widths).toHaveLength(2);
+    expect(widths[1] / widths[0]).toBeCloseTo(3, 3);
   });
 });

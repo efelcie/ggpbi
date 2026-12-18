@@ -13,8 +13,10 @@
  * (`labels = "compact"`). r-parse.ts reads exactly this dialect back.
  */
 import { legendSettingsOf } from './legend';
+import { inferScaleType } from './scales';
 import type { PlotSpec, GeomConfig, AesMapping, AxisScaleConfig, ScaleType } from './types';
 import type { CodeFieldLabels, CodeToken, TokenKind } from './codegen';
+import { interceptAesOf } from './codegen';
 
 /** ggpbi aesthetic → ggplot2 aes() argument name. */
 const AES_TO_R: Array<[keyof AesMapping, string]> = [
@@ -71,12 +73,17 @@ function fieldName(aes: AesMapping, key: keyof AesMapping, labels: CodeFieldLabe
   return (labels as Record<string, string | undefined>)[key] ?? bound;
 }
 
-function geomArgs(geom: GeomConfig, layerLegend = false): string {
+function geomArgs(geom: GeomConfig, layerLegend = false, intercept?: { key: string; label: string }): string {
   const parts: string[] = [];
   // A legend label is a constant mapped to colour, aes(colour = "Plan");
   // its colour then lives in scale_colour_manual(), not on the layer.
   const label = layerLegend ? geom.legendLabel?.trim() : undefined;
-  if (label) parts.push(`aes(colour = ${rString(label)})`);
+  // geom_vline(aes(xintercept = field)): the line's position is a field.
+  const aesParts = [
+    ...(intercept ? [`${intercept.key} = ${rName(intercept.label)}`] : []),
+    ...(label ? [`colour = ${rString(label)}`] : []),
+  ];
+  if (aesParts.length > 0) parts.push(`aes(${aesParts.join(', ')})`);
   for (const [key, value] of Object.entries(geom as unknown as Record<string, unknown>)) {
     if (SKIP_OPT.has(key)) continue;
     // With a Color field the label makes no legend; it rides along as a
@@ -85,7 +92,7 @@ function geomArgs(geom: GeomConfig, layerLegend = false): string {
     if (label && key === 'color') continue;
     // position_nudge(x =, y =) carries the nudge distances; ggplot2 has
     // no separate nudgeX / nudgeY arguments on a geom.
-    if (key === 'nudgeX' || key === 'nudgeY') continue;
+    if (key === 'nudgeX' || key === 'nudgeY' || key === 'stackVjust') continue;
     if (key === 'position' && value === 'nudge') {
       const xy = [
         geom.nudgeX ? `x = ${rValue(geom.nudgeX)}` : '',
@@ -94,6 +101,31 @@ function geomArgs(geom: GeomConfig, layerLegend = false): string {
       parts.push(`position = position_nudge(${xy})`);
       continue;
     }
+    // position_stack(vjust =) / position_fill(vjust =): a label's place
+    // in its segment is a parameter of the position, not of the geom.
+    // Stacked text moved after stacking (series names beside the last
+    // column) has no ggplot2 spelling; ggpp's position_stacknudge() is it.
+    if (key === 'position' && (value === 'stack' || value === 'fill') && geom.type === 'text'
+      && (geom.nudgeX || geom.nudgeY)) {
+      const args = [
+        geom.stackVjust !== undefined ? `vjust = ${rValue(geom.stackVjust)}` : '',
+        geom.nudgeX ? `x = ${rValue(geom.nudgeX)}` : '',
+        geom.nudgeY ? `y = ${rValue(geom.nudgeY)}` : '',
+      ].filter(Boolean).join(', ');
+      parts.push(`position = ggpp::position_${value}nudge(${args})`);
+      continue;
+    }
+    if (key === 'position' && (value === 'stack' || value === 'fill') && geom.stackVjust !== undefined) {
+      parts.push(`position = position_${value}(vjust = ${rValue(geom.stackVjust)})`);
+      continue;
+    }
+    // Text has no width of its own: a dodged label layer spells the width
+    // of the bars it labels in position_dodge(width =), as ggplot2 needs.
+    if (geom.type === 'text' && (value === 'dodge' || value === 'dodge2') && key === 'position') {
+      parts.push(`position = position_${value}(width = ${rValue(geom.width ?? 0.9)})`);
+      continue;
+    }
+    if (geom.type === 'text' && key === 'width') continue;
     if (value === undefined || value === null || value === '') continue;
     if (key in GEOM_DEFAULTS && GEOM_DEFAULTS[key] === value) continue;
     if (typeof value === 'function') continue;
@@ -112,7 +144,18 @@ export const R_SCALE_ARG: Record<string, string> = {
   labelColor: 'label_colour',
 };
 
-function scaleLine(axis: 'x' | 'y', cfg: ScaleType | AxisScaleConfig | undefined): string | undefined {
+/**
+ * Is the axis discrete by its data (text values)? Then ggplot2 spells its
+ * scale `scale_x_discrete()`; without data the continuous spelling stays.
+ */
+function discreteAxis(spec: PlotSpec, axis: 'x' | 'y'): boolean {
+  const field = spec.aes[axis];
+  const data = spec.data;
+  if (!field || !data || data.length === 0) return false;
+  return inferScaleType(data, field) === 'ordinal';
+}
+
+function scaleLine(axis: 'x' | 'y', cfg: ScaleType | AxisScaleConfig | undefined, discrete = false): string | undefined {
   if (!cfg) return undefined;
   const conf: AxisScaleConfig = typeof cfg === 'string' ? { type: cfg } : cfg;
   const args: string[] = [];
@@ -148,15 +191,17 @@ function scaleLine(axis: 'x' | 'y', cfg: ScaleType | AxisScaleConfig | undefined
     }
     if (key === 'dateLabels') { args.push(`date_labels = ${rString(String(value))}`); continue; }
     if (key === 'min' || key === 'max') continue;
+    // ggplot2 reverses a discrete scale's levels with limits = rev.
+    if (key === 'reverse') { if (value === true) args.push('limits = rev'); continue; }
     // ggplot2's own names where it has them (date_breaks, position);
     // ggpbi extensions in the same snake_case.
     const rKey = R_SCALE_ARG[key] ?? key;
     args.push(`${rKey} = ${rValue(value)}`);
   }
-  const limits = limitsArg(conf);
+  const limits = discrete ? undefined : limitsArg(conf);
   if (limits) args.push(limits);
   if (args.length === 0) return undefined;
-  return `scale_${axis}_continuous(${args.join(', ')})`;
+  return `scale_${axis}_${discrete ? 'discrete' : 'continuous'}(${args.join(', ')})`;
 }
 
 /**
@@ -222,11 +267,11 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
   for (const layer of spec.layers) {
     const fn = GEOM_TO_R[layer.geom.type];
     if (!fn) continue;
-    lines.push(`  ${fn}(${geomArgs(layer.geom, layerLegend)})`);
+    lines.push(`  ${fn}(${geomArgs(layer.geom, layerLegend, interceptAesOf(layer, spec.dataFieldNames))})`);
   }
 
   for (const axis of ['x', 'y'] as const) {
-    const line = scaleLine(axis, spec.scales?.[axis]);
+    const line = scaleLine(axis, spec.scales?.[axis], discreteAxis(spec, axis));
     if (line) lines.push(`  ${line}`);
   }
   // scale_colour_manual() / scale_fill_manual(values = c(pos = "#…")).
@@ -242,7 +287,7 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
   }
 
   if (spec.facet) {
-    const { wrap, row, col, ncol, nrow, freeX, freeY, heights, strips, rowAxes } = spec.facet;
+    const { wrap, row, col, ncol, nrow, freeX, freeY, heights, widths, strips, rowAxes } = spec.facet;
     const scalesArg =
       freeX && freeY ? ', scales = "free"'
         : freeX ? ', scales = "free_x"'
@@ -258,10 +303,15 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
     } else if (row || col) {
       lines.push(`  facet_grid(${row ? rName(row) : '.'} ~ ${col ? rName(col) : '.'}${scalesArg}${extArgs})`);
     }
-    // Relative row heights: ggplot2 itself has no fixed-ratio panel
-    // sizes; ggh4x's force_panelsizes is the closest equivalent.
-    if (heights && heights.length > 0 && (wrap || row || col)) {
-      lines.push(`  ggh4x::force_panelsizes(rows = c(${heights.join(', ')}))`);
+    // Relative row heights and column widths: ggplot2 itself has no
+    // fixed-ratio panel sizes; ggh4x's force_panelsizes is the closest
+    // equivalent, both in one call.
+    const sizes = [
+      heights && heights.length > 0 ? `rows = c(${heights.join(', ')})` : '',
+      widths && widths.length > 0 ? `cols = c(${widths.join(', ')})` : '',
+    ].filter(Boolean);
+    if (sizes.length > 0 && (wrap || row || col)) {
+      lines.push(`  ggh4x::force_panelsizes(${sizes.join(', ')})`);
     }
   }
 

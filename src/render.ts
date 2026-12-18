@@ -1,8 +1,7 @@
 import * as d3 from 'd3';
 import { PlotSpec, DataPoint, AesMapping, GeomConfig, PlotOptions, ScaleType, AxisScaleConfig } from './types';
 import { bindData, type BoundPoint } from './bind-data';
-import { createScale, createSizeScale } from './scales';
-import { computePosition } from './position';
+import { createScale, createSizeScale, type BandScaleOptions } from './scales';
 import { extendedBreaks, formatBreaksAs } from './breaks';
 import { layoutFacetGrid, facetDims, parseRowAxes } from './facet-layout';
 import { Tooltip, attachTooltip, attachPbiTooltip } from './tooltip';
@@ -22,6 +21,8 @@ import {
   applyHighlightToBindings,
   applyLayerFilter,
   boundExtent,
+  positionLayer,
+  textPadSides,
   standsOnZero,
   isMissingValue,
   estimateTextWidth,
@@ -305,7 +306,10 @@ function createSvg(
 /** The axis options a panel takes from the scale configs. */
 function axisOptions(xCfg: AxisScaleConfig, yCfg: AxisScaleConfig) {
   return {
-    yPosition: yCfg.position,
+    // Each axis takes only its own sides: 'top' on y or 'right' on x is
+    // nothing ggplot2 offers, and draws the default side.
+    yPosition: yCfg.position === 'right' ? 'right' as const : 'left' as const,
+    xPosition: xCfg.position === 'top' ? 'top' as const : 'bottom' as const,
     xLabelUnit: xCfg.labelUnit,
     yLabelUnit: yCfg.labelUnit,
     xUnitSuffix: xCfg.unitSuffix,
@@ -392,10 +396,7 @@ function renderFaceted(
             if (bp.size != null) bp.size = facetSizeScale(Number(bp.size));
           }
         }
-        const t = layer.geom.type;
-        return t === 'bar' || t === 'col' || t === 'histogram'
-          ? computePosition(bound, layer.geom)
-          : bound;
+        return positionLayer(bound, layer.geom, spec);
       });
       layerData = applyHighlightToBindings(layerData, spec);
       cells.push({ r, c, label: { wrap: wrapVal, row: rowVal, col: colVal }, rows, layerData });
@@ -420,43 +421,67 @@ function renderFaceted(
   ): any => {
     const bindings = scope.flatMap(cell => cell.layerData);
     const layerGeoms = scope.flatMap(() => geoms);
-    const ext = boundExtent(bindings, layerGeoms, axis, false)
-      ?? boundExtent(cells.flatMap(cell => cell.layerData), cells.flatMap(() => geoms), axis, false)
+    const ext = boundExtent(bindings, layerGeoms, axis, false, type)
+      ?? boundExtent(cells.flatMap(cell => cell.layerData), cells.flatMap(() => geoms), axis, false, type)
       ?? [0, 1];
     // Bars and areas stand on zero: the baseline joins the domain before the
     // one expansion and stays on the panel edge, as in the unfaceted pipeline.
     const onZero = type !== 'log' && bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis)
       && pts.some(p => !isMissingValue(p[axis]) && Number.isFinite(Number(p[axis]))));
     const trained: [number, number] = onZero ? [Math.min(ext[0], 0), Math.max(ext[1], 0)] : ext;
-    // A single value has no extent; widen it so the panel still has an axis.
-    const domain: [number, number] = trained[0] === trained[1]
-      ? [trained[0] - (Math.abs(trained[0]) || 1) * 0.5, trained[1] + (Math.abs(trained[1]) || 1) * 0.5]
-      : trained;
-    const scale = freshContinuous(type).domain(domain).range(range);
-    // A fixed x expansion (halfStep, none) replaces the geoms' room.
+    // A single value widens in applyExpandAndLimits, the ggplot2 way
+    // (± 0.05, the value in the middle of the panel).
+    const scale = freshContinuous(type).domain(trained).range(range);
+    // A fixed x expansion (halfStep, none) replaces the geoms' room. Text
+    // labels reach out by their own size, measured in this panel's scale.
     const expand = axis === 'x' ? cfg.expand : undefined;
-    applyExpandAndLimits(scale, type, cfg, padPx, expand,
+    const [textLo, textHi] = textPadSides(layerGeoms, bindings, axis, type,
+      Math.abs(range[1] - range[0]), trained);
+    const pads: [number, number] = [Math.max(padPx, textLo), Math.max(padPx, textHi)];
+    applyExpandAndLimits(scale, type, cfg, pads, expand,
       isFixedExpand(expand) ? bindings.flatMap(pts => pts.map(p => p.x)) : undefined, onZero);
     return scale;
   };
 
-  const hasHorizontalBars = geoms.some(gm => standsOnZero(gm, 'x'));
+  // A discrete axis takes its levels from the plot's field; a panel where
+  // that field is empty (a free scale over a layer that maps its own
+  // field) takes them from what the layers bound there.
+  const makeDiscreteScale = (
+    axis: 'x' | 'y',
+    rows: DataPoint[],
+    type: ScaleType,
+    range: [number, number],
+    scope: Cell[],
+    bandOpts?: BandScaleOptions,
+  ): any => {
+    const field = spec.aes[axis]!;
+    if (rows.some(d => !isMissingValue(d[field]))) return createScale(rows, field, type, range, bandOpts);
+    const bound = scope.flatMap(cell => cell.layerData.flat())
+      .filter(p => !isMissingValue(p[axis]))
+      .map(p => ({ [field]: p[axis] }) as DataPoint);
+    return createScale(bound.length > 0 ? bound : rows, field, type, range, bandOpts);
+  };
 
+  // Both axes alike: a continuous one trains on every layer's bound values
+  // (the layers' own x or y count, not just the plot's field), a discrete
+  // one on its levels — per panel when the scale is free.
   const makeXScale = (cell: Cell, range: [number, number]): any => {
-    if (hasHorizontalBars && isContinuous(xType)) {
-      return trainValueScale('x', xType, facet.freeX ? [cell] : cells, range, xCfg, built.geomPadPx.x);
+    const scope = facet.freeX ? [cell] : cells;
+    if (isContinuous(xType)) {
+      return trainValueScale('x', xType, scope, range, xCfg, built.geomPadPx.x);
     }
     const rows = facet.freeX ? cell.rows : data;
-    const scale = createScale(rows, spec.aes.x!, xType, range, xBandOpts);
+    const scale = makeDiscreteScale('x', rows, xType, range, scope, xBandOpts);
     applyExpandAndLimits(scale, xType, xCfg, built.geomPadPx.x, xCfg.expand,
       isFixedExpand(xCfg.expand) ? rows.map(d => d[spec.aes.x!]) : undefined);
     return scale;
   };
   const makeYScale = (cell: Cell, range: [number, number]): any => {
+    const scope = facet.freeY ? [cell] : cells;
     if (isContinuous(yType)) {
-      return trainValueScale('y', yType, facet.freeY ? [cell] : cells, range, yCfg, built.geomPadPx.y);
+      return trainValueScale('y', yType, scope, range, yCfg, built.geomPadPx.y);
     }
-    const scale = createScale(facet.freeY ? cell.rows : data, spec.aes.y!, yType, range);
+    const scale = makeDiscreteScale('y', facet.freeY ? cell.rows : data, yType, range, scope);
     applyExpandAndLimits(scale, yType, yCfg, built.geomPadPx.y);
     return scale;
   };
@@ -510,8 +535,10 @@ function renderFaceted(
     stripAbove: r => showStrips && (!!wrapField || (!!colField && r === 0)),
     stripRight: showStrips && !wrapField && !!rowField,
     yAxisSide: yRight ? 'right' : 'left',
+    xAxisSide: xCfg.position === 'top' ? 'top' : 'bottom',
     rowAxes,
     heights: facet.heights,
+    widths: facet.widths,
     yAxisWidth: c => colLabelWidth[c] + yTickRoom,
     reservedLeft,
     metrics: {
@@ -582,6 +609,7 @@ function renderFaceted(
       ...axisOptions(xCfg, yCfg),
       showXAxis: pos.showXAxis,
       showYAxis: pos.showYAxis,
+      xAxisOffset: pos.xAxisOffset,
     });
   }
 }
@@ -601,11 +629,14 @@ function renderLabelsAndLegend(
   // Subtitle: what the plot actually does, above the panel. Resolved in
   // buildPlot (explicit string, or generated for 'auto'/'always').
   const subtitle = built.subtitleText;
+  // An x axis at the top (ggplot2 position = "top") sits between the
+  // subtitle and the panel: its labels, then its title above them.
+  const xTopRoom = layout.xAxisRoomTop ?? 0;
   if (subtitle) {
     g.append('text')
       .attr('class', 'ggpbi-subtitle')
       .attr('x', 0)
-      .attr('y', -theme.halfLine)
+      .attr('y', xTopRoom > 0 ? -(xTopRoom + theme.halfLine * 3) : -theme.halfLine)
       .attr('text-anchor', 'start')
       .attr('font-size', `${theme.plotCaptionSize}px`)
       .attr('fill', theme.axisTextColor)
@@ -613,10 +644,16 @@ function renderLabelsAndLegend(
   }
 
   if (spec.xLabel && !isBlankLabel(spec.xLabel)) {
+    const xTop = parseScaleConfig(spec.scales?.x).position === 'top';
+    // At the top the title mirrors the bottom one: as far above the panel
+    // as it would sit below it (axis.title.x.top).
+    const y = xTop
+      ? -(xTopRoom + theme.halfLine * 2 - theme.axisTitleMargin - theme.axisTitleSize * 0.75)
+      : innerHeight + layout.margin.bottom - legendRoom.bottom - theme.axisTitleMargin;
     g.append('text')
       .attr('class', 'ggpbi-axis-label-x')
       .attr('x', innerWidth / 2)
-      .attr('y', innerHeight + layout.margin.bottom - legendRoom.bottom - theme.axisTitleMargin)
+      .attr('y', y)
       .attr('text-anchor', 'middle')
       .attr('font-size', `${theme.axisTitleSize}px`)
       .attr('fill', theme.ink)

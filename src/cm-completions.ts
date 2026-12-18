@@ -18,14 +18,15 @@ const GEOM_TYPES = Object.keys(sceneBuilders);
 /** Geom options worth suggesting — the pane's vocabulary plus stat knobs. */
 const GEOM_OPTIONS = [
   'alpha', 'size', 'color', 'fill', 'linetype', 'position', 'shape',
-  'strokeWidth', 'jitterWidth', 'jitterHeight', 'nudgeX', 'nudgeY', 'lineend', 'linejoin',
-  'orientation', 'just', 'width', 'repel', 'labelTemplate', 'legendLabel',
+  'strokeWidth', 'jitterWidth', 'jitterHeight', 'nudgeX', 'nudgeY', 'stackVjust', 'lineend', 'linejoin',
+  'orientation', 'just', 'width', 'repel', 'hjust', 'vjust', 'labelTemplate', 'legendLabel',
   'method', 'se', 'span', 'bins', 'binwidth', 'boundary', 'center',
   'adjust', 'trim', 'notch', 'varwidth', 'naRm',
+  'xintercept', 'yintercept', 'aes',
 ];
 
-const SCALE_KEYS = ['type', 'min', 'max', 'labels', 'dateLabels', 'dateBreaks', 'dateLabelPosition', 'labelUnit', 'unitSuffix', 'labelDecimals', 'labelColor', 'showLabels', 'position', 'expand'];
-const FACET_KEYS = ['wrap', 'row', 'col', 'ncol', 'nrow', 'freeX', 'freeY', 'heights', 'strips', 'rowAxes'];
+const SCALE_KEYS = ['type', 'min', 'max', 'labels', 'dateLabels', 'dateBreaks', 'dateLabelPosition', 'labelUnit', 'unitSuffix', 'labelDecimals', 'labelColor', 'showLabels', 'position', 'expand', 'reverse'];
+const FACET_KEYS = ['wrap', 'row', 'col', 'ncol', 'nrow', 'freeX', 'freeY', 'heights', 'widths', 'strips', 'rowAxes'];
 /** Editable theme keys — the host-owned ones are greyed, not suggested. */
 const THEME_KEYS = ['preset', 'panelFill', 'gridColor', 'ink', 'paper', 'baseSize', 'fontFamily', 'gridX', 'gridY', 'gridMinor', 'ticks'];
 const THEME_PRESETS = ['grey', 'minimal', 'dark'];
@@ -56,7 +57,9 @@ function ggpbiCompletionsWith(context: CompletionContext, fields: string[]): Com
   // A string value inside .aes({ … }) or .facet({ … }): the bound
   // fields — and nothing else. Inside the quotes, key suggestions would
   // be wrong, so an unknown-field position stays quiet.
-  const fieldString = /\.(?:aes|facet)\(\{[^}]*?:\s*'([^']*)$/.exec(before);
+  const fieldString = /\.(?:aes|facet)\(\{[^}]*?:\s*'([^']*)$/.exec(before)
+    // A layer's own aes: { xintercept: '…' } inside .geom(…).
+    ?? /\.geom\([^)]*\baes:\s*\{[^}]*?:\s*'([^']*)$/.exec(before);
   if (fieldString) {
     if (fields.length === 0) return null;
     return {
@@ -143,7 +146,7 @@ function ggpbiCompletionsWith(context: CompletionContext, fields: string[]): Com
 
 const R_FUNCTIONS = [
   ...Object.values(GEOM_TO_R),
-  'scale_x_log10', 'scale_y_log10', 'scale_x_continuous', 'scale_y_continuous',
+  'scale_x_log10', 'scale_y_log10', 'scale_x_continuous', 'scale_y_continuous', 'scale_x_discrete', 'scale_y_discrete',
   'scale_fill_manual', 'scale_colour_manual',
   'facet_wrap', 'facet_grid', 'ggh4x::force_panelsizes', 'gghighlight', 'labs',
   'theme_ggpbi', 'theme_minimal', 'theme_dark', 'theme_grey', 'position_nudge',
@@ -151,12 +154,12 @@ const R_FUNCTIONS = [
 
 const R_AES_ARGS = [
   'x', 'y', 'colour', 'fill', 'size', 'shape', 'alpha', 'group', 'label',
-  'xend', 'yend', 'xmin', 'xmax', 'ymin', 'ymax',
+  'xend', 'yend', 'xmin', 'xmax', 'ymin', 'ymax', 'xintercept', 'yintercept',
 ];
 
 const R_NAMED_ARGS = [
-  'alpha', 'size', 'colour', 'fill', 'linetype', 'position', 'shape', 'width',
-  'method', 'se', 'bins', 'binwidth', 'stat', 'ncol', 'nrow', 'scales',
+  'alpha', 'size', 'colour', 'fill', 'linetype', 'position', 'shape', 'width', 'hjust', 'vjust',
+  'method', 'se', 'bins', 'binwidth', 'stat', 'ncol', 'nrow', 'scales', 'xintercept', 'yintercept',
   'limits', 'labels', 'values', 'subtitle', 'trans', 'rows', 'position', 'date_breaks', 'date_label_position', 'label_unit', 'unit_suffix', 'label_decimals', 'label_colour', 'show_labels', 'expand', 'strip', 'row_axes',
 ];
 

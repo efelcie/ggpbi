@@ -79,12 +79,15 @@ renders and that this page stays in sync.
 builder from the library, and a dataset from
 [\`docs/gallery/data.ts\`](gallery/data.ts) (verbatim copies of the classic R
 datasets \`mtcars\`, \`iris\`, \`ToothGrowth\`, \`economics\`, plus \`sales\`,
-twelve invented months, \`bridge\`, an invented profit bridge, and \`units\`,
-two invented business units, for the business-chart samples):
+twelve invented months, \`bridge\`, an invented profit bridge, \`units\`,
+two invented business units, and \`regions\`, five invented regions (with
+\`regionTable\`, the same figures as a long table with a bar column), and
+\`revenueMix\`, invented revenue by year and product line, for the
+business-chart samples):
 
 \`\`\`js
 import { ggpbi, themeDark, themeMinimal, themeBusiness } from 'ggpbi';
-import { mtcars, iris, toothGrowth, economics, sales, bridge, units } from './gallery/data';
+import { mtcars, iris, toothGrowth, economics, sales, bridge, units, regions, regionTable, revenueMix } from './gallery/data';
 \`\`\`
 
 See the [guide](guide.md) for the full API.

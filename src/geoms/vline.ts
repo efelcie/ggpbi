@@ -1,7 +1,7 @@
 import { VlineGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { LineNode } from '../scene-types';
-import { linetypeToDasharray, REFLINE_DEFAULT_COLOR } from './util';
+import { linetypeToDasharray, referenceLinePositions, REFLINE_DEFAULT_COLOR } from './util';
 
 // ---------------------------------------------------------------------------
 // Vline Scene Builder — pure geometry computation, no DOM
@@ -10,14 +10,18 @@ import { linetypeToDasharray, REFLINE_DEFAULT_COLOR } from './util';
 /**
  * Compute vertical reference lines as SceneNodes (ggplot2 geom_vline).
  *
- * Ignores the bound data: positions come from config.xintercept alone
- * (numbers, or Date values on time axes). One LineNode per intercept,
- * spanning the full panel height. Intercepts outside the x domain
- * extrapolate and get cut by the panel clip, like ggplot2. Band x scales
- * cannot place a continuous intercept — those lines are skipped.
+ * Two forms, as in ggplot2. A fixed `config.xintercept` (numbers, or Date
+ * values on time axes) ignores the rows and draws the same lines in every
+ * panel. Without it the lines come from the rows' `xintercept` aesthetic
+ * (`aes(xintercept = field)`): one per distinct value in this panel's
+ * rows, so facets split them like any layer. Each line spans the full
+ * panel height. Intercepts outside the x domain extrapolate and get cut by
+ * the panel clip; a band x scale cannot place a number — those lines are
+ * skipped (a level of the axis, as text, sits in its band's middle).
+ * Lines carry no datum: they are not selectable and show no tooltip.
  */
 export function vlineToScene(
-  _points: BoundPoint[],
+  points: BoundPoint[],
   xScale: any,
   _yScale: any,
   config: VlineGeomConfig,
@@ -25,14 +29,8 @@ export function vlineToScene(
   _innerWidth = 0,
   innerHeight = 0,
 ): LineNode[] {
-  const intercepts = Array.isArray(config.xintercept) ? config.xintercept : [config.xintercept];
-  const nodes: LineNode[] = [];
-
-  for (const intercept of intercepts) {
-    const x = Number(xScale(intercept));
-    if (!Number.isFinite(x)) continue;
-
-    nodes.push({
+  return referenceLinePositions(points, xScale, config.xintercept, 'xintercept', 'geom_vline', config.naRm)
+    .map((x): LineNode => ({
       type: 'line',
       class: 'ggpbi-vline',
       x1: x,
@@ -45,7 +43,5 @@ export function vlineToScene(
         strokeDasharray: linetypeToDasharray(config.linetype) ?? undefined,
         opacity: config.alpha ?? 1,
       },
-    });
-  }
-  return nodes;
+    }));
 }

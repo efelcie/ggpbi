@@ -283,8 +283,8 @@ is a plain **Column** expression — no wrapper.
 
 | Role | Kind | Max Fields | Maps to | Description |
 |------|------|:----------:|---------|-------------|
-| `x` | GroupingOrMeasure | 3 | `aes(x=)` | X axis — category or measure; extra measures become `x2`/`x3` for segment ends and point ranges |
-| `y` | GroupingOrMeasure | 3 | `aes(y=)` | Y axis — multiple fields → one per layer |
+| `x` | GroupingOrMeasure | 4 | `aes(x=)` | X axis — category or measure; extra measures become `x2`/`x3` for segment ends and point ranges, and any of `x1` … `x4` can be a layer's own x (`xField`) or a vertical line's position (`vline`) |
+| `y` | GroupingOrMeasure | 6 | `aes(y=)` | Y axis — multiple fields → one per layer |
 | `color` | Grouping | 1 | `aes(color=)` | Color grouping (creates legend) |
 | `fill` | GroupingOrMeasure | 1 | `aes(fill=)` | Bar fill by level (creates a fill legend). A column, or a measure that returns a text such as `"pos"` / `"neg"`; colours per level from `scaleFill.values`. With Color also bound, Color draws the bar outline |
 | `size` | GroupingOrMeasure | 1 | `aes(size=)` | Point size (bubble charts). Binds as a measure or as a raw column — area-proportional, like ggplot2 `scale_size()` |
@@ -404,7 +404,8 @@ All six layers take the same properties.
 |----------|------|---------|--------|:-----------:|-------------|
 | `enabled` | bool | L1: `true`, L2–L6: `false` | `true` / `false` | yes | Activate/deactivate layer |
 | `type` | enum | `auto` | see [Geom Types](#geom-types) | yes | Geom type |
-| `yField` | enum | `auto` | `auto`, `y1` … `y6` | yes | Which Y field this layer uses |
+| `yField` | enum | `auto` | `auto`, `y1` … `y6` | yes | Which Y field this layer uses. An `hline` layer draws at it (`aes(yintercept =)`) |
+| `xField` | enum | `auto` | `auto`, `x1` … `x4` | yes | Which X measure this layer uses (ggplot2 `aes(x =)` per layer). `auto` = the first; the others still feed segment ends and ranges. Only for measures in the X well (a category in X is every layer's x). A `vline` layer draws at it (`aes(xintercept =)`) |
 | `legendLabel` | text | `""` | any text, `{Field}` | yes | The layer's own legend key, ggplot2 `aes(colour = "Plan")`: with no Color or Fill field, every labelled layer gets a key in its colour (`fill`), with its key shape (line → line, bar → square, point → circle) and `lineStyle`. In layer order; the same label on two layers is one key; a layer with no data has no key. `{Field}` takes the label from a field in the Tooltips well (blank → no key). See [Legend from layer labels](#legend-from-layer-labels) |
 | `alpha` | number | `0.85` | 0–1 | yes | Transparency |
 | `size` | number | `4` | 1–40 | yes | Point size / line width / font size. The default `4` means "auto": each geom keeps its own default (point 4, line 2, text 12, pointrange 1) — any other value overrides it. On an **area** layer it draws the upper edge as a line of that width in the layer colour (ggplot2 `geom_area(colour =, linewidth =)`); `alpha` then thins only the fill |
@@ -416,9 +417,10 @@ All six layers take the same properties.
 | `pointFill` | color | `""` | any color | no | Fill for border shapes (21–25) |
 | `strokeWidth` | number | `0.5` | 0–10 | no | Stroke width |
 | `just` | number | `0.5` | 0–1 | no | Bar alignment (0=left, 0.5=center, 1=right) |
-| `width` | number | `0.9` | 0.01–1 | no | Bar layers: bar width as a fraction of the band (ggplot2 `width`). With `position: 'nudge'`, narrower bars let one bar stand in front of a shifted one |
-| `nudgeX` | number | `0` | any | no | `position: 'nudge'` only: shift along x, ggplot2 `position_nudge(x =)`. Category axis: share of the distance between two categories (`0.08` = 8 %); numeric axis: data units; time axis: days; log/sqrt axes: transformed units |
+| `width` | number | `0.9` | 0.01–1 | no | Bar layers: bar width as a fraction of the band (ggplot2 `width`). With `position: 'nudge'`, narrower bars let one bar stand in front of a shifted one. Text layers with `position: 'dodge'`: the dodge width, ggplot2 `position_dodge(width =)` — the same as the bars' width, so each label stands over its bar |
+| `nudgeX` | number | `0` | any | no | `position: 'nudge'` (and text with `position: 'stack'` / `'fill'`, moved after stacking, `ggpp::position_stacknudge(x =)`): shift along x, ggplot2 `position_nudge(x =)`. Category axis: share of the distance between two categories (`0.08` = 8 %); numeric axis: data units; time axis: days; log/sqrt axes: transformed units |
 | `nudgeY` | number | `0` | any | no | `position: 'nudge'` only: shift along y in the same units; positive = up |
+| `stackVjust` | number | `1` | 0–1 | no | Text layers with `position: 'stack'` or `'fill'`: where a label sits in its bar segment, ggplot2 `position_stack(vjust =)` / `position_fill(vjust =)` — `0` the lower edge, `0.5` the middle, `1` the upper edge. A parameter of the position, apart from the text's own `vjust`. Pane: *Place in segment* |
 | `jitterWidth` | number | `0.4` | 0–2 | no | Jitter width (fraction of bandwidth) |
 | `jitterHeight` | number | `0` | 0–2 | no | Jitter height; fraction of bandwidth when Y is categorical |
 | `lineEnd` | enum | `butt` | `butt`, `round`, `square` | no | SVG line cap |
@@ -429,6 +431,8 @@ All six layers take the same properties.
 | `arrowLength` | number | `8` | 2–30 | no | Arrow length (px) |
 | `arrowAngle` | number | `30` | 5–90 | no | Arrow angle (degrees) |
 | `repel` | bool | `false` | true/false | no | Text layers: labels find non-overlapping positions (like ggrepel); displaced labels get a connector line |
+| `hjust` | enum | `center` | `left`, `center`, `right`, `inward` | no | Text layers: which point of the label sits on its position, ggplot2 `geom_text(hjust =)`: `left` = 0 (the text starts there), `center` = 0.5, `right` = 1 (the text ends there — right-aligned numbers, with `position: 'nudge'` and `nudgeX` into the column), `inward` = `hjust = "inward"`. Ignored with `repel` |
+| `vjust` | enum | `middle` | `bottom`, `middle`, `top`, `inward` | no | Text layers: ggplot2 `geom_text(vjust =)`: `bottom` = 0 (the text stands above its position), `middle` = 0.5, `top` = 1 (it hangs below), `inward` = `vjust = "inward"`. Ignored with `repel` |
 | `applyHighlight` | bool | `true` | true/false | no | Whether the Highlight object affects this layer; off = full colours (text layers: all labels) |
 | `filter` | enum | `none` | `none`, `min`, `max`, `extremes` | no | Restrict the layer's rows: Min/Max keep the extreme row per category on the continuous axis, Extremes keeps both (dumbbell ends). Scales still train on the full data |
 | `labelTemplate` | text | `""` | e.g. `{label} {x:.1%}` | no | Text layers: label template — placeholders `{label}`, `{x}`, `{y}`, optional d3-format spec after the colon. Line and area layers with `endLabel`: the end label's text (`Prior year`) |
@@ -457,7 +461,8 @@ All six layers take the same properties.
 | `dateLabelPosition` | enum | `break` | `break`, `period` | **scaleX only.** Where a time axis puts its labels: `break` on the break (ggplot2: "2025" under 1 January), `period` in the middle of the data between two breaks, like a Power BI hierarchy axis ("2025" over the months of 2025; a partial first year gets its own label). Tick marks stay on the breaks. Tapping a period label selects all rows of that period, tapping again clears |
 | `labelColor` | color | `""` | any colour | Tick label colour (ggplot2 `axis.text = element_text(colour =)`); empty = theme |
 | `showLabels` | bool | `true` | true/false | `false` = no tick labels *and no room for them*, ggplot2 `theme(axis.text.y = element_blank())`; the ticks and grid stay |
-| `position` | enum | `left` | `left`, `right` | **scaleY only.** Side of the y axis, ggplot2 `position = "right"` |
+| `position` | enum | `left` (scaleY), `bottom` (scaleX) | scaleY: `left`, `right`; scaleX: `bottom`, `top` | Side of the axis, ggplot2 `position = "right"` / `scale_x_discrete(position = "top")`. A top x axis takes its title along; with facets it sits above the top panels, outside their strips |
+| `reverse` | bool | `false` | true/false | Reverse the order of a discrete axis, ggplot2 `scale_y_discrete(limits = rev)`. Levels come in data order (the field's sort order); a discrete y puts the first at the bottom, reversed at the top. Bars inside a band, the legend and axis-label selection are unchanged. Ignored on a continuous axis |
 | `expand` | enum | `auto` | `auto`, `halfStep`, `none` | **scaleX only.** How far the axis reaches past the data, ggplot2 `expand`. `auto`: 5 % of the range, widened where points, lines, text or bars need room. `halfStep`: half the smallest gap between x values on each side, `expansion(add = resolution(x) / 2)`; on a category axis the bands split the width evenly. `none`: the first and last value on the panel edges, `expansion(0)`. `halfStep` and `none` depend only on the data and the width — see [Stacking charts](guide.md#stacking-charts-on-one-page) |
 
 A `label` of a single space (`"' '"`) removes the axis title *and its room*
@@ -640,6 +645,7 @@ A field in the **Facet** well becomes `facet_wrap`: a roughly square grid
 | `freeX` | bool | `false` | true/false | Each panel scales X to its own data (`scales = "free_x"`) |
 | `freeY` | bool | `false` | true/false | Same for the Y axis |
 | `heights` | text | `""` | e.g. `4,1` | Relative row heights, recycled over the rows; empty = equal rows. `4,1` makes a flat second row under a tall first one (patchwork `heights`, `ggh4x::force_panelsizes(rows = c(4, 1))`) |
+| `widths` | text | `""` | e.g. `1,1,1,3` | Relative column widths, recycled over the columns; empty = equal columns. `1,1,1,3` makes the fourth column three times as wide (patchwork `widths`, `ggh4x::force_panelsizes(cols = c(1, 1, 1, 3))`) |
 | `strips` | bool | `true` | true/false | Strip labels above the panels; `false` removes them and their room (`strip.text = element_blank()`) |
 | `rowAxes` | text | `""` | e.g. `xy,none` | Axes per panel row: `x`, `y`, `xy` or `none`, comma-separated. `xy,none` puts the month labels between a line panel and a flat column panel that shows no scale. Empty = outer axes, like ggplot2 |
 
@@ -682,9 +688,12 @@ Positions accept plain numbers **and** the keywords `mean` / `median`
 | `lineStyle` | enum | `dashed` | see [Line Types](#line-types) | Dash pattern |
 | `lineWidth` | number | `1` | 0.5–10 | Line width in px |
 
-Unparsable entries are skipped rather than failing the render. Like in
-ggplot2, reference lines do not extend the axis limits, and a continuous
-intercept cannot be placed on a discrete (category) axis.
+Unparsable entries are skipped rather than failing the render. These
+lines do not extend the axis limits — unlike ggplot2, where
+`geom_hline(yintercept = 30)` widens the scale to 30; kept so saved reports
+do not change — and a continuous intercept cannot be placed on a discrete
+(category) axis. A line per facet, or one from a measure, is a `vline` /
+`hline` layer (see [Geom Types](#geom-types)), which does train the scale.
 
 ---
 
@@ -896,8 +905,8 @@ the service drops it, see [Value Encoding](#value-encoding).
   columns and measures, `Function(Table.Column)` for aggregations. Desktop
   regenerates these names — inventing a different scheme survives until the
   next Desktop edit, then diffs noisily.
-- Role capacities (3× x, 3× y, 1× color/size/detail/label/facet) are hard
-  limits from `capabilities.json` — a fourth y projection never reaches the
+- Role capacities (4× x, 6× y, 1× color/size/detail/label/facet) are hard
+  limits from `capabilities.json` — a seventh y projection never reaches the
   visual.
 - `color`, `detail` and `facet` are Grouping-only: a Measure or Aggregation
   projection there is discarded before the visual sees it.
@@ -911,6 +920,18 @@ the service drops it, see [Value Encoding](#value-encoding).
   name. Removing the second y projection makes a `yField: 'y2'` layer dangle;
   it falls back to auto. Keep layer `yField`s and the y projection list in
   sync.
+- `layerN.xField: 'xN'` works the same way on the `x` well (up to four
+  measures). A table with a bar column puts the text position, the bar
+  value, a zero and the zero line in X and gives each layer its own: text
+  `auto` (x1), bar `x2`, a blank layer `x3`, a `vline` layer `x4`.
+- A `vline` layer draws a vertical line at its X field, an `hline` layer a
+  horizontal line at its Y field — ggplot2 `geom_vline(aes(xintercept =))`
+  / `geom_hline(aes(yintercept =))`: one line per distinct value in a
+  panel, nothing where the measure is blank. So a measure that is a value
+  in one facet and blank in the others draws a line in that facet only
+  (the table-bars zero line: `IF(SELECTEDVALUE('regionTable'[column]) =
+  "ΔPL bar", 0)`). Lines at fixed numbers or `mean` / `median` for the
+  whole chart stay in [`referenceLines`](#reference-lines-object).
 - `layer1` is enabled by default; `layer2` to `layer6` must set
   `enabled: true` to render. A disabled layer keeps its settings.
 - Distribution options live in `distribution`, smooth options in `smooth`,
@@ -1019,6 +1040,16 @@ one column and give the rows relative heights:
 } }]
 ```
 
+Columns take relative widths the same way — a wide chart column beside
+three narrow text columns:
+
+```json
+"facet": [{ "properties": {
+  "columns": { "expr": { "Literal": { "Value": "4D" } } },
+  "widths":  { "expr": { "Literal": { "Value": "'1,1,1,3'" } } }
+} }]
+```
+
 Removing the projection disables faceting; the `facet` object may stay.
 
 ### Add colour grouping
@@ -1104,9 +1135,60 @@ later layer draws on top.
 } }]
 ```
 
-`nudgeX` without `position: 'nudge'` does nothing. On a category axis
+`nudgeX` without `position: 'nudge'` does nothing (except on a stacked
+text layer, below). On a category axis
 `0.08` is 8 % of the distance between two categories; on a time axis it
 is days (`nudgeX: 3` for monthly bars).
+
+### Labels in stacked segments
+
+Each value centred in its segment of a stacked column (IBCS): a bar
+layer and a text layer, both stacked; the text layer's `stackVjust: 0.5`
+puts its labels in the middle of the segments (ggplot2
+`geom_text(position = position_stack(vjust = 0.5))`). The text rows stack
+exactly like the bar rows — same category, same Color/Fill order,
+negative values in their own stack.
+
+```json
+"layer1": [{ "properties": {
+  "type":       { "expr": { "Literal": { "Value": "'bar'" } } },
+  "position":   { "expr": { "Literal": { "Value": "'stack'" } } }
+} }],
+"layer2": [{ "properties": {
+  "enabled":    { "expr": { "Literal": { "Value": "true" } } },
+  "type":       { "expr": { "Literal": { "Value": "'text'" } } },
+  "position":   { "expr": { "Literal": { "Value": "'stack'" } } },
+  "stackVjust": { "expr": { "Literal": { "Value": "0.5D" } } }
+} }]
+```
+
+`stackVjust` `0` puts the labels at the lower edges, `1` (the default) at
+the upper edges. It is not the text's `vjust`: that one justifies the
+label on the point `stackVjust` picks. Labels over dodged bars take
+`position: 'dodge'` on the text layer; give it the bars' `width` when it
+is not the default 0.9.
+
+Series names beside the last column instead of a legend (IBCS SI 3.1):
+a text layer whose rows are the last column's — a measure that is blank
+in the other columns, as `yField` — stacked like the values, with
+`hjust: 'left'` and `nudgeX`. On a stacked text layer `nudgeX` / `nudgeY`
+move the labels *after* stacking (ggpp's `position_stacknudge(x =)`;
+ggplot2 itself has no position that stacks and nudges). A row whose
+measure is blank draws no label and does not stack. The category axis
+widens so the names stay in the panel. See the
+[gallery sample](gallery.md#stacked-columns-with-labels-at-the-data).
+
+```json
+"layer4": [{ "properties": {
+  "enabled":    { "expr": { "Literal": { "Value": "true" } } },
+  "type":       { "expr": { "Literal": { "Value": "'text'" } } },
+  "yField":     { "expr": { "Literal": { "Value": "'y3'" } } },
+  "position":   { "expr": { "Literal": { "Value": "'stack'" } } },
+  "stackVjust": { "expr": { "Literal": { "Value": "0.5D" } } },
+  "nudgeX":     { "expr": { "Literal": { "Value": "0.35D" } } },
+  "hjust":      { "expr": { "Literal": { "Value": "'left'" } } }
+} }]
+```
 
 ### Legend from layer labels
 
@@ -1244,7 +1326,7 @@ edits — `queryState` never changes:
 
 ### Geom Types
 
-The complete `layerN.type` enumeration — these 16 values and no others:
+The complete `layerN.type` enumeration — these 19 values and no others:
 
 | Value | DisplayName | ggplot2 | stat | Description |
 |-------|-------------|---------|------|-------------|
@@ -1265,18 +1347,20 @@ The complete `layerN.type` enumeration — these 16 values and no others:
 | `blank` | Blank (scale only) | `geom_blank` | identity | Draws nothing; the layer's Y field still trains the value scale. A "scale max" measure in its `yField` gives several visuals the same scale (ggplot2 `expand_limits()`) |
 | `density` | Density | `geom_density` | density | Kernel density curve over a numeric x |
 | `violin` | Violin | `geom_violin` | density | Violin plot per category |
+| `hline` | Horizontal line | `geom_hline(aes(yintercept =))` | identity | A full-width line at the layer's Y field (`yField`), one per distinct value in a panel; trains the y scale. Facets split it; blank rows draw nothing |
+| `vline` | Vertical line | `geom_vline(aes(xintercept =))` | identity | A full-height line at the layer's X field (`xField`; `auto` = the first X), one per distinct value in a panel; trains the x scale. Facets split it; blank rows draw nothing |
 
 ### Position Types
 
 | Value | DisplayName | ggplot2 | Description |
 |-------|-------------|---------|-------------|
 | `identity` | Identity | `position_identity` | No adjustment (overlap) |
-| `stack` | Stacked | `position_stack` | Stack bars per category |
-| `dodge` | Dodge | `position_dodge` | Side by side per category |
+| `stack` | Stacked | `position_stack` | Stack bars per category. A text layer stacks its labels the same way and puts each at `stackVjust` of its segment (`position_stack(vjust =)`) |
+| `dodge` | Dodge | `position_dodge` | Side by side per category. A text layer puts each label over its dodged bar (`position_dodge(width =)` = the layer's `width`) |
 | `dodge2` | Dodge (padded) | `position_dodge2` | Side by side with padding |
-| `fill` | Fill (100%) | `position_fill` | Stack normalized to 100% |
+| `fill` | Fill (100%) | `position_fill` | Stack normalized to 100%; text as with `stack`, on the shares (`position_fill(vjust =)`) |
 | `jitter` | Jitter | `position_jitter` | Random displacement (scatter) |
-| `nudge` | Nudge | `position_nudge` | Every mark of the layer shifted by `nudgeX` / `nudgeY` — the previous-year bar offset behind the actual bar, labels above bars |
+| `nudge` | Nudge | `position_nudge` | Every mark of the layer shifted by `nudgeX` / `nudgeY` — the previous-year bar offset behind the actual bar, labels above bars. A continuous axis trains on the shifted positions, as in ggplot2 |
 
 ### Line Types
 
@@ -2328,8 +2412,9 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `layer1.just` | `just` | Bar alignment |
 | `layer1.jitterWidth` | `width` (jitter) | Jitter width |
 | `layer1.jitterHeight` | `height` (jitter) | Jitter height |
-| `layer1.width` | `width` | Bar width |
+| `layer1.width` | `width` | Bar width; on a dodged text layer `position_dodge(width =)` |
 | `layer1.nudgeX` / `nudgeY` | `position_nudge(x =, y =)` | With `position: 'nudge'`; R code view: `position = position_nudge(x = -0.08)` |
+| `layer1.stackVjust` | `position_stack(vjust =)` / `position_fill(vjust =)` | Text with `position: 'stack'` / `'fill'`; R code view: `position = position_stack(vjust = 0.5)` |
 | `layer1.arrowShow` | `arrow` | Arrow on/off |
 | `scaleX.type` | `scale_x_*()` | Scale type |
 | `scaleX.label` | `xlab()` | Axis title |
@@ -2355,9 +2440,12 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `facet.columns` | `facet_wrap(ncol=)` | Grid columns |
 | `facet.freeX` / `facet.freeY` | `facet_wrap(scales=)` | `"free_x"`, `"free_y"`, `"free"` |
 | `facet.heights` | `ggh4x::force_panelsizes(rows=)` | Relative row heights (patchwork `heights`) |
+| `facet.widths` | `ggh4x::force_panelsizes(cols=)` | Relative column widths (patchwork `widths`) |
 | `facet.strips` | `theme(strip.text = element_blank())` | `false` = no strip labels |
 | `facet.rowAxes` | — (ggpbi) | Axes per row; R code view: `facet_wrap(row_axes = c("xy", "none"))` |
 | `scaleY.position` | `scale_y_continuous(position=)` | `"right"` |
+| `scaleX.position` | `scale_x_discrete(position=)` / `scale_x_continuous(position=)` | `"top"` |
+| `scaleX.reverse` / `scaleY.reverse` | `scale_x_discrete(limits = rev)` / `scale_y_discrete(limits = rev)` | Discrete axes only |
 | `scaleX.labelUnit` / `scaleY.labelUnit` | `label_number(scale=, suffix=)` | Power BI display units |
 | `scaleX.unitSuffix` / `scaleY.unitSuffix` | `cut_short_scale()` letters; R code view: `unit_suffix =` | K/M/B/T, with space, or the language's word |
 | `scaleX.labelDecimals` / `scaleY.labelDecimals` | `label_number(accuracy = 0.1)` | Fixed decimals on every label; R code view: `label_decimals = 1` |

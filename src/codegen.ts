@@ -15,7 +15,7 @@
  *   every resolved option would bury the two lines that matter.
  */
 import { legendSettingsOf } from './legend';
-import type { PlotSpec, GeomConfig, AesMapping, AxisScaleConfig, ScaleType } from './types';
+import type { PlotSpec, GeomConfig, AesMapping, AxisScaleConfig, ScaleType, Layer } from './types';
 
 export type TokenKind = 'plain' | 'call' | 'string' | 'number' | 'keyword' | 'property' | 'punct';
 
@@ -96,9 +96,29 @@ function fieldName(
   return (labels as Record<string, string | undefined>)[key] ?? bound;
 }
 
+/**
+ * A reference line drawn from a field — geom_vline(aes(xintercept =)) /
+ * geom_hline(aes(yintercept =)) — and the name the wells show for it.
+ * The one layer-local aesthetic the code views print: without it the
+ * line has no position at all. Undefined for every other layer, and for
+ * a line at a fixed intercept (which wins, as in ggplot2).
+ */
+export function interceptAesOf(
+  layer: Layer,
+  names: Record<string, string> = {},
+): { key: 'xintercept' | 'yintercept'; field: string; label: string } | undefined {
+  const key = layer.geom.type === 'vline' ? 'xintercept'
+    : layer.geom.type === 'hline' ? 'yintercept' : undefined;
+  if (!key || (layer.geom as unknown as Record<string, unknown>)[key] != null) return undefined;
+  const field = (layer.aes ?? layer.geom.aes)?.[key];
+  if (typeof field !== 'string' || !field || field.startsWith('__')) return undefined;
+  return { key, field, label: names[field] ?? field };
+}
+
 /** The options of one geom, minus defaults and internals. */
-function geomOptions(geom: GeomConfig): string {
+function geomOptions(geom: GeomConfig, intercept?: { key: string; label: string }): string {
   const out: Record<string, unknown> = {};
+  if (intercept) out.aes = { [intercept.key]: intercept.label };
   for (const [key, value] of Object.entries(geom as unknown as Record<string, unknown>)) {
     if (SKIP_GEOM_KEYS.has(key)) continue;
     if (value === undefined || value === null || value === '') continue;
@@ -142,7 +162,7 @@ export function specToCode(spec: PlotSpec, labels: CodeFieldLabels = {}): string
   if (aesParts.length > 0) lines.push(`  .aes({ ${aesParts.join(', ')} })`);
 
   for (const layer of spec.layers) {
-    const opts = geomOptions(layer.geom);
+    const opts = geomOptions(layer.geom, interceptAesOf(layer, spec.dataFieldNames));
     lines.push(`  .geom(${q(layer.geom.type)}${opts ? `, ${opts}` : ''})`);
   }
   if (spec.layers.length === 0) lines.push('  // no explicit layer — ggpbi picks one from the fields');

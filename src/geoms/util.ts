@@ -59,7 +59,7 @@ export function filterNA(
   points: BoundPoint[],
   naRm: boolean = false,
   geomName: string = 'geom',
-  fields: Array<'x' | 'y'> = ['x', 'y'],
+  fields: Array<'x' | 'y' | 'xintercept' | 'yintercept'> = ['x', 'y'],
 ): BoundPoint[] {
   const isNA = (p: BoundPoint): boolean => {
     for (const f of fields) {
@@ -225,4 +225,52 @@ export function continuousBandPx(positions: number[], evenShare: number): number
   let min = Infinity;
   for (let i = 1; i < distinct.length; i++) min = Math.min(min, distinct[i] - distinct[i - 1]);
   return min;
+}
+
+// ---------------------------------------------------------------------------
+// Reference line positions — shared by geom_vline / geom_hline
+// ---------------------------------------------------------------------------
+
+/**
+ * Pixel positions of reference lines on one axis.
+ *
+ * A fixed intercept (the geom option) places the same line(s) in every
+ * panel and ignores the rows, as before. Without one, the lines come from
+ * the rows' `xintercept` / `yintercept` aesthetic, like ggplot2's
+ * `aes(xintercept =)`: rows without a value drop (with the usual
+ * "removed N rows" warning unless naRm), and identical positions draw
+ * once — ggplot2's GeomVline/GeomHline draw `unique(data)`. On a band
+ * axis a value that is one of its levels sits in the middle of the band;
+ * a number cannot be placed there and draws nothing.
+ */
+export function referenceLinePositions(
+  points: BoundPoint[],
+  scale: any,
+  fixed: unknown,
+  key: 'xintercept' | 'yintercept',
+  geomName: string,
+  naRm?: boolean,
+): number[] {
+  const band = typeof scale.bandwidth === 'function';
+  if (fixed !== undefined && fixed !== null) {
+    // Unchanged since the first release: no band centring, no dedupe.
+    const values = Array.isArray(fixed) ? fixed : [fixed];
+    return values.map(v => Number(scale(v))).filter(Number.isFinite);
+  }
+  const rows = filterNA(points.filter(p => key in p), naRm, geomName, [key]);
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const p of rows) {
+    const raw = p[key];
+    // Text on a band axis is a level; anything else is a number or Date.
+    const value = raw instanceof Date || (band && typeof raw === 'string') ? raw : Number(raw);
+    let px = Number(scale(value));
+    if (!Number.isFinite(px)) continue;
+    if (band) px += scale.bandwidth() / 2;
+    const k = Math.round(px * 1e6) / 1e6;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(px);
+  }
+  return out;
 }

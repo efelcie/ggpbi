@@ -15,7 +15,7 @@ import { bandOffset, GEOM_DEFAULT_COLOR } from './geoms/util';
 import { renderLabelTemplate } from './geoms/text';
 import type { PanelSharedState, ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
-import { nudgeOffsetPx } from './position';
+import { nudgeOffsetPx, layerNudge } from './position';
 import type { LabelFormat } from './types';
 import { extendedBreaks, formatBreaksAs, minorBreaks } from './breaks';
 import {
@@ -80,6 +80,8 @@ function placePeriodLabels(
   breaks: Date[],
   layerData: BoundPoint[][],
   fmt: FormatOptions & { dateFormat?: DateFormat; dateBreaks?: string },
+  /** An axis at the top: labels above the ticks (d3's axisTop places them so). */
+  top = false,
 ): void {
   const step = breakOffset(breaks, parseDateBreaks(fmt.dateBreaks));
   if (!step || breaks.length === 0) return;
@@ -93,7 +95,7 @@ function placePeriodLabels(
   const labels = formatDates(starts, fmt.dateFormat, fmt);
   // d3's own tick label offset: tick length plus its padding of 3.
   const tickText = axisGroup.select<SVGTextElement>('.tick text');
-  const y = tickText.empty() ? 9 : Number(tickText.attr('y'));
+  const y = tickText.empty() ? (top ? -9 : 9) : Number(tickText.attr('y'));
   axisGroup.selectAll('.tick text').remove();
 
   starts.forEach((start, i) => {
@@ -105,7 +107,7 @@ function placePeriodLabels(
       .attr('class', 'ggpbi-period-label')
       .attr('x', x)
       .attr('y', y)
-      .attr('dy', '0.71em')
+      .attr('dy', top ? '0em' : '0.71em')
       .attr('text-anchor', 'middle')
       .attr('fill', 'currentColor')
       .attr('data-period-start', +start)
@@ -118,11 +120,11 @@ function placePeriodLabels(
 let clipCounter = 0;
 /**
  * A layer's `position_nudge()` shift in pixels — one constant offset for
- * all its marks (see nudgeOffsetPx). Zero unless position is 'nudge'.
+ * all its marks (see nudgeOffsetPx). Zero unless the layer nudges (layerNudge).
  */
 export function layerNudgePx(geom: GeomConfig, xScale: any, yScale: any): { x: number; y: number } {
-  if (geom.position !== 'nudge') return { x: 0, y: 0 };
-  return { x: nudgeOffsetPx(xScale, geom.nudgeX), y: nudgeOffsetPx(yScale, geom.nudgeY) };
+  const nudge = layerNudge(geom);
+  return { x: nudgeOffsetPx(xScale, nudge.x), y: nudgeOffsetPx(yScale, nudge.y) };
 }
 
 function nextClipId(suffix: string): string {
@@ -646,6 +648,14 @@ export interface PanelInput {
   showYAxis?: boolean;
   /** Which side the y axis sits on (ggplot2 position = "right"). */
   yPosition?: 'left' | 'right';
+  /** Which side the x axis sits on (ggplot2 position = "top"). */
+  xPosition?: 'bottom' | 'top';
+  /**
+   * Distance between the panel edge and its x axis, in px: a facet strip
+   * between the top panel row and a top axis (ggplot2 strip.placement =
+   * "inside"). Default 0.
+   */
+  xAxisOffset?: number;
   /** Fixed display units for the tick labels (Power BI display units). */
   xLabelUnit?: LabelUnit;
   yLabelUnit?: LabelUnit;
@@ -747,8 +757,10 @@ export function renderPanel(ctx: PanelInput): void {
     .attr('class', 'ggpbi-geom-clip')
     .attr('clip-path', `url(#${clipId})`);
 
-  // Axes (ggplot2 style: no axis line, outward ticks)
-  const xAxis = d3.axisBottom(xScale as d3.AxisScale<d3.AxisDomain>)
+  // Axes (ggplot2 style: no axis line, outward ticks). An x axis at the
+  // top (ggplot2 position = "top") points its ticks and labels upwards.
+  const xTop = ctx.xPosition === 'top';
+  const xAxis = (xTop ? d3.axisTop : d3.axisBottom)(xScale as d3.AxisScale<d3.AxisDomain>)
     .tickSize(theme.tickLength)
     .tickSizeOuter(0);
   if (xBreaks) {
@@ -771,14 +783,15 @@ export function renderPanel(ctx: PanelInput): void {
 
   // A hidden axis still contributes its breaks to the grid above; only
   // the ticks and labels stay off (facet panels that share the axis).
+  const xAxisOffset = ctx.xAxisOffset ?? 0;
   const xAxisGroup = panelG.append('g')
     .attr('class', 'ggpbi-axis-x')
-    .attr('transform', `translate(0,${innerHeight})`)
+    .attr('transform', `translate(0,${xTop ? -xAxisOffset : innerHeight + xAxisOffset})`)
     .call(xAxis);
   if (ctx.showXAxis === false) xAxisGroup.remove();
   else if (ctx.xDateLabelPosition === 'period' && xBreaks && xBreaks.ticks[0] instanceof Date) {
     placePeriodLabels(xAxisGroup, xScale, xBreaks.ticks as Date[], ctx.layerData,
-      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks });
+      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks }, xTop);
   }
 
   // d3 stamps font-family="sans-serif" on every axis; the theme's family wins.
@@ -824,11 +837,13 @@ export function renderPanel(ctx: PanelInput): void {
     applyOverlapCheck(xAxisGroup, 'x');
     applyOverlapCheck(yAxisGroup, 'y');
   } else if (theme.axisTextOverlap === 'rotate') {
+    // Rotated labels run away from the panel: down-left under it, up-right
+    // above a top axis.
     xAxisGroup.selectAll('text')
       .attr('transform', 'rotate(-45)')
-      .style('text-anchor', 'end')
-      .attr('dx', '-0.5em')
-      .attr('dy', '0.25em');
+      .style('text-anchor', xTop ? 'start' : 'end')
+      .attr('dx', xTop ? '0.5em' : '-0.5em')
+      .attr('dy', xTop ? '0em' : '0.25em');
   }
 
   // Render each geom layer inside clipped group (via scene builders)

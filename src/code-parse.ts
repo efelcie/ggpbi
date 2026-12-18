@@ -481,6 +481,7 @@ function mergeAes(
 function mergeLayers(
   liveLayers: Layer[],
   patchLayers: CodePatch['layers'],
+  names: Record<string, string> = {},
 ): Layer[] {
   return patchLayers.map((pl, i) => {
     const liveLayer = liveLayers[i];
@@ -493,8 +494,41 @@ function mergeLayers(
     const layer: Layer = { geom: geom as unknown as GeomConfig };
     if (sameType && liveLayer.stat !== undefined) layer.stat = liveLayer.stat;
     if (sameType && liveLayer.aes !== undefined) layer.aes = liveLayer.aes;
+    if (pl.type === 'vline' || pl.type === 'hline') {
+      const aes = interceptAes(pl.type, geom, sameType ? (liveLayer.aes ?? liveLayer.geom.aes) : undefined, names);
+      if (aes) layer.aes = aes;
+      else delete layer.aes;
+    }
     return layer;
   });
+}
+
+/**
+ * The one layer aesthetic the code prints: a reference line's position
+ * field, `aes: { xintercept: 'zero' }`. The code names it as the wells
+ * do; the live field behind that name (or any other bound field's name)
+ * maps back to its key. Other layer aesthetics stay the live layer's.
+ * Written in `geom.aes` by the parser — moved to `layer.aes` here.
+ */
+function interceptAes(
+  type: 'vline' | 'hline',
+  geom: Record<string, unknown>,
+  liveAes: Partial<AesMapping> | undefined,
+  names: Record<string, string>,
+): Partial<AesMapping> | undefined {
+  const key = type === 'vline' ? 'xintercept' : 'yintercept';
+  const written = (geom.aes as Record<string, unknown> | undefined)?.[key];
+  delete geom.aes;
+  const rest: Partial<AesMapping> = { ...(liveAes ?? {}) };
+  delete rest[key];
+  if (typeof written === 'string' && written) {
+    const liveField = liveAes?.[key];
+    const field = liveField && (written === liveField || written === names[liveField])
+      ? liveField
+      : Object.keys(names).find(k => names[k] === written) ?? written;
+    rest[key] = field;
+  }
+  return Object.keys(rest).length > 0 ? rest : undefined;
 }
 
 function mergeHighlight(
@@ -536,7 +570,7 @@ export function applyCodeEdit(
   const spec: PlotSpec = { ...live };
 
   if (patch.aes) spec.aes = mergeAes(live.aes, patch.aes, labels);
-  spec.layers = mergeLayers(live.layers, patch.layers);
+  spec.layers = mergeLayers(live.layers, patch.layers, live.dataFieldNames);
 
   spec.scales = patch.scales
     ? (resolve(patch.scales, live.scales) as PlotSpec['scales'])
