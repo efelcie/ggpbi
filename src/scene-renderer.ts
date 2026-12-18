@@ -7,7 +7,8 @@
 
 import * as d3 from 'd3';
 import type { BoundPoint } from './bind-data';
-import type { SceneNode, PathNode, NodeStyle, AriaAttrs, MarkerSpec } from './scene-types';
+import type { SceneNode, PathNode, NodeStyle, AriaAttrs, MarkerSpec, PatternFill } from './scene-types';
+import { patternKey } from './pattern';
 
 // ---------------------------------------------------------------------------
 // Style + accessibility helpers
@@ -61,6 +62,21 @@ function applySelect(
 ): void {
   if (node.select) el.attr('data-select', node.select);
   if (node.selectAes) el.attr('data-select-aes', node.selectAes.join(','));
+}
+
+/**
+ * Mark the element's cross-highlight role. A share is drawn over its mark
+ * and must never take the pointer: clicks and tooltips go to the mark.
+ */
+function applyCrossHighlight(
+  el: d3.Selection<SVGElement, unknown, null, undefined>,
+  node: SceneNode,
+): void {
+  if (!node.crossHighlight) return;
+  el.attr('data-xhl', node.crossHighlight);
+  if (node.crossHighlight === 'share') {
+    el.attr('pointer-events', 'none').attr('aria-hidden', 'true');
+  }
 }
 
 /**
@@ -135,6 +151,102 @@ function ensureMarker(
 }
 
 // ---------------------------------------------------------------------------
+// Pattern definitions (aes.pattern)
+// ---------------------------------------------------------------------------
+
+/**
+ * Pattern ids: one monotonic counter for the whole page, like the panel
+ * clip paths (no Math.random — Power BI compat). Several ggpbi visuals on
+ * one page, and every re-render, get ids no other `<pattern>` has.
+ */
+let patternCounter = 0;
+
+/** The `<pattern>` ids already in an SVG, by pattern + background. */
+const patternRegistry = new WeakMap<Element, Map<string, string>>();
+
+/**
+ * Ensure the `<pattern>` for a pattern over a background fill exists in
+ * the SVG that holds `parent`, and return its id. One element per
+ * distinct combination per SVG, however many marks (and legend keys)
+ * use it.
+ *
+ * The tile is `spacing` px square in user space (stripes line up across
+ * neighbouring bars) and rotated by the angle. It paints the background
+ * first, so a hatched bar keeps its own fill colour under the stripes;
+ * a background of `none` leaves the gaps transparent.
+ */
+export function ensurePattern(
+  parent: d3.Selection<any, unknown, any, any>,
+  pattern: PatternFill,
+  background: string | undefined,
+): string {
+  const host = parent.node() as Element;
+  const svgEl = (host.tagName.toLowerCase() === 'svg' ? host : (host as SVGElement).ownerSVGElement) as SVGSVGElement;
+  let ids = patternRegistry.get(svgEl);
+  if (!ids) {
+    ids = new Map();
+    patternRegistry.set(svgEl, ids);
+  }
+  const key = patternKey(pattern, background);
+  const known = ids.get(key);
+  // A registry entry whose element is gone (the SVG was cleared) is redrawn.
+  if (known && svgEl.querySelector(`pattern[id="${known}"]`)) return known;
+
+  patternCounter += 1;
+  const id = `ggpbi-pattern-${patternCounter}`;
+  ids.set(key, id);
+
+  const svg = d3.select(svgEl);
+  let defs = svg.select<SVGDefsElement>('defs');
+  if (defs.empty()) defs = svg.insert<SVGDefsElement>('defs', ':first-child');
+
+  const s = pattern.spacing;
+  const w = s * pattern.density;
+  const p = defs.append('pattern')
+    .attr('id', id)
+    .attr('class', 'ggpbi-pattern')
+    .attr('data-pattern', pattern.type)
+    .attr('patternUnits', 'userSpaceOnUse')
+    .attr('width', s)
+    .attr('height', s)
+    // SVG's y axis points down: a negative rotation turns the stripes
+    // counter-clockwise, the way ggpattern's pattern_angle reads.
+    .attr('patternTransform', `rotate(${-pattern.angle})`);
+  if (background && background !== 'none' && background !== 'transparent') {
+    p.append('rect').attr('class', 'ggpbi-pattern-bg')
+      .attr('x', 0).attr('y', 0).attr('width', s).attr('height', s)
+      .attr('fill', background);
+  }
+  // Horizontal stripes before the rotation; crosshatch adds vertical ones.
+  p.append('rect').attr('class', 'ggpbi-pattern-stripe')
+    .attr('x', 0).attr('y', (s - w) / 2).attr('width', s).attr('height', w)
+    .attr('fill', pattern.colour);
+  if (pattern.type === 'crosshatch') {
+    p.append('rect').attr('class', 'ggpbi-pattern-stripe')
+      .attr('x', (s - w) / 2).attr('y', 0).attr('width', w).attr('height', s)
+      .attr('fill', pattern.colour);
+  }
+  return id;
+}
+
+/** Reset the pattern id counter (for tests). */
+export function resetPatternCounter(): void {
+  patternCounter = 0;
+}
+
+/** Point a mark's fill at its pattern, when it has one. */
+function applyPattern(
+  parent: d3.Selection<SVGGElement, unknown, null, undefined>,
+  el: d3.Selection<SVGElement, unknown, null, undefined>,
+  style: NodeStyle,
+): void {
+  if (!style.pattern) return;
+  const id = ensurePattern(parent, style.pattern, style.fill);
+  el.attr('fill', `url(#${id})`)
+    .attr('data-pattern', style.pattern.type);
+}
+
+// ---------------------------------------------------------------------------
 // renderSceneNodes — generic SVG renderer
 // ---------------------------------------------------------------------------
 
@@ -158,9 +270,11 @@ function renderNode(
         .attr('width', node.width)
         .attr('height', node.height);
       applyNodeStyle(el as any, node.style);
+      applyPattern(parent, el as any, node.style);
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
       applySelect(el as any, node);
+      applyCrossHighlight(el as any, node);
       return el.node()!;
     }
     case 'path': {
@@ -180,6 +294,7 @@ function renderNode(
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
       applySelect(el as any, node);
+      applyCrossHighlight(el as any, node);
       // Thin series lines: an invisible wider twin catches clicks and taps.
       if (node.hitWidth) appendHitPath(parent, node);
       return el.node()!;
@@ -203,6 +318,7 @@ function renderNode(
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
       applySelect(el as any, node);
+      applyCrossHighlight(el as any, node);
       return el.node()!;
     }
     case 'text': {
@@ -221,6 +337,7 @@ function renderNode(
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
       applySelect(el as any, node);
+      applyCrossHighlight(el as any, node);
       return el.node()!;
     }
     case 'group': {
@@ -231,6 +348,7 @@ function renderNode(
       applyAria(el as any, node.aria);
       bindDatum(el as any, node.data);
       applySelect(el as any, node);
+      applyCrossHighlight(el as any, node);
       for (const child of node.children) {
         renderNode(el as any, child);
       }

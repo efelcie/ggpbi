@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { PointGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle, MarkValueText } from '../scene-types';
-import { getShapeInfo, bandOffset, GEOM_DEFAULT_COLOR, filterNA, PLAIN_VALUE_TEXT } from './util';
+import { getShapeInfo, bandOffset, GEOM_DEFAULT_COLOR, filterNA, PLAIN_VALUE_TEXT, markColour } from './util';
 
 /**
  * Simple seeded pseudo-random number generator (mulberry32).
@@ -23,8 +23,7 @@ function mulberry32(seed: number): () => number {
 // ---------------------------------------------------------------------------
 
 function resolveColour(d: BoundPoint, colorScale: any, defaultColor: string): string {
-  if (d.color && colorScale) return colorScale(d.color);
-  return defaultColor;
+  return markColour(undefined, d.color, colorScale, defaultColor);
 }
 
 function svgFill(d: BoundPoint, colorScale: any, defaultColor: string, defaultFill: string, defaultShape: string): string {
@@ -87,6 +86,8 @@ export function pointsToScene(
   const defaultSize = config.size ?? 4;
   const defaultAlpha = config.alpha ?? 0.8;
   const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
+  // A colour set on the layer wins over the Color mapping (ggplot2).
+  const markScale = config.color !== undefined ? undefined : colorScale;
   const defaultShape = config.shape ?? 'circle';
   const defaultFill = config.fill ?? '#FFFFFF';
   const defaultStrokeWidth = config.strokeWidth ?? 0.5;
@@ -133,8 +134,8 @@ export function pointsToScene(
     const pathD = symbolGen(d) ?? '';
 
     // Style
-    const fill = svgFill(d, colorScale, defaultColor, defaultFill, defaultShape);
-    const stroke = svgStroke(d, colorScale, defaultColor, defaultShape);
+    const fill = svgFill(d, markScale, defaultColor, defaultFill, defaultShape);
+    const stroke = svgStroke(d, markScale, defaultColor, defaultShape);
     const strokeWidth = svgStrokeWidth(d, defaultStrokeWidth, defaultShape);
     const opacity = d.alpha ?? defaultAlpha;
 

@@ -5,6 +5,7 @@
 
 import type { DataPoint } from './types';
 import { SOURCE_ROWS } from './mark-rows';
+import { HIGHLIGHT_VALUES, type HighlightValues, hasCrossHighlight, setHighlightValues, countShare } from './cross-highlight';
 
 /**
  * Minimal Power BI DataView types (subset needed for ggpbi)
@@ -29,6 +30,12 @@ export interface DataViewValueColumn {
     groupName?: string | number | boolean | null;
   };
   values: (number | null)[];
+  /**
+   * Cross-highlight: present when another visual selects and this visual
+   * declares `supportsHighlight`. Same length as `values`; `null` where a
+   * value is not part of the selection.
+   */
+  highlights?: (number | null)[];
 }
 
 export interface DataViewValueColumns extends Array<DataViewValueColumn> {
@@ -193,6 +200,37 @@ function buildValueKeys(
   return keys;
 }
 
+/** Roles that only read a value (tooltip rows, `{Field}` in a text) and never need a column of their own. */
+const READING_ROLES: ReadonlySet<string> = new Set(['tooltip', 'text']);
+
+/**
+ * One value column per well. Power BI sends a measure that sits in two
+ * wells (the same measure in Y and Label) as ONE column with both roles,
+ * and a column has one key: the second well stayed empty, so the labels
+ * were missing. Such a column is repeated, once per well that draws it;
+ * a reading role stays with the first copy.
+ */
+function splitWells(
+  values: DataViewValueColumns | undefined,
+  roleMapping: Record<string, string> | undefined,
+): DataViewValueColumns {
+  const columns: DataViewValueColumn[] = Array.from(values ?? []);
+  const split = columns.flatMap(col => {
+    const active = Object.keys(col?.source?.roles ?? {}).filter(r => col.source.roles![r]);
+    const drawn = active.filter(r => roleMapping?.[r] && !READING_ROLES.has(r));
+    if (drawn.length === 0 || active.length === 1) return [col];
+    const others = active.filter(r => !drawn.includes(r));
+    return drawn.map((role, i) => ({
+      ...col,
+      source: {
+        ...col.source,
+        roles: Object.fromEntries([role, ...(i === 0 ? others : [])].map(r => [r, true])),
+      },
+    }));
+  });
+  return Object.assign(split, values?.source && { source: values.source }) as unknown as DataViewValueColumns;
+}
+
 /** Output key of a category or series column: its name, or what fieldMapping makes of it. */
 function columnKey(
   source: { displayName: string; queryName?: string },
@@ -242,7 +280,7 @@ export function fromDataView(
 
   const categorical = dataView.categorical;
   const categories = categorical.categories || [];
-  const values: DataViewValueColumns = categorical.values || ([] as unknown as DataViewValueColumns);
+  const values = splitWells(categorical.values, roleMapping);
 
   // Determine row count.
   // Power BI usually keeps category/value column lengths aligned, but during
@@ -260,6 +298,9 @@ export function fromDataView(
 
   const seriesGroupList = seriesGroups(values);
   const rows: DataPoint[] = [];
+  // Cross-highlight: keep highlights per row only when Power BI sent any,
+  // so rows without them stay exactly as before.
+  const withHighlights = Array.from(values).some(v => Array.isArray(v?.highlights));
 
   if (seriesGroupList) {
     // Grouped by series: create N×M rows (categories × series groups)
@@ -290,6 +331,13 @@ export function fromDataView(
         for (let gi = 0; gi < grp.groupCols.length; gi++) {
           row[grp.groupKeys[gi]] = grp.groupCols[gi].values[i];
         }
+        if (withHighlights) {
+          const map: HighlightValues = {};
+          for (let gi = 0; gi < grp.groupCols.length; gi++) {
+            map[grp.groupKeys[gi]] = grp.groupCols[gi].highlights?.[i] ?? null;
+          }
+          (row as Record<symbol, unknown>)[HIGHLIGHT_VALUES] = map;
+        }
 
         // Series group
         row[mappedSeriesName] = grp.groupName;
@@ -318,6 +366,13 @@ export function fromDataView(
 
       for (let vi = 0; vi < values.length; vi++) {
         row[valueKeys[vi]] = values[vi].values[i];
+      }
+      if (withHighlights) {
+        const map: HighlightValues = {};
+        for (let vi = 0; vi < values.length; vi++) {
+          map[valueKeys[vi]] = values[vi].highlights?.[i] ?? null;
+        }
+        (row as Record<symbol, unknown>)[HIGHLIGHT_VALUES] = map;
       }
 
       if (createSelectionId) {
@@ -349,7 +404,7 @@ export function fieldDisplayNames(
   const { fieldMapping = {}, roleMapping, useDisplayNames = true } = options;
   const numberedRoles = options.numberedRoles ?? new Set<string>();
   const categorical = dataView.categorical ?? {};
-  const values: DataViewValueColumns = categorical.values || ([] as unknown as DataViewValueColumns);
+  const values = splitWells(categorical.values, roleMapping);
   const names: Record<string, string> = {};
 
   for (const cat of categorical.categories ?? []) {
@@ -383,7 +438,7 @@ export function roleDataKeys(
   const { fieldMapping = {}, roleMapping, useDisplayNames = true } = options;
   const numberedRoles = options.numberedRoles ?? new Set<string>();
   const categorical = dataView.categorical ?? {};
-  const values: DataViewValueColumns = categorical.values || ([] as unknown as DataViewValueColumns);
+  const values = splitWells(categorical.values, roleMapping);
   const keys: string[] = [];
 
   for (const cat of categorical.categories ?? []) {
@@ -400,7 +455,7 @@ export function roleDataKeys(
 
 /** The rows of a tooltip `show` or `move` call; other options pass through. */
 interface TooltipRows {
-  dataItems?: Array<{ displayName: string }>;
+  dataItems?: Array<{ displayName: string; value?: unknown }>;
 }
 
 /** The part of Power BI's `ITooltipService` the visual uses. */
@@ -419,6 +474,7 @@ export interface TooltipServiceLike {
  * are the converter's (`yRaw1`, `y1`, `size`), so a raw mpg on Y showed
  * as "yRaw1". The wrapper renames each row through `names` (from
  * `fieldDisplayNames`) on its way to the host; unknown keys pass as they are.
+ * A field that sits in two wells is listed once.
  */
 export function withFieldNames(
   service: TooltipServiceLike,
@@ -430,7 +486,10 @@ export function withFieldNames(
     options?.dataItems
       ? {
           ...options,
-          dataItems: options.dataItems.map(item => ({ ...item, displayName: nameOf(item.displayName) })),
+          dataItems: options.dataItems
+            .map(item => ({ ...item, displayName: nameOf(item.displayName) }))
+            // One measure in two wells has two keys, but is one field.
+            .filter((item, i, all) => all.findIndex(o => o.displayName === item.displayName && o.value === item.value) === i),
         }
       : options;
   return {
@@ -452,6 +511,7 @@ export const DEFAULT_ROLE_MAPPING: Record<string, string> = {
   size: 'size',
   label: 'label',
   fill: 'fill',
+  pattern: 'pattern',
   tooltip: 'tooltip',
 };
 
@@ -549,9 +609,10 @@ export function resolveSoloMeasureMode(opts: {
 
 /**
  * Value-column roles that no mark draws: the column only feeds the
- * tooltip, or only colours marks another field places (Fill).
+ * tooltip, or only colours or hatches marks another field places (Fill,
+ * Pattern).
  */
-const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip', 'fill']);
+const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip', 'fill', 'pattern']);
 
 /**
  * Does a value column feed a mark (X, Y, Size, Label), not just the tooltip?
@@ -593,11 +654,14 @@ export function countRows(data: DataPoint[], fields: string[]): DataPoint[] {
       groups.set(key, { counted, rows: [row] });
     }
   }
-  return [...groups.values()].map(({ counted, rows }) => ({
-    ...counted,
-    __count: rows.length,
-    [SOURCE_ROWS]: rows,
-  }));
+  // Cross-highlight: a counted bar's selected share is the number of its
+  // highlighted rows (null when none is).
+  const crossHighlight = hasCrossHighlight(data);
+  return [...groups.values()].map(({ counted, rows }) => {
+    const row: DataPoint = { ...counted, __count: rows.length, [SOURCE_ROWS]: rows };
+    if (crossHighlight) setHighlightValues(row, { __count: countShare(rows) });
+    return row;
+  });
 }
 
 /**

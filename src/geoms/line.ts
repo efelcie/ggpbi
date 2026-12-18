@@ -2,8 +2,16 @@ import * as d3 from 'd3';
 import { LineGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, MarkerSpec, NodeStyle } from '../scene-types';
-import { sortByX, bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA } from './util';
+import { sortByX, bandOffset, linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, markColour } from './util';
 import { HIT_WIDTH } from '../scene-types';
+import { highlightRuns, sharePath, shareDot } from './shares';
+
+/** A point whose x or y is missing (null, undefined, NaN). */
+function isNAPoint(p: BoundPoint): boolean {
+  return p.x == null || p.y == null
+    || (typeof p.x === 'number' && isNaN(p.x))
+    || (typeof p.y === 'number' && isNaN(p.y));
+}
 
 /**
  * Split an array of points into segments at NA/null boundaries.
@@ -14,11 +22,7 @@ function splitAtNA(points: BoundPoint[]): BoundPoint[][] {
   let current: BoundPoint[] = [];
 
   for (const p of points) {
-    const isNA = p.x == null || p.y == null
-      || (typeof p.x === 'number' && isNaN(p.x))
-      || (typeof p.y === 'number' && isNaN(p.y));
-
-    if (isNA) {
+    if (isNAPoint(p)) {
       if (current.length > 0) {
         segments.push(current);
         current = [];
@@ -66,6 +70,11 @@ export function linesToScene(
   const line = d3.line<BoundPoint>()
     .x(d => xScale(d.x) + xBandOffset)
     .y(d => yScale(d.y) + yBandOffset);
+  // Cross-highlight: the same line through the selected share.
+  const shareLine = d3.line<BoundPoint>()
+    .x(d => xScale(d.x) + xBandOffset)
+    .y(d => yScale(d.hl!.y!) + yBandOffset);
+  const shareNodes: PathNode[] = [];
 
   const buildStyle = (color: string): NodeStyle => {
     const style: NodeStyle = {
@@ -144,6 +153,28 @@ export function linesToScene(
       arrowCounter++;
     }
 
+    // Cross-highlight: the base fades; the selected runs are drawn solid
+    // through their share values, a lone selected row as a dot.
+    if (pts.some(p => p.hl)) {
+      for (const n of nodes) n.crossHighlight = 'out';
+      const runSource = config.naRm ? (segments[0] ?? []) : sorted;
+      // A share the scale cannot place (0 on a log scale) ends the run,
+      // like a NA value: one NaN would void the whole path.
+      const drawable = (p: BoundPoint) => !isNAPoint(p) && Number.isFinite(yScale(p.hl!.y!));
+      for (const run of highlightRuns(runSource, drawable)) {
+        if (run.length >= 2) {
+          const d = shareLine(run);
+          if (d) shareNodes.push(sharePath(d, buildStyle(color)));
+        } else {
+          const p = run[0];
+          shareNodes.push(shareDot(
+            xScale(p.x) + xBandOffset, yScale(p.hl!.y!) + yBandOffset, strokeWidth,
+            { fill: color, opacity: defaultAlpha },
+          ));
+        }
+      }
+    }
+
     return nodes;
   };
 
@@ -161,11 +192,10 @@ export function linesToScene(
   const groups = d3.group(points, groupKey);
   for (const groupPoints of groups.values()) {
     const first = groupPoints[0];
-    const color = hasColor && first.color !== undefined && colorScale
-      ? colorScale(String(first.color))
-      : defaultColor;
+    const color = markColour(config.color, hasColor ? first.color : undefined, colorScale, defaultColor);
     result.push(...buildSegments(groupPoints, color));
   }
 
-  return result;
+  // Shares after every base, so no series line covers a share.
+  return shareNodes.length > 0 ? [...result, ...shareNodes] : result;
 }

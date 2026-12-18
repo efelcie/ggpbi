@@ -87,7 +87,7 @@ An array of objects. Each object = one row.
 ])
 ```
 
-### `.aes({ x, y, color?, fill?, size?, alpha?, label? })`
+### `.aes({ x, y, color?, fill?, pattern?, size?, alpha?, label? })`
 
 Maps columns to visual properties:
 
@@ -97,6 +97,7 @@ Maps columns to visual properties:
 | `y` | Y axis | Yes |
 | `color` | Color (groups automatically) | No |
 | `fill` | Bar fill by level, with its own legend; Color then draws the bar outline. See [Manual Colour Scales](#manual-colour-scales-scale_fill_manual) | No |
+| `pattern` | Bar and crossbar hatching by level (stripes, crosshatch), ggpattern's `aes(pattern =)`. See [Fill Patterns](#fill-patterns-scale_pattern_manual) | No |
 | `size` | Point size (area-proportional, radius 2–12px, like ggplot2 `scale_size()`) | No |
 | `alpha` | Transparency (0–1) | No |
 | `label` | Text label (for `geom('text')`) | No |
@@ -124,13 +125,14 @@ Adds a geometry layer. Multiple geoms = multiple layers stacked on top of each o
 
 **Without `.geom()`** ggpbi automatically picks the best type — see [Auto-Geom](#auto-geom).
 
-### `.scale({ x?, y?, color?, fill? })`
+### `.scale({ x?, y?, color?, fill?, pattern? })`
 
 Override the automatically detected scale:
 
 ```typescript
 .scale({ x: 'time', y: 'log' })
 .scale({ fill: { values: { pos: '#8CB400', neg: '#E0301E' } } })   // scale_fill_manual()
+.scale({ pattern: { values: { FC: 'stripe' } } })                    // ggpattern scale_pattern_manual()
 ```
 
 ### `.subtitle(text | 'auto' | 'always')`
@@ -593,7 +595,7 @@ All parameters match ggplot2 `geom_point()`:
 
 | Option | ggplot2 Equivalent | Default | Description |
 |--------|-------------------|---------|-------------|
-| `color` | `colour` | `#4682B4` | Point color (filled: fill, open/line: stroke) |
+| `color` | `colour` | `#4682B4` | Point color (filled: fill, open/line: stroke). Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `fill` | `fill` | `#FFFFFF` | Fill color only for shapes 21–25 (circleFilled etc.) |
 | `size` | `size` | 4 | Point radius in px |
 | `shape` | `shape` | `'circle'` | Point shape — see shape reference below |
@@ -695,7 +697,7 @@ All parameters match ggplot2 `geom_line()`:
 
 | Option | ggplot2 Equivalent | Default | Description |
 |--------|-------------------|---------|-------------|
-| `color` | `colour` | `#4682B4` | Line color |
+| `color` | `colour` | `#4682B4` | Line color. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `size` | `linewidth` | 2 | Stroke width in px |
 | `linetype` | `linetype` | `'solid'` | Line style — see reference below |
 | `alpha` | `alpha` | 1 | Transparency (0–1) |
@@ -825,7 +827,7 @@ All parameters match ggplot2 `geom_bar()` / `geom_col()`:
 | Option | ggplot2 Equivalent | Default | Description |
 |--------|-------------------|---------|-------------|
 | `alpha` | `alpha` | 0.85 | Transparency (0–1) |
-| `color` | `fill` | `#4682B4` | Fill color (static, overrides `aes.color`) |
+| `color` | `fill` | `#4682B4` | Fill color (static, overrides `aes.color` and `aes.fill`, like `geom_col(fill = "grey")`) |
 | `position` | `position` | `'stack'` | `'stack'`, `'dodge'`, `'dodge2'`, `'fill'`, `'identity'`, `'nudge'` |
 | `width` | `width` | 0.9 | Bar width as fraction of bandwidth |
 | `nudgeX` / `nudgeY` | `position_nudge(x =, y =)` | 0 | Shift with `position: 'nudge'` — see below |
@@ -962,7 +964,7 @@ when only an X category is assigned.
 | Option | ggplot2 equivalent | Default | Description |
 |--------|---------------------|---------|-------------|
 | `alpha` | `alpha` | 0.85 | Transparency (0–1) |
-| `color` | `fill` | `#4682B4` | Fill color (static, overrides `aes.color`) |
+| `color` | `fill` | `#4682B4` | Fill color (static, overrides `aes.color` and `aes.fill`, like `geom_col(fill = "grey")`) |
 | `position` | `position` | `'stack'` | `'stack'`, `'dodge'`, `'dodge2'`, `'fill'`, `'identity'` |
 | `width` | `width` | 0.9 | Bar width as share of band width |
 | `just` | `just` | 0.5 | Alignment: 0=left, 0.5=center, 1=right |
@@ -972,6 +974,7 @@ when only an X category is assigned.
 | `linetype` | `linetype` | `'solid'` | Border style — all 6 ggplot2 linetypes |
 | `lineend` | `lineend` | `'butt'` | Border ends: `'butt'`, `'round'`, `'square'` |
 | `linejoin` | `linejoin` | `'miter'` | Border corners: `'miter'`, `'round'`, `'bevel'` |
+| `patternAngle`, `patternSpacing`, `patternDensity`, `patternColour` | ggpattern `pattern_*` | 45, 6, 0.35, ink | Stripes for the `pattern` aesthetic — see [Fill Patterns](#fill-patterns-scale_pattern_manual) |
 | `naRm` | `na.rm` | `false` | Silently remove NA values |
 
 **Examples:**
@@ -1028,7 +1031,7 @@ ggpbi()
 | Option | Default | Description |
 |--------|---------|-------------|
 | `alpha` | 0.3 | Transparency |
-| `color` | `#4682B4` | Fill and line color |
+| `color` | `#4682B4` | Fill and line color. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `naRm` | `false` | Silently remove NA values |
 
 Rows with missing x/y are removed (with a console warning unless `naRm: true`) —
@@ -1220,7 +1223,7 @@ Full ggplot2-compatible boxplot with all stat_boxplot parameters. Defaults match
 
 | Option | ggplot2 Equivalent | Default | Description |
 |--------|-------------------|---------|-------------|
-| `color` | `fill` | `'#FFFFFF'` | Box fill color (ggplot2 default: white) |
+| `color` | `fill` | `'#FFFFFF'` | Box fill color (ggplot2 default: white). Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `alpha` | `alpha` | 1.0 | Transparency (0–1) |
 | `width` | `width` | 0.9 | Box width as fraction of bandwidth |
 | `stroke` | `colour` | `'#333333'` | Base border/line color |
@@ -1451,7 +1454,7 @@ instead, like ggplot2's `scales = "free_x"`.
 | `drop` | `drop` | `'none'` | Empty-bin handling: `'none'`, `'all'`, or `'extremes'` |
 | `yAxis` | `after_stat(...)` | `'count'` | Y statistic: `'count'`, `'density'`, `'ncount'`, or `'ndensity'` |
 | `alpha` | `alpha` | 0.85 | Transparency (0–1) |
-| `color` | `fill` | `#4682B4` | Fill color |
+| `color` | `fill` | `#4682B4` | Fill color. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `position` | `position` | `'stack'` | `'stack'`, `'dodge'`, `'dodge2'`, `'fill'`, `'identity'` |
 | `stroke` | `colour` | `'#333333'` | Border color |
 | `strokeWidth` | `linewidth` | 0.5 | Border width in px |
@@ -1551,7 +1554,7 @@ ggpbi()
 | `span` | `span` | `0.75` | LOESS smoothing parameter (0–1, smaller = more detail) |
 | `n` | `n` | `80` | Number of evaluation points along x |
 | `fullrange` | `fullrange` | `false` | Extend smooth to full axis range |
-| `color` | `colour` | `'#3366FF'` | Line color |
+| `color` | `colour` | `'#3366FF'` | Line color. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `fill` | `fill` | same as color | Confidence band fill color |
 | `fillAlpha` | `alpha` | `0.4` | Band transparency (0–1) |
 | `lineWidth` | `linewidth` | `2` | Line width in px (ggplot2: 2× base) |
@@ -1606,7 +1609,7 @@ ggpbi()
 | `trim` | `trim` | `false` | Clip the curve to the data range instead of extending by 3·bw |
 | `fill` | `fill` | — | `true` = fill with the line/group colour, string = explicit colour |
 | `fillAlpha` | `alpha` | `0.3` | Fill opacity when `fill` is enabled |
-| `color` | `colour` | steel blue | Line colour (per group when colour-mapped) |
+| `color` | `colour` | steel blue | Line colour (per group when colour-mapped and none is set). Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `size` | `linewidth` | `2` | Line width in px |
 | `linetype` | `linetype` | `'solid'` | All 6 ggplot2 linetypes |
 
@@ -1766,7 +1769,7 @@ panel. Arrows work exactly like `line` (`arrowShow`, `arrowEnds`,
 
 | Option | ggplot2 | Default | Description |
 |--------|---------|---------|-------------|
-| `color` | `colour` | `#333333` | Segment colour (or via `aes.color`) |
+| `color` | `colour` | `#333333` | Segment colour; without it `aes.color` colours each segment. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `size` | `linewidth` | `2` | Line width in px |
 | `linetype` | `linetype` | `'solid'` | All 6 ggplot2 linetypes |
 | `alpha` | `alpha` | `1` | Opacity |
@@ -1796,7 +1799,7 @@ ggpbi()
 | `size` | `linewidth` | `1` | Range-line width in px |
 | `fatten` | `fatten` | `4` | Dot radius = `size * fatten` |
 | `shape` | `shape` | `'circle'` | Midpoint shape |
-| `color` | `colour` | `#333333` | Colour (or via `aes.color`) |
+| `color` | `colour` | `#333333` | Colour; without it `aes.color` colours each mark. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `alpha` | `alpha` | `1` | Opacity |
 
 Rows without range bounds draw only the dot. There is no `stat_summary`
@@ -1871,8 +1874,9 @@ waterfall stat and no `geom_waterfall`.
 | `size` | `linewidth` | `1` (`0.5` crossbar) | Line width in px; crossbar: outline width, `0` = no outline |
 | `fatten` | `fatten` | `2.5` | Crossbar only: middle line = `size * fatten`; `0` = no middle line |
 | `fill` | `fill` | none | Crossbar only: box colour without a fill aesthetic (ggplot2 `fill = NA`) |
-| `color` | `colour` | `#4682B4` | Line / outline colour (or via `aes.color`) |
+| `color` | `colour` | `#4682B4` | Line / outline colour; without it `aes.color` colours each interval. Set on the layer, it wins over a Color mapping (ggplot2: a parameter overrides the aesthetic) |
 | `linetype` | `linetype` | `'solid'` | Dash style |
+| `patternAngle`, `patternSpacing`, `patternDensity`, `patternColour` | ggpattern `pattern_*` | 45, 6, 0.35, ink | Crossbar only: stripes for the `pattern` aesthetic over the box — see [Fill Patterns](#fill-patterns-scale_pattern_manual) |
 
 Rows without both bounds are skipped. Dodging error bars over grouped
 bars (`position_dodge()`) is not supported yet (#213).
@@ -1963,6 +1967,38 @@ keeps the first. The table with a bar column
 four X measures in: the text position (layer 1, Auto), the variance
 (the bar layer, X field 2), a zero (a blank layer, X field 3) and the
 zero line (a Vertical line layer, X field 4).
+
+**Colour per layer**, the ggplot2 way:
+
+- **A colour mapped on one layer** gets a scale of its own, with
+  `.scale({ color: { values } })` and a legend, while the other layers
+  stay unmapped — `geom_text(aes(colour = series))` on stacked bars:
+  white values in the dark segments, dark ones in the light segments,
+  and no outline on the bars (which a plot-wide Color mapping would
+  draw). Where the plot maps Color itself, its field trains the scale.
+- **A colour set on a layer wins over the mapping**, on every geom:
+  `geom_point(colour = "grey20")` draws grey points whatever
+  `aes(colour = …)` says; on bars the set colour fills over Fill and
+  Color, like `geom_col(fill = "grey")`.
+
+```typescript
+// revenueMix is invented data: period, series, value
+ggpbi()
+  .data(revenueMix)
+  .aes({ x: 'period', y: 'value', fill: 'series' })
+  .geom('col', { alpha: 1 })
+  .layer({ geom: { type: 'text', position: 'stack', stackVjust: 0.5 },
+    aes: { label: 'value', color: 'series' } })                // geom_text(aes(colour = series))
+  .scale({ fill: { values: { Hardware: '#404040', Services: '#666666', Licences: '#C0C0C0' } },
+           color: { values: { Hardware: '#FFFFFF', Services: '#FFFFFF', Licences: '#333333' } } })
+  .renderTo(el);
+```
+
+**Power BI:** the Color and Fill wells map for the whole visual (a
+mapping on one layer only exists in code). A layer's own **Color**
+picker wins over both wells for that layer — the way to keep a layer
+out of the Color mapping, for example dark pin heads over pins coloured
+by sign.
 
 ### Per-Layer Filter — Dumbbell Charts
 
@@ -2160,6 +2196,90 @@ discrete levels, one colour per distinct value, not as a gradient.
 | `.aes({ fill: 'sign' })` | **Fill** well | `aes(fill = sign)` |
 | `.scale({ fill: { values: { pos: '#8CB400' } } })` | Fill scale → **Values** `pos = #8CB400` | `scale_fill_manual(values = c(pos = "#8CB400"))` |
 | `.scale({ color: { values: ['#404040'] } })` | Color scale → **Values** `#404040` | `scale_colour_manual(values = c("#404040"))` |
+
+### Fill Patterns (`scale_pattern_manual()`)
+
+`pattern` hatches bars by a field — ggplot2 itself has no pattern
+aesthetic; ggpbi follows the de-facto extension, ggpattern. Business
+charts (IBCS) mark a forecast with stripes, a plan with an outline and
+the actual solid; outline and fill are ordinary colours, the stripes are
+the pattern.
+
+```typescript
+// salesScenarios is invented: one row per month and scenario (AC, PL, FC),
+// the plan in pl, actual or forecast in acfc
+ggpbi()
+  .data(salesScenarios)
+  .aes({ x: 'month', y: 'acfc', fill: 'scenario', pattern: 'scenario' })
+  .layer({ geom: { type: 'col', width: 0.55, position: 'nudge', nudgeX: -0.08, strokeWidth: 1, alpha: 1 }, aes: { y: 'pl' } })
+  .layer({ geom: { type: 'col', width: 0.55, position: 'nudge', nudgeX: 0.08, strokeWidth: 1, alpha: 1 }, aes: { y: 'acfc' } })
+  .scale({
+    fill: { values: { AC: '#404040', PL: '#FFFFFF', FC: '#FFFFFF' } },   // scale_fill_manual()
+    pattern: { values: { FC: 'stripe' } },                                // scale_pattern_manual(values = c(FC = "stripe"))
+  })
+  .theme(themeBusiness())
+  .renderTo(el);
+```
+
+See it in the gallery: [Actual, plan and forecast](gallery.md#actual-plan-and-forecast-scale_pattern_manual).
+
+- **Patterns:** `'none'`, `'stripe'`, `'crosshatch'`. Named values pick
+  by level, unnamed values by level order; levels without a value, and
+  unknown names, are drawn plain.
+- **Without values** the levels take `none`, `stripe`, `crosshatch` in
+  level order, then again — the first level stays plain. (ggpattern's
+  own default starts with `stripe`.)
+- **The bar keeps its fill** under the stripes: a white forecast bar is
+  `fill` white plus `pattern` stripe. Stripes over a dark fill need a
+  light `patternColour`.
+- **Layer parameters:** `patternAngle` (degrees, counter-clockwise,
+  default 45), `patternSpacing` (px between stripe centres, default 6),
+  `patternDensity` (stripe width as a share of the spacing, default
+  0.35), `patternColour` (default the theme's ink).
+- **Legend:** one field in `fill` (or `color`) and `pattern` gives one
+  guide whose keys show the pattern, outlined like the bars. A pattern
+  field of its own gets a guide below the others (right-hand legend
+  only).
+- **Geoms:** bars (`bar`, `col`), stacked, dodged and nudged, and
+  crossbars draw patterns. Areas and other geoms ignore `pattern` for
+  now; with no bar or crossbar layer there is no pattern legend.
+- **Selection:** unselected patterned bars fade like any other; in the
+  grey style they turn plain grey and get their pattern back when the
+  selection clears.
+
+The pattern is an SVG `<pattern>` referenced by `fill="url(#…)"`, one
+per combination of pattern, parameters and fill colour, with ids unique
+on the page (several visuals on one report page do not collide).
+
+**In Power BI:** a column, or a measure returning a text such as
+`"FC"`, in the **Pattern** well; then **Pattern scale** → **Values**
+`FC = stripe, PL = none`. The layer card's **Pattern** group (bar,
+crossbar and auto layers) holds Pattern angle, spacing, density and
+color. For the chart above: month in X, `pl` and `acfc` (Sum) in Y,
+scenario in Fill **and** Pattern, two Bar layers with Width 0.55,
+Position Nudge, Nudge X −0.08 / 0.08 and **Stroke width** 1 (the white
+bars need an outline); Fill scale → Values
+`AC = #404040, PL = #FFFFFF, FC = #FFFFFF`, Theme preset *Business charts*. Each
+layer draws the rows where its own value is present. The demo report has
+it on the page *Gallery: Business Charts (Scenarios)*.
+
+**ggplot2 code view:** a bar layer is written as ggpattern's
+`geom_col_pattern()` (`geom_bar_pattern()`, `geom_crossbar_pattern()`)
+when a pattern is mapped or set, with `pattern_angle`,
+`pattern_spacing`, `pattern_density`, `pattern_colour`, and the scale as
+`scale_pattern_manual(values = c(FC = "stripe"))`; both are read back.
+The values are ggpbi's: `pattern_spacing = 6` means 6 px, while
+ggpattern counts spacing in fractions of the panel — paste into R and
+the stripes look different.
+
+| ggpbi | Format Pane | ggplot2 (ggpattern) |
+|-------|-------------|---------|
+| `.aes({ pattern: 'scenario' })` | **Pattern** well | `aes(pattern = scenario)` |
+| `.scale({ pattern: { values: { FC: 'stripe' } } })` | Pattern scale → **Values** `FC = stripe` | `scale_pattern_manual(values = c(FC = "stripe"))` |
+| `.geom('col', { patternAngle: 30 })` | Layer → Pattern → **Pattern angle** | `geom_col_pattern(pattern_angle = 30)` |
+| `.geom('col', { patternSpacing: 8 })` | **Pattern spacing** | `pattern_spacing = 8` (px here) |
+| `.geom('col', { patternDensity: 0.5 })` | **Pattern density** | `pattern_density = 0.5` |
+| `.geom('col', { patternColour: '#000000' })` | **Pattern color** | `pattern_colour = "#000000"` |
 
 ### Axis Limits
 
@@ -3017,6 +3137,7 @@ The field wells follow ggplot2's aesthetic vocabulary:
 | **Y** | `y` | GroupingOrMeasure | Y axis values. **Drag two fields → second goes to Layer 2.** |
 | **Color** | `color` | Grouping | Color grouping (legend) |
 | **Fill** | `fill` | GroupingOrMeasure | Bar fill by level (own legend) — a column, or a measure returning a text; colours from **Fill scale** → Values. See [Manual Colour Scales](#manual-colour-scales-scale_fill_manual) |
+| **Pattern** | `pattern` | GroupingOrMeasure | Bar and crossbar hatching by level — a column, or a measure returning a text; patterns from **Pattern scale** → Values. See [Fill Patterns](#fill-patterns-scale_pattern_manual) |
 | **Size** | `size` | GroupingOrMeasure | Point size for bubble charts |
 | **Tooltips** | `tooltip` | GroupingOrMeasure | Additional tooltip fields: each one adds a row after the mapped fields (see [Tooltips (PBI native)](#tooltips-pbi-native)) |
 | **Facet** | `facet` | Grouping | Small multiples (one panel per category) |
@@ -3088,9 +3209,10 @@ active after auto resolution, keeping the pane short.
 | Group | Slices | Visibility |
 |-------|--------|------------|
 | **General** | Type, Y field, X field | Always |
-| **Appearance** | Transparency, Size, Color, Line type, Orientation | Always (some slices conditional) |
-| **Point** | Shape, Fill color, Stroke width | Only when Type = Point or Auto |
+| **Appearance** | Transparency, Size, Color, Stroke width, Line type, Orientation | Always (some slices conditional) |
+| **Point** | Shape, Fill color | Only when Type = Point or Auto |
 | **Position & Layout** | Position, Bar alignment, Width, Jitter width/height, Nudge X/Y, Filter rows, Repel labels, Horizontal/Vertical justification, Label template | Always (sub-slices conditional) |
+| **Pattern** | Pattern angle, spacing, density, color | Only when Type = Bar, Crossbar or Auto |
 | **Line & Arrow** | Line cap, Line join, Show arrow, Arrow position/type/length/angle | Only when Type = Line, Area, Smooth or Auto |
 
 **Conditional visibility:** Slices and groups appear only when relevant:
@@ -3100,6 +3222,11 @@ active after auto resolution, keeping the pane short.
 - Jitter width/height: visible only when Position = `jitter`
 - Width: visible for `bar`, `col`, `histogram` and `auto`
 - Nudge X/Y: visible only when Position = `nudge`
+- Stroke width: visible for `point`, `pointrange`, `bar`, `col` and `auto` — the
+  outline of two-tone points and of bars. A bar draws an outline
+  (`#333333`) only once the report sets Stroke width
+- Pattern group: visible for `bar`, `col`, `crossbar` and `auto`; it
+  draws only with a field in the **Pattern** well
 - Horizontal/Vertical justification: visible for `text` while Repel labels is off
 - Arrow detail slices: visible only when "Show arrow" is toggled on
 - Line type: visible for line-like geoms and point (borders)
@@ -3112,6 +3239,7 @@ active after auto resolution, keeping the pane short.
 | **Y Axis** (`scaleY`) | Scale Type, Axis Title, Position (Left/Right), Reverse order, … | AutoDropdown + TextInput + ToggleSwitch |
 | **Color scale** (`scaleColor`) | Values (`scale_colour_manual`) | TextInput |
 | **Fill scale** (`scaleFill`) | Values (`scale_fill_manual`) | TextInput |
+| **Pattern scale** (`scalePattern`) | Values (ggpattern `scale_pattern_manual`) | TextInput |
 | **Legend** (`legend`) | Show Legend, Position | ToggleSwitch + AutoDropdown |
 | **Theme** (`theme`) | Background, Grid, Text, Paper, Font Size | ColorPicker + NumUpDown |
 | **Boxplot** (`boxplot`) | Whisker length, Notch, Notch width*, Variable width, Staple width, Fatten, Box width, Fill color, Outlier show/size*/shape* | Conditional: * only when toggle on |
@@ -3135,7 +3263,7 @@ and its own style options organized in collapsible groups.
 2. **Layer 2** is disabled by default — data from second **Y** field (drag two measures to Y)
 3. **Layer 3** is disabled by default — data from third **Y** field
 4. Activate a layer = **toggle on** in the respective layer card
-5. Each layer has its own settings organized in collapsible groups: General, Appearance, Point, Position & Layout, Line & Arrow
+5. Each layer has its own settings organized in collapsible groups: General, Appearance, Point, Position & Layout, Pattern, Line & Arrow
 6. **Render order**: Layer 1 is drawn first (bottom), Layer 2 in the middle, Layer 3 on top
 
 **Example: Combo chart (bar + line)**
@@ -3246,6 +3374,72 @@ filters to that series.
   selection.
 - **Dashboards**: where Power BI disallows interaction (a pinned tile),
   clicks do nothing — no selection, no fading, no menu.
+
+### Selections from other visuals
+
+Click a column in another visual on the same page, and a ggpbi visual
+shows which part of its data belongs to that selection — the way Power
+BI's own visuals do. The selected share is drawn solid, with the same
+geometry, over the full mark, and the full mark takes the selection look.
+A bar of 100 of which 30 belong to the selection shows 100 faded and 30
+solid. The axes stay where they are.
+
+Power BI sends, next to each value, the part of it that is selected
+(`null` when the row is not part of the selection):
+
+| Power BI sends | The visual shows |
+|---|---|
+| nothing (no selection elsewhere) | the chart exactly as drawn |
+| `null` for every row (the selection matches nothing here) | every mark faded |
+| `null` | the row is not selected: faded |
+| `0` | the row is selected with the value 0: nothing solid to draw, but a point or label keeps its look |
+| a value below the full value | faded full mark, solid share |
+| the full value | the solid share covers the faded mark |
+
+| Chart | The selected part |
+|---|---|
+| bars and columns | a solid bar from 0 to the selected value, in the bar's own band (dodged bars: in their own slot) |
+| stacked and filled bars | one solid share per colour series inside its segment, from the segment's base; never longer than the segment |
+| counted and summed bars | the count or the sum of the selected rows |
+| histogram | the count of the selected rows in each bin; the density and scaled variants divide by the full totals, so the share stays inside its bin |
+| line | a solid line through the selected values over the faded line, with gaps where rows are not selected; a single selected row gets a dot |
+| area | a solid area from 0 to the selected values over the faded area (and its outline); a single selected row gets a dot |
+| points, labels (stacked and dodged too), segments, point ranges, line ranges, error bars, crossbars | selected rows keep their look, the others fade; an interval (its caps, box and middle line included) keeps or fades as a whole, it has no value from 0 to share |
+| boxplot, violin, density, smooth | the whole mark keeps its look when any of its rows is selected, and fades when none is |
+
+The last row is a first version: a box does not yet redraw for the
+selected rows alone. A measure that is not a sum (an average) can select
+more than its bar shows: a single bar then draws the taller share as it
+is, up to the edge of the plot area; a stacked share stops at its
+segment; and the axis does not move.
+
+- **How it looks**: the faded part takes the **Selection** card — *Style*
+  Fade or Grey, and *Fade to*. The solid share keeps the layer's own
+  colour, and a hatched bar (`aes(pattern)`) keeps its hatch in the share
+  and fades with it; *Grey* paints it plain grey, as a click does. A bar
+  layer with a *Selected bar color* draws the share in that
+  colour, and its bars keep their own look at full strength, as for a
+  click in the visual itself. In high contrast mode the share of a bar
+  has the same outline as the bar. Legends and end points or end labels
+  do not change, as in Power BI's own visuals.
+- **Tooltips**: hovering a mark adds a *Selected* row with the selected
+  value, e.g. *Selected: 30* under *Sum of hp: 100*.
+- **Your own selection wins**: click a mark in the ggpbi visual while
+  another visual's selection is shown, and the ggpbi visual shows only its
+  own selection (solid shares hidden). Clear it, and the other visual's
+  selection shows again.
+- **Edit interactions**: Power BI decides per target visual how a
+  selection reaches it — *Format → Edit interactions*, then the icon above
+  the ggpbi visual. **Highlight** sends the selected share as described
+  here; **Filter** sends only the selected rows, and the visual redraws on
+  them.
+
+To try it: put a native clustered column chart with mtcars `cyl` and the
+count of rows next to a ggpbi bar chart with `gear` in X and Sum of `hp`
+in Y. Choose *Format → Edit interactions*, set the icon above the ggpbi
+visual to **Highlight**, and click the 6-cylinder column: each ggpbi bar
+shows the horsepower of its 6-cylinder cars solid over the faded total.
+Switch the *Selection* card to *Grey* and the faded part turns grey.
 
 ### Guidance Pages (landing, empty data, errors)
 

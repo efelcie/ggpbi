@@ -6,6 +6,9 @@ import { extendedBreaks, formatBreaksAs } from './breaks';
 import { layoutFacetGrid, facetDims, parseRowAxes } from './facet-layout';
 import { Tooltip, attachTooltip, attachPbiTooltip } from './tooltip';
 import { Selection } from './selection';
+import { hasCrossHighlight } from './cross-highlight';
+import { CrossHighlightLook } from './cross-highlight-look';
+import { resolveLook } from './mark-look';
 import { inferScaleLevel } from './auto-geom';
 import { renderLegend, resolveJustification, legendContentSize, legendGridOf } from './legend';
 import { renderPanel } from './panel';
@@ -71,8 +74,8 @@ function wireGroupToggles(
       });
   };
 
-  // Legend entries → all rows of that colour (or fill) group
-  for (const aes of ['color', 'fill'] as const) {
+  // Legend entries → all rows of that colour (or fill, or pattern) group
+  for (const aes of ['color', 'fill', 'pattern'] as const) {
     const field = spec.aes[aes];
     if (!field) continue;
     wire(svg.selectAll(`.ggpbi-legend[data-aes="${aes}"] .ggpbi-legend-entry`), (el) => {
@@ -222,6 +225,9 @@ function wireInteractivity(
 ): { tooltip?: Tooltip; selection?: Selection } {
   let tooltip: Tooltip | undefined;
   let selection: Selection | undefined;
+  // What each mark stands for — one resolver (and one row index) for
+  // clicks and for the cross-highlight look.
+  const rowsOf = markRowsResolver(spec, sourceRows);
 
   if (spec.tooltip?.enabled !== false) {
     const interactive = svg.selectAll(
@@ -246,7 +252,7 @@ function wireInteractivity(
     svg.selectAll('[data-select="row"]').style('pointer-events', 'all');
     sinkSeriesTargets(svg);
     const interactiveElements = svg.selectAll('[data-select]:not(.ggpbi-hit)');
-    selection.attach(interactiveElements as any, markRowsResolver(spec, sourceRows));
+    selection.attach(interactiveElements as any, rowsOf);
     selection.attachKeyboard(svg as any);
     selection.attachBackgroundClear(container);
     // Right-clicking empty plot area opens the host menu for the visual.
@@ -254,6 +260,14 @@ function wireInteractivity(
     // Legend entries and axis labels select source rows: on a stat chart
     // (histogram, counted bars) the drawn rows carry no selection ids.
     wireGroupToggles(svg, spec, sourceRows, selection);
+  }
+
+  // A selection made in another Power BI visual. On dashboards there is
+  // no Selection object; the look is painted directly.
+  if (hasCrossHighlight(sourceRows)) {
+    const look = new CrossHighlightLook(svg.node()!, rowsOf, resolveLook(spec.selection));
+    if (selection) selection.setCrossHighlight(look);
+    else look.paint();
   }
 
   if (spec.drilldown?.enabled !== false && spec.drilldown?.onDrill) {
@@ -599,6 +613,7 @@ function renderFaceted(
       xScale: makeXScale(cell, [0, pos.width]),
       yScale: makeYScale(cell, [pos.height, 0]),
       theme, colorScale: scales.color, colorScaleBase: scales.colorBase, fillScale: scales.fill,
+      patternScale: scales.pattern,
       geoms, layerData: cell.layerData,
       clipSuffix: `facet-${pos.r}-${pos.c}`,
       xLabelFormat: xCfg.labels,
@@ -696,10 +711,17 @@ function renderLabelsAndLegend(
     if (side === 'right') {
       // Past the right-hand axis when there is one.
       const height = renderLegend(g, legend.entries, title, geoms, theme, innerWidth + rightAxisRoom, { aes, grid });
-      // A Fill guide for another field than Color goes underneath.
+      // A Fill guide for another field than Color goes underneath, then
+      // a Pattern guide for a field of its own.
+      let offsetY = height;
       if (legend.fill && legend.fill.entries.length > 0) {
-        renderLegend(g, legend.fill.entries, legend.fill.title, geoms, theme, innerWidth + rightAxisRoom,
-          { aes: 'fill', grid, offsetY: height + theme.legendTextSize });
+        const top = offsetY + theme.legendTextSize;
+        offsetY = top + renderLegend(g, legend.fill.entries, legend.fill.title, geoms, theme,
+          innerWidth + rightAxisRoom, { aes: 'fill', grid, offsetY: top });
+      }
+      if (legend.pattern && legend.pattern.entries.length > 0) {
+        renderLegend(g, legend.pattern.entries, legend.pattern.title, geoms, theme, innerWidth + rightAxisRoom,
+          { aes: 'pattern', grid, offsetY: offsetY + theme.legendTextSize });
       }
     } else if (side === 'left') {
       renderLegend(g, legend.entries, title, geoms, theme, innerWidth,
@@ -777,6 +799,7 @@ export function renderWithState(
       colorScale: built.scales.color,
       colorScaleBase: built.scales.colorBase,
       fillScale: built.scales.fill,
+      patternScale: built.scales.pattern,
       geoms: built.spec.layers.map(l => l.geom),
       layerData: built.layers.map(l => l.data),
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,

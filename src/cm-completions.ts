@@ -20,6 +20,7 @@ const GEOM_OPTIONS = [
   'alpha', 'size', 'color', 'fill', 'linetype', 'position', 'shape',
   'strokeWidth', 'jitterWidth', 'jitterHeight', 'nudgeX', 'nudgeY', 'stackVjust', 'lineend', 'linejoin',
   'orientation', 'just', 'width', 'repel', 'hjust', 'vjust', 'labelTemplate', 'legendLabel',
+  'patternAngle', 'patternSpacing', 'patternDensity', 'patternColour',
   'method', 'se', 'span', 'bins', 'binwidth', 'boundary', 'center',
   'adjust', 'trim', 'notch', 'varwidth', 'naRm',
   'xintercept', 'yintercept', 'aes',
@@ -109,7 +110,7 @@ function ggpbiCompletionsWith(context: CompletionContext, fields: string[]): Com
   if (scaleKey) {
     return {
       from: context.pos - scaleKey[1].length,
-      options: options(['x', 'y', 'color', 'fill', 'values', ...SCALE_KEYS], 'property'),
+      options: options(['x', 'y', 'color', 'fill', 'pattern', 'values', ...SCALE_KEYS], 'property'),
       validFor: /^[a-zA-Z]*$/,
     };
   }
@@ -147,13 +148,14 @@ function ggpbiCompletionsWith(context: CompletionContext, fields: string[]): Com
 const R_FUNCTIONS = [
   ...Object.values(GEOM_TO_R),
   'scale_x_log10', 'scale_y_log10', 'scale_x_continuous', 'scale_y_continuous', 'scale_x_discrete', 'scale_y_discrete',
-  'scale_fill_manual', 'scale_colour_manual',
+  'scale_fill_manual', 'scale_colour_manual', 'scale_pattern_manual',
+  'geom_col_pattern', 'geom_bar_pattern', 'geom_crossbar_pattern',
   'facet_wrap', 'facet_grid', 'ggh4x::force_panelsizes', 'gghighlight', 'labs',
   'theme_ggpbi', 'theme_minimal', 'theme_dark', 'theme_grey', 'position_nudge',
 ];
 
 const R_AES_ARGS = [
-  'x', 'y', 'colour', 'fill', 'size', 'shape', 'alpha', 'group', 'label',
+  'x', 'y', 'colour', 'fill', 'pattern', 'size', 'shape', 'alpha', 'group', 'label',
   'xend', 'yend', 'xmin', 'xmax', 'ymin', 'ymax', 'xintercept', 'yintercept',
 ];
 
@@ -161,6 +163,7 @@ const R_NAMED_ARGS = [
   'alpha', 'size', 'colour', 'fill', 'linetype', 'position', 'shape', 'width', 'hjust', 'vjust',
   'method', 'se', 'bins', 'binwidth', 'stat', 'ncol', 'nrow', 'scales', 'xintercept', 'yintercept',
   'limits', 'labels', 'values', 'subtitle', 'trans', 'rows', 'position', 'date_breaks', 'date_label_position', 'label_unit', 'unit_suffix', 'label_decimals', 'label_colour', 'show_labels', 'expand', 'strip', 'row_axes',
+  'pattern_angle', 'pattern_spacing', 'pattern_density', 'pattern_colour',
 ];
 
 /** A bare R name, backticked for suggestions when R would reject it. */

@@ -26,6 +26,12 @@ export interface AesMapping {
    * as in ggplot2. The scale is `scales.fill`.
    */
   fill?: string;
+  /**
+   * Fill pattern by a field (ggpattern `aes(pattern =)`): hatching for
+   * bar, column and crossbar layers. Each level gets a pattern from
+   * `scales.pattern`; the bar keeps its fill colour underneath.
+   */
+  pattern?: string;
   label?: string;
   /** Weight variable for stat_count (weighted sums instead of counts) */
   weight?: string;
@@ -198,6 +204,42 @@ export interface DiscreteScaleConfig {
   values?: Record<string, string> | string[];
 }
 
+/**
+ * A fill pattern (ggpattern's `pattern`): `'none'` draws the plain fill,
+ * `'stripe'` parallel stripes, `'crosshatch'` two crossing sets of them.
+ */
+export type PatternType = 'none' | 'stripe' | 'crosshatch';
+
+/**
+ * The pattern scale — ggpattern's `scale_pattern_manual()`. Without
+ * `values` the levels take `none`, `stripe`, `crosshatch` in level order,
+ * then repeat — the first level stays plain. (ggpattern's own default
+ * scale starts with `stripe`; ggpbi keeps the first level solid.)
+ */
+export interface PatternScaleConfig {
+  /**
+   * `values =`: a pattern per level, by name (`{ FC: 'stripe', AC:
+   * 'none' }`) or in level order (`['none', 'stripe']`). A level without
+   * a pattern, or with an unknown pattern name, is drawn plain (`'none'`).
+   */
+  values?: Record<string, string> | string[];
+}
+
+/**
+ * Layer parameters of the pattern aesthetic (ggpattern's `pattern_*`
+ * arguments). Bar, column and crossbar layers.
+ */
+export interface PatternParams {
+  /** Stripe angle in degrees, counter-clockwise from horizontal (ggpattern `pattern_angle`). Default 45. */
+  patternAngle?: number;
+  /** Distance between stripe centres in px (ggpattern `pattern_spacing`, there a fraction of the panel). Default 6. */
+  patternSpacing?: number;
+  /** Stripe width as a fraction of the spacing, 0–1 (ggpattern `pattern_density`). Default 0.35. */
+  patternDensity?: number;
+  /** Stripe colour (ggpattern `pattern_colour`). Default: the theme's ink. */
+  patternColour?: string;
+}
+
 export interface ScaleConfig {
   /** Scale type or extended config with limits. E.g. 'log' or { type: 'log', min: 1 } */
   x?: ScaleType | AxisScaleConfig;
@@ -207,6 +249,8 @@ export interface ScaleConfig {
   color?: string | DiscreteScaleConfig;
   /** Fill scale for `aes.fill` (`scale_fill_manual()`). */
   fill?: DiscreteScaleConfig;
+  /** Pattern scale for `aes.pattern` (ggpattern `scale_pattern_manual()`). */
+  pattern?: PatternScaleConfig;
   size?: [number, number]; // [min, max]
 }
 
@@ -402,7 +446,7 @@ export interface LineGeomConfig extends BaseGeomConfig {
 }
 
 /** Bar-specific options. */
-export interface BarGeomConfig extends BaseGeomConfig {
+export interface BarGeomConfig extends BaseGeomConfig, PatternParams {
   type: 'bar';
   /** Fill colour. */
   fill?: string;
@@ -413,7 +457,7 @@ export interface BarGeomConfig extends BaseGeomConfig {
 }
 
 /** Col-specific options (like bar but always stat='identity'). */
-export interface ColGeomConfig extends BaseGeomConfig {
+export interface ColGeomConfig extends BaseGeomConfig, PatternParams {
   type: 'col';
   /** Fill colour. */
   fill?: string;
@@ -736,7 +780,7 @@ export interface LegendOptions {
  * Width counts like a bar's: a fraction of the category band on a
  * discrete axis, of ggplot2's resolution() on a continuous one.
  */
-export interface RangeGeomConfig extends BaseGeomConfig {
+export interface RangeGeomConfig extends BaseGeomConfig, PatternParams {
   type: 'linerange' | 'errorbar' | 'crossbar';
   /** Crossbar middle line = size * fatten (ggplot2 fatten). Default: 2.5. 0 = none. */
   fatten?: number;
@@ -1067,7 +1111,7 @@ export interface PlotOptions {
     onVimChange?: (on: boolean) => void;
   };
   /** Display names per aesthetic for the generated subtitle (Power BI field names). */
-  fieldLabels?: Partial<Record<'x' | 'y' | 'color' | 'fill' | 'size' | 'facetCol' | 'facetRow', string>>;
+  fieldLabels?: Partial<Record<'x' | 'y' | 'color' | 'fill' | 'pattern' | 'size' | 'facetCol' | 'facetRow', string>>;
   showLegend?: boolean;
   /**
    * Where the legend goes, ggplot2 `theme(legend.position =)`: outside the

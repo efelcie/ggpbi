@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { DensityGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle } from '../scene-types';
-import { sortByX, groupByColor, linetypeToDasharray, GEOM_DEFAULT_COLOR } from './util';
+import { sortByX, groupByColor, linetypeToDasharray, GEOM_DEFAULT_COLOR, markColour } from './util';
 import { HIT_WIDTH } from '../scene-types';
 
 // ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ export function densityToScene(
   const groups = groupByColor(points);
   if (groups) {
     groups.forEach((groupPoints, key) => {
-      const color = colorScale ? colorScale(String(key)) : defaultColor;
+      const color = markColour(config.color, key, colorScale, defaultColor);
       result.push(...buildNodes(groupPoints, color));
     });
   } else {

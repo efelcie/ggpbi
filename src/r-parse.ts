@@ -14,20 +14,22 @@
  * dropped `+ stat_summary(...)` would lie about what the chart shows.
  */
 import { ELIDED, FUNC, type CodePatch, type ParseResult } from './code-parse';
-import { GEOM_TO_R } from './r-codegen';
+import { GEOM_TO_R, GEOM_TO_R_PATTERN } from './r-codegen';
 import { themeDark, themeMinimal } from './theme';
 import { parseRowAxes } from './facet-layout';
+import { PATTERN_TYPES } from './discrete-scale';
 
 // --- Vocabulary -------------------------------------------------------------
 
 /** ggplot2 geom function → ggpbi geom type (inverse of GEOM_TO_R). */
-const R_TO_GEOM: Record<string, string> = Object.fromEntries(
-  Object.entries(GEOM_TO_R).map(([type, fn]) => [fn, type]),
-);
+const R_TO_GEOM: Record<string, string> = Object.fromEntries([
+  ...Object.entries(GEOM_TO_R),
+  ...Object.entries(GEOM_TO_R_PATTERN),
+].map(([type, fn]) => [fn, type]));
 
 /** R aes argument → ggpbi aesthetic. */
 const R_AES: Record<string, string> = {
-  x: 'x', y: 'y', colour: 'color', color: 'color', fill: 'fill',
+  x: 'x', y: 'y', colour: 'color', color: 'color', fill: 'fill', pattern: 'pattern',
   size: 'size', shape: 'shape', alpha: 'alpha', group: 'group',
   label: 'label', xend: 'xend', yend: 'yend',
   xmin: 'xmin', xmax: 'xmax', ymin: 'ymin', ymax: 'ymax',
@@ -37,7 +39,15 @@ const R_AES: Record<string, string> = {
 const AES_POSITIONAL = ['x', 'y'];
 
 /** R geom argument → ggpbi option (only where they differ). */
-const R_OPT: Record<string, string> = { colour: 'color' };
+const R_OPT: Record<string, string> = {
+  colour: 'color',
+  // ggpattern's pattern_* arguments (ggpbi units: spacing in px).
+  pattern_angle: 'patternAngle',
+  pattern_spacing: 'patternSpacing',
+  pattern_density: 'patternDensity',
+  pattern_colour: 'patternColour',
+  pattern_color: 'patternColour',
+};
 
 /** R pch numbers → ggpbi shape names. */
 const R_SHAPES: Record<number, string> = {
@@ -448,7 +458,7 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
       throw new ParseError(`${call.fn}() takes named arguments only in this dialect`, arg.line);
     }
     // geom_bar(stat = "identity") is geom_col by another name.
-    if (call.fn === 'geom_bar' && arg.name === 'stat') {
+    if ((call.fn === 'geom_bar' || call.fn === 'geom_bar_pattern') && arg.name === 'stat') {
       if (arg.value === 'identity') { type = 'col'; continue; }
       if (arg.value === 'count') continue;
       throw new ParseError(`stat = "${String(arg.value)}" is not supported`, arg.line);
@@ -581,9 +591,11 @@ function mapScale(call: RCall, patch: CodePatch): void {
 
 /**
  * scale_fill_manual(values = c(pos = "#2E7D32", neg = "#C62828")) and
- * scale_colour_manual(…): colours by name or in level order.
+ * scale_colour_manual(…): colours by name or in level order. ggpattern's
+ * scale_pattern_manual(values = c(FC = "stripe")) the same, with pattern
+ * names.
  */
-function mapManualScale(call: RCall, key: 'color' | 'fill', patch: CodePatch): void {
+function mapManualScale(call: RCall, key: 'color' | 'fill' | 'pattern', patch: CodePatch): void {
   for (const arg of call.args) {
     // breaks = c(…) orders constant labels; ggpbi keeps layer order anyway.
     if (arg.name === 'breaks' && key === 'color') {
@@ -601,7 +613,15 @@ function mapManualScale(call: RCall, key: 'color' | 'fill', patch: CodePatch): v
       && Object.values(v.named).every(e => typeof e === 'string')) {
       values = v.named as Record<string, string>;
     } else {
-      throw new ParseError('values needs colours: c(pos = "#2E7D32", neg = "#C62828")', arg.line);
+      throw new ParseError(key === 'pattern'
+        ? 'values needs pattern names: c(FC = "stripe", AC = "none")'
+        : 'values needs colours: c(pos = "#2E7D32", neg = "#C62828")', arg.line);
+    }
+    if (key === 'pattern') {
+      const bad = Object.values(values).find(p => !(PATTERN_TYPES as readonly string[]).includes(p));
+      if (bad !== undefined) {
+        throw new ParseError(`pattern "${bad}" is not supported — ggpbi draws "none", "stripe" and "crosshatch"`, arg.line);
+      }
     }
     patch.scales = { ...(patch.scales ?? {}), [key]: { ...((patch.scales?.[key] as object) ?? {}), values } };
   }
@@ -729,9 +749,10 @@ export function parseR(code: string): ParseResult {
         mapScale(call, patch);
         continue;
       }
-      const manual = /^scale_(colou?r|fill)_manual$/.exec(call.fn);
+      const manual = /^scale_(colou?r|fill|pattern)_manual$/.exec(call.fn);
       if (manual) {
-        mapManualScale(call, manual[1] === 'fill' ? 'fill' : 'color', patch);
+        const key = manual[1] === 'fill' ? 'fill' : manual[1] === 'pattern' ? 'pattern' : 'color';
+        mapManualScale(call, key, patch);
         continue;
       }
       if (call.fn === 'facet_wrap' || call.fn === 'facet_grid') {

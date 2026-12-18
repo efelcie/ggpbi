@@ -16,6 +16,8 @@ const POINT_GEOMS = new Set(['point', 'pointrange', 'auto']);
 const LINE_GEOMS = new Set(['line', 'area', 'smooth', 'segment', 'auto']);
 /** Geom types that support bar-specific settings (alignment, orientation). */
 const BAR_GEOMS = new Set(['bar', 'col', 'histogram', 'auto']);
+/** Layer types that draw the pattern aesthetic (auto may resolve to a bar). */
+const PATTERN_LAYER_TYPES = new Set(['bar', 'col', 'crossbar', 'auto']);
 
 // --- Layer Card Factory ---
 
@@ -343,6 +345,44 @@ function createLayerCard(index: number) {
     value: { value: '' },
   });
 
+  // --- Pattern slices (aes(pattern), ggpattern's pattern_* arguments) ---
+  // They draw only where the Pattern well hatches a bar or crossbar.
+
+  const patternAngle = new formattingSettings.NumUpDown({
+    name: 'patternAngle',
+    displayName: 'Pattern angle',
+    description: 'Stripe angle in degrees, counter-clockwise from horizontal (ggpattern pattern_angle). Default 45.',
+    value: 45,
+  });
+
+  const patternSpacing = new formattingSettings.NumUpDown({
+    name: 'patternSpacing',
+    displayName: 'Pattern spacing',
+    description: 'Distance between stripe centres in px (ggpattern pattern_spacing, there a fraction of the panel). Default 6.',
+    value: 6,
+    options: {
+      minValue: { value: 2, type: 0 as const },
+    },
+  });
+
+  const patternDensity = new formattingSettings.NumUpDown({
+    name: 'patternDensity',
+    displayName: 'Pattern density',
+    description: 'Stripe width as a fraction of the spacing (ggpattern pattern_density). Default 0.35.',
+    value: 0.35,
+    options: {
+      minValue: { value: 0.05, type: 0 as const },
+      maxValue: { value: 1, type: 1 as const },
+    },
+  });
+
+  const patternColour = new formattingSettings.ColorPicker({
+    name: 'patternColour',
+    displayName: 'Pattern color',
+    description: 'Stripe colour (ggpattern pattern_colour). Empty = the theme ink.',
+    value: { value: '' },
+  });
+
   // --- Build groups ---
 
   const suffix = index + 1; // 1, 2, 3 — unique per layer
@@ -357,14 +397,14 @@ function createLayerCard(index: number) {
     name: `appearance${suffix}`,
     displayName: 'Appearance',
     collapsible: true,
-    slices: [alpha, size, fill, lastFill, selectedFill, lineStyle, orientation],
+    slices: [alpha, size, fill, strokeWidth, lastFill, selectedFill, lineStyle, orientation],
   });
 
   const pointGroup = new formattingSettings.Group({
     name: `pointSettings${suffix}`,
     displayName: 'Point',
     collapsible: true,
-    slices: [shape, pointFill, strokeWidth],
+    slices: [shape, pointFill],
   });
 
   const positionGroup = new formattingSettings.Group({
@@ -372,6 +412,13 @@ function createLayerCard(index: number) {
     displayName: 'Position & Layout',
     collapsible: true,
     slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, stackVjust, layerFilter, repel, hjust, vjust, labelTemplate, applyHighlight],
+  });
+
+  const patternGroup = new formattingSettings.Group({
+    name: `patternSettings${suffix}`,
+    displayName: 'Pattern',
+    collapsible: true,
+    slices: [patternAngle, patternSpacing, patternDensity, patternColour],
   });
 
   const lineGroup = new formattingSettings.Group({
@@ -424,12 +471,16 @@ function createLayerCard(index: number) {
     endMarksAt = endMarksAt;
     lastFill = lastFill;
     selectedFill = selectedFill;
+    patternAngle = patternAngle;
+    patternSpacing = patternSpacing;
+    patternDensity = patternDensity;
+    patternColour = patternColour;
 
     name = `layer${index + 1}`;
     displayName = `Layer ${index + 1}`;
     topLevelSlice = this.enabled;
 
-    groups = [generalGroup, appearanceGroup, pointGroup, positionGroup, lineGroup];
+    groups = [generalGroup, appearanceGroup, pointGroup, positionGroup, patternGroup, lineGroup];
 
     /**
      * Conditional visibility: show/hide groups and slices based on geom type.
@@ -496,6 +547,13 @@ function createLayerCard(index: number) {
       endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
       lastFill.visible = BAR_GEOMS.has(geomType);
       selectedFill.visible = BAR_GEOMS.has(geomType);
+
+      // Stroke width: the outline of two-tone points and of bars (a white
+      // plan bar needs one).
+      strokeWidth.visible = POINT_GEOMS.has(geomType) || geomType === 'bar' || geomType === 'col';
+
+      // Pattern group: the geoms that draw aes(pattern) — bars and crossbars.
+      patternGroup.visible = PATTERN_LAYER_TYPES.has(geomType);
 
       // Line style: relevant for line, area, smooth, point (borders)
       lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === 'point'
@@ -719,18 +777,24 @@ class ScaleYCard extends formattingSettings.SimpleCard {
  * Empty = the report palette.
  */
 class ManualScaleCard extends formattingSettings.SimpleCard {
-  values = new formattingSettings.TextInput({
-    name: 'values',
-    displayName: 'Values',
-    description: 'Colour per level, ggplot2 scale_*_manual(values =): "pos = #2E7D32, neg = #C62828", or colours in level order. Levels without a colour are grey. Empty = report palette.',
-    value: '',
-    placeholder: 'e.g. pos = #2E7D32, neg = #C62828',
-  });
+  values: formattingSettings.TextInput;
 
-  slices: formattingSettings.Slice[] = [this.values];
+  slices: formattingSettings.Slice[];
 
-  constructor(public name: string, public displayName: string) {
+  constructor(
+    public name: string,
+    public displayName: string,
+    text: { description?: string; placeholder?: string } = {},
+  ) {
     super();
+    this.values = new formattingSettings.TextInput({
+      name: 'values',
+      displayName: 'Values',
+      description: text.description ?? 'Colour per level, ggplot2 scale_*_manual(values =): "pos = #2E7D32, neg = #C62828", or colours in level order. Levels without a colour are grey. Empty = report palette.',
+      value: '',
+      placeholder: text.placeholder ?? 'e.g. pos = #2E7D32, neg = #C62828',
+    });
+    this.slices = [this.values];
   }
 }
 
@@ -1610,6 +1674,10 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
   scaleY = new ScaleYCard();
   scaleColor = new ManualScaleCard('scaleColor', 'Color scale');
   scaleFill = new ManualScaleCard('scaleFill', 'Fill scale');
+  scalePattern = new ManualScaleCard('scalePattern', 'Pattern scale', {
+    description: 'Pattern per level, ggpattern scale_pattern_manual(values =): "FC = stripe, AC = none" (none, stripe, crosshatch), or patterns in level order. Levels without a pattern are plain. Empty = none, stripe, crosshatch in level order.',
+    placeholder: 'e.g. FC = stripe, PL = none',
+  });
   legend = new LegendCard();
   theme = new ThemeCard();
   highlight = new HighlightCard();
@@ -1632,6 +1700,7 @@ export class GgpbiFormattingSettings extends formattingSettings.Model {
     this.scaleY,
     this.scaleColor,
     this.scaleFill,
+    this.scalePattern,
     this.legend,
     this.theme,
     this.highlight,

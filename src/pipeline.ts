@@ -11,15 +11,16 @@
  */
 
 import * as d3 from 'd3';
-import type { PlotSpec, DataPoint, AesMapping, GeomConfig, Layer, StatType, ScaleType, AxisScaleConfig, TextGeomConfig } from './types';
+import type { PlotSpec, DataPoint, AesMapping, GeomConfig, Layer, StatType, ScaleType, AxisScaleConfig, PatternType, PatternParams, TextGeomConfig } from './types';
 import { bindData, validateAes, type BoundPoint } from './bind-data';
 import { createScale, inferScaleType, createSizeScale, type GgpbiScale, type BandScaleOptions } from './scales';
 import { stats, DEFAULT_GEOM_STAT, statBinAxis, type StatResult } from './stats';
 import { inferGeom } from './auto-geom';
 import { computePosition, positionText, nudgedPosition, layerNudge, type PositionedPoint } from './position';
 import { renderLabelTemplate } from './geoms/text';
-import { createDiscreteScale, asDiscreteConfig } from './discrete-scale';
+import { createDiscreteScale, asDiscreteConfig, createPatternScale } from './discrete-scale';
 import { continuousBandPx } from './geoms/util';
+import { PATTERN_GEOMS, resolvePatternFill } from './pattern';
 import type { ResolvedTheme } from './theme';
 import { resolveTheme } from './theme';
 import { estimateLegendWidth, keyShapeOf, legendRowsHeight, legendGridOf, resolveLegendLabel, type LegendEntry } from './legend';
@@ -45,6 +46,8 @@ export interface ScaleSet {
   colorBase?: d3.ScaleOrdinal<string, string>;
   /** Fill scale for `aes.fill` (scale_fill_discrete / scale_fill_manual). */
   fill?: d3.ScaleOrdinal<string, string>;
+  /** Pattern scale for `aes.pattern` (ggpattern scale_pattern_manual). */
+  pattern?: d3.ScaleOrdinal<string, PatternType, PatternType>;
   xType: ScaleType;
   yType: ScaleType;
   geomPad: { x: number; y: number };
@@ -94,6 +97,12 @@ export interface LegendInfo {
    * entries are `entries` and `title` names the field.
    */
   fill?: { title: string; entries: LegendEntry[] };
+  /**
+   * A further guide for `aes.pattern` when it maps a field neither Color
+   * nor Fill maps. A pattern on the same field as Color or Fill merges
+   * into that guide: its keys carry the patterns.
+   */
+  pattern?: { title: string; entries: LegendEntry[] };
   /** Title of `entries`; default the Color field. Empty: no title. */
   title?: string;
   /**
@@ -101,7 +110,7 @@ export interface LegendInfo {
    * the entries name layers (`legendLabel`), not values of a field —
    * nothing to select by.
    */
-  aes?: 'color' | 'fill' | 'layer';
+  aes?: 'color' | 'fill' | 'pattern' | 'layer';
 }
 
 /** Result of the pure data pipeline — everything needed to render. */
@@ -379,7 +388,7 @@ function hasMultipleRowsPerGroup(
   if (!data || data.length === 0) return false;
   const catField = horizontal ? aes.y : aes.x;
   if (!catField) return false;
-  const keyFields = [catField, aes.color, aes.fill, aes.group, aes.facetRow, aes.facetCol, ...facetFields]
+  const keyFields = [catField, aes.color, aes.fill, aes.pattern, aes.group, aes.facetRow, aes.facetCol, ...facetFields]
     .filter((f): f is string => !!f);
   const seen = new Set<string>();
   for (const d of data) {
@@ -1185,6 +1194,23 @@ function textLabelOf(geom: TextGeomConfig, p: BoundPoint): string {
 }
 
 /**
+ * The fields the colour and fill scales train on: the plot's mapping, or,
+ * where the plot maps none, the first layer that does. ggplot2 builds a
+ * scale for an aesthetic any layer maps — `geom_text(aes(colour =
+ * series))` on its own gets a colour scale and a legend — while the other
+ * layers stay unmapped. Pure.
+ */
+export function scaleAes(spec: PlotSpec): AesMapping {
+  const fromLayers = (key: 'color' | 'fill'): string | undefined => spec.layers
+    .map(l => (l.aes ?? l.geom.aes)?.[key])
+    .find((f): f is string => typeof f === 'string' && f !== '');
+  const color = spec.aes.color ?? fromLayers('color');
+  const fill = spec.aes.fill ?? fromLayers('fill');
+  if (color === spec.aes.color && fill === spec.aes.fill) return spec.aes;
+  return { ...spec.aes, ...(color && { color }), ...(fill && { fill }) };
+}
+
+/**
  * Create the ordinal colour scale (aes.color) from data + theme palette,
  * or from manual values (scale_colour_manual).
  */
@@ -1426,15 +1452,37 @@ export function trainScales(
   }
 
   // Color scale
-  const colorScale = createColorScale(data, spec.aes, theme, spec.scales);
-  const fillScale = createFillScale(data, spec.aes, theme, spec.scales);
+  const trained = scaleAes(spec);
+  const colorScale = createColorScale(data, trained, theme, spec.scales);
+  const fillScale = createFillScale(data, trained, theme, spec.scales);
+  const patternScale = spec.aes.pattern
+    ? createPatternScale(data, spec.aes.pattern, spec.scales?.pattern)
+    : undefined;
 
-  return { x: xScale, y: yScale, color: colorScale, fill: fillScale, xType, yType, geomPad };
+  return { x: xScale, y: yScale, color: colorScale, fill: fillScale, pattern: patternScale, xType, yType, geomPad };
 }
 
 // ---------------------------------------------------------------------------
 // Layout computation
 // ---------------------------------------------------------------------------
+
+/**
+ * How pattern legend keys look: the pattern parameters of the first
+ * layer that draws patterns, its constant fill (for a pattern guide of
+ * its own) and its outline — a white bar's key needs one to show.
+ */
+function patternKeyLook(spec: PlotSpec): {
+  params: PatternParams; keyFill: string; stroke?: string;
+} {
+  const geom = spec.layers.map(l => l.geom).find(g => PATTERN_GEOMS.has(g.type)) as
+    (GeomConfig & PatternParams & { fill?: string }) | undefined;
+  if (!geom) return { params: {}, keyFill: GEOM_DEFAULT_COLOR };
+  if (geom.type === 'crossbar') {
+    return { params: geom, keyFill: geom.fill ?? 'none', stroke: geom.color ?? GEOM_DEFAULT_COLOR };
+  }
+  const stroke = geom.stroke ?? ((geom.strokeWidth ?? 0) > 0 ? '#333333' : undefined);
+  return { params: geom, keyFill: geom.color ?? GEOM_DEFAULT_COLOR, ...(stroke && { stroke }) };
+}
 
 /** Compute legend entries and required width. */
 export function computeLegendInfo(
@@ -1447,6 +1495,7 @@ export function computeLegendInfo(
   if (spec.legendReverse) {
     info.entries = [...info.entries].reverse();
     if (info.fill) info.fill = { ...info.fill, entries: [...info.fill.entries].reverse() };
+    if (info.pattern) info.pattern = { ...info.pattern, entries: [...info.pattern.entries].reverse() };
   }
   return sizeLegend(info, spec, theme);
 }
@@ -1458,10 +1507,11 @@ export function computeLegendInfo(
 export function sizeLegend(info: LegendInfo, spec: PlotSpec, theme: ResolvedTheme): LegendInfo {
   if (info.entries.length === 0) return { ...info, width: 0, height: undefined };
   const grid = legendGridOf(spec);
-  const title = info.title ?? spec.aes.color ?? '';
+  const title = info.title ?? scaleAes(spec).color ?? '';
   const width = Math.max(
     estimateLegendWidth(info.entries, title, theme, grid),
     info.fill && info.fill.entries.length > 0 ? estimateLegendWidth(info.fill.entries, info.fill.title, theme, grid) : 0,
+    info.pattern && info.pattern.entries.length > 0 ? estimateLegendWidth(info.pattern.entries, info.pattern.title, theme, grid) : 0,
   );
   const height = legendRowsHeight(info.entries, title, theme, grid);
   return { ...info, width, height };
@@ -1474,9 +1524,13 @@ function legendGuides(
   theme: ResolvedTheme,
 ): LegendInfo {
   const showLegend = spec.showLegend !== false;
-  const { color, fill } = spec.aes;
+  const aes = scaleAes(spec);
+  const { color, fill } = aes;
   if (!showLegend || data.length === 0) return { entries: [], width: 0 };
-  if (!color && !fill) {
+  // A pattern no layer draws (points, lines) explains nothing: no guide,
+  // as ggplot2 leaves out guides of aesthetics no layer uses.
+  const pattern = spec.layers.some(l => PATTERN_GEOMS.has(l.geom.type)) ? spec.aes.pattern : undefined;
+  if (!color && !fill && !pattern) {
     const entries = layerLegendEntries(spec, data);
     return entries.length > 0
       ? { entries, width: 0, title: '', aes: 'layer' }
@@ -1486,23 +1540,56 @@ function legendGuides(
   // (ggplot2 merges guides with the same title and levels).
   const entriesOf = (scale: d3.ScaleOrdinal<string, string>): LegendEntry[] =>
     scale.domain().map(level => ({ label: level, color: scale(level) }));
+  // aes(pattern): on the field of another guide its keys take the
+  // patterns (one merged guide, as ggplot2 merges guides of one field);
+  // on a field of its own it gets its own guide.
+  const patternScale = pattern ? createPatternScale(data, pattern, spec.scales?.pattern) : undefined;
+  const look = pattern ? patternKeyLook(spec) : undefined;
+  const withPatterns = (entries: LegendEntry[], field: string | undefined): LegendEntry[] => {
+    if (!patternScale || !look || field !== pattern) return entries;
+    return entries.map(e => {
+      const type = patternScale(e.label);
+      return {
+        ...e,
+        ...(type !== 'none' && { pattern: resolvePatternFill(type, look.params, theme.ink) }),
+        ...(look.stroke && { stroke: look.stroke }),
+      };
+    });
+  };
+  const patternTitle = spec.fieldLabels?.pattern ?? pattern ?? '';
+  const ownPatternGuide = (): { title: string; entries: LegendEntry[] } | undefined => {
+    if (!patternScale || !look || !pattern) return undefined;
+    const entries = patternScale.domain().map(level => ({ label: level, color: look.keyFill }));
+    return { title: patternTitle, entries: withPatterns(entries, pattern) };
+  };
+
   // A Fill measure binds as the key 'fill'; its guide names the field the
   // author dragged in.
   const fillTitle = spec.fieldLabels?.fill ?? fill ?? '';
-  const colorScale = createColorScale(data, spec.aes, theme, spec.scales);
-  const fillScale = fill && fill !== color ? createFillScale(data, spec.aes, theme, spec.scales) : undefined;
+  const colorScale = color ? createColorScale(data, aes, theme, spec.scales) : undefined;
+  const fillScale = fill && fill !== color ? createFillScale(data, aes, theme, spec.scales) : undefined;
+  const patternGuide = pattern && pattern !== color && pattern !== fill ? ownPatternGuide() : undefined;
   if (colorScale && color) {
     // Same field in both: the marks take the fill scale's colours when it
     // has its own values, so the shared guide shows those.
     const shared = fill === color && spec.scales?.fill?.values
-      ? createFillScale(data, spec.aes, theme, spec.scales)
+      ? createFillScale(data, aes, theme, spec.scales)
       : undefined;
-    const entries = entriesOf(shared ?? colorScale);
-    const fillGuide = fillScale && fill ? { title: fillTitle, entries: entriesOf(fillScale) } : undefined;
-    return { entries, width: 0, title: color, aes: 'color', ...(fillGuide && { fill: fillGuide }) };
+    const entries = withPatterns(entriesOf(shared ?? colorScale), color);
+    const fillGuide = fillScale && fill ? { title: fillTitle, entries: withPatterns(entriesOf(fillScale), fill) } : undefined;
+    return {
+      entries, width: 0, title: color, aes: 'color',
+      ...(fillGuide && { fill: fillGuide }),
+      ...(patternGuide && { pattern: patternGuide }),
+    };
   }
-  const entries = entriesOf(fillScale!);
-  return { entries, width: 0, title: fillTitle, aes: 'fill' };
+  if (fillScale && fill) {
+    const entries = withPatterns(entriesOf(fillScale), fill);
+    return { entries, width: 0, title: fillTitle, aes: 'fill', ...(patternGuide && { pattern: patternGuide }) };
+  }
+  // Pattern alone.
+  const own = ownPatternGuide()!;
+  return { entries: own.entries, width: 0, title: own.title, aes: 'pattern' };
 }
 
 /**

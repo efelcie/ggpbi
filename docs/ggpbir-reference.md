@@ -32,6 +32,7 @@ example in this document and every visual in the demo report against it.
    - [Layer Objects](#layer-objects-layer1--layer6)
    - [Scale Objects](#scale-objects-scalex-scaley)
    - [Discrete Colour Scale Objects](#discrete-colour-scale-objects-scalecolor-scalefill)
+   - [Pattern Scale Object](#pattern-scale-object-scalepattern)
    - [Legend Object](#legend-object)
    - [Theme Object](#theme-object)
    - [Highlight Object](#highlight-object-gghighlight)
@@ -287,6 +288,7 @@ is a plain **Column** expression — no wrapper.
 | `y` | GroupingOrMeasure | 6 | `aes(y=)` | Y axis — multiple fields → one per layer |
 | `color` | Grouping | 1 | `aes(color=)` | Color grouping (creates legend) |
 | `fill` | GroupingOrMeasure | 1 | `aes(fill=)` | Bar fill by level (creates a fill legend). A column, or a measure that returns a text such as `"pos"` / `"neg"`; colours per level from `scaleFill.values`. With Color also bound, Color draws the bar outline |
+| `pattern` | GroupingOrMeasure | 1 | `aes(pattern=)` (ggpattern) | Fill pattern by level for bar and crossbar layers: stripes or crosshatch over the bar's own fill. A column, or a measure that returns a text such as `"AC"` / `"FC"`; patterns per level from `scalePattern.values`. The same field in Fill (or Color) gives one merged legend |
 | `size` | GroupingOrMeasure | 1 | `aes(size=)` | Point size (bubble charts). Binds as a measure or as a raw column — area-proportional, like ggplot2 `scale_size()` |
 | `tooltip` | GroupingOrMeasure | ∞ | tooltip | Extra tooltip fields |
 | `detail` | Grouping | 1 | detail identity | Row/item identity for one point per entity |
@@ -334,6 +336,7 @@ layers, scales, legend, theme, boxplot parameters.
     "scaleY": [{ "properties": { ... } }],
     "scaleColor": [{ "properties": { ... } }],
     "scaleFill": [{ "properties": { ... } }],
+    "scalePattern": [{ "properties": { ... } }],
     "legend": [{ "properties": { ... } }],
     "theme":  [{ "properties": { ... } }],
     "highlight": [{ "properties": { ... } }],
@@ -348,7 +351,7 @@ layers, scales, legend, theme, boxplot parameters.
 }
 ```
 
-These 20 names are the complete set — anything else under `objects` is
+These 21 names are the complete set — anything else under `objects` is
 rejected by the schema. Each object is an **array of one element** containing
 a `properties` map. Every property has a working default: an empty `objects`
 (or none at all) renders the auto-detected chart.
@@ -409,17 +412,21 @@ All six layers take the same properties.
 | `legendLabel` | text | `""` | any text, `{Field}` | yes | The layer's own legend key, ggplot2 `aes(colour = "Plan")`: with no Color or Fill field, every labelled layer gets a key in its colour (`fill`), with its key shape (line → line, bar → square, point → circle) and `lineStyle`. In layer order; the same label on two layers is one key; a layer with no data has no key. `{Field}` takes the label from a field in the Tooltips well (blank → no key). See [Legend from layer labels](#legend-from-layer-labels) |
 | `alpha` | number | `0.85` | 0–1 | yes | Transparency |
 | `size` | number | `4` | 1–40 | yes | Point size / line width / font size. The default `4` means "auto": each geom keeps its own default (point 4, line 2, text 12, pointrange 1) — any other value overrides it. On an **area** layer it draws the upper edge as a line of that width in the layer colour (ggplot2 `geom_area(colour =, linewidth =)`); `alpha` then thins only the fill |
-| `fill` | color | `""` (auto) | any color | yes | Override color (ignores aes.color) |
+| `fill` | color | `""` (auto) | any color | yes | The layer's colour. Set, it wins over the Color and Fill wells for this layer (ggplot2: a parameter overrides the aesthetic); empty = the mapping's colour, else the geom default |
 | `lineStyle` | enum | `solid` | see [Line Types](#line-types) | yes | Line dash pattern |
 | `position` | enum | `identity` | see [Position Types](#position-types) | yes | Position adjustment |
 | `orientation` | enum | `x` | `x`, `y` | yes | `x` = vertical, `y` = horizontal |
 | `shape` | enum | `circle` | see [Shapes](#shapes) | no | Point shape |
 | `pointFill` | color | `""` | any color | no | Fill for border shapes (21–25) |
-| `strokeWidth` | number | `0.5` | 0–10 | no | Stroke width |
+| `strokeWidth` | number | `0.5` | 0–10 | no | Point layers: outline width of shapes 21–25. Bar layers: outline width in `#333333` — a bar draws no outline unless the report sets `strokeWidth` (`0.5` included); a white plan bar needs one |
 | `just` | number | `0.5` | 0–1 | no | Bar alignment (0=left, 0.5=center, 1=right) |
 | `width` | number | `0.9` | 0.01–1 | no | Bar layers: bar width as a fraction of the band (ggplot2 `width`). With `position: 'nudge'`, narrower bars let one bar stand in front of a shifted one. Text layers with `position: 'dodge'`: the dodge width, ggplot2 `position_dodge(width =)` — the same as the bars' width, so each label stands over its bar |
 | `nudgeX` | number | `0` | any | no | `position: 'nudge'` (and text with `position: 'stack'` / `'fill'`, moved after stacking, `ggpp::position_stacknudge(x =)`): shift along x, ggplot2 `position_nudge(x =)`. Category axis: share of the distance between two categories (`0.08` = 8 %); numeric axis: data units; time axis: days; log/sqrt axes: transformed units |
 | `nudgeY` | number | `0` | any | no | `position: 'nudge'` only: shift along y in the same units; positive = up |
+| `patternAngle` | number | `45` | any | no | Bar and crossbar layers with a `pattern` field: stripe angle in degrees, counter-clockwise from horizontal (ggpattern `pattern_angle`) |
+| `patternSpacing` | number | `6` | ≥ 2 | no | Distance between stripe centres in **px** (ggpattern `pattern_spacing` counts in fractions of the panel) |
+| `patternDensity` | number | `0.35` | 0.05–1 | no | Stripe width as a fraction of the spacing (ggpattern `pattern_density`) |
+| `patternColour` | color | `""` | any color | no | Stripe colour (ggpattern `pattern_colour`); empty = the theme ink |
 | `stackVjust` | number | `1` | 0–1 | no | Text layers with `position: 'stack'` or `'fill'`: where a label sits in its bar segment, ggplot2 `position_stack(vjust =)` / `position_fill(vjust =)` — `0` the lower edge, `0.5` the middle, `1` the upper edge. A parameter of the position, apart from the text's own `vjust`. Pane: *Place in segment* |
 | `jitterWidth` | number | `0.4` | 0–2 | no | Jitter width (fraction of bandwidth) |
 | `jitterHeight` | number | `0` | 0–2 | no | Jitter height; fraction of bandwidth when Y is categorical |
@@ -491,9 +498,34 @@ for the field in the Color or Fill well.
 
 Bars take the Fill colour inside; with a Color field as well, the Color
 scale draws the outline, as in ggplot2 where `colour` is always the
-outline. Without a Fill field, Color fills the bars as before. The Fill
-field wins over the layer's own `fill` colour, as the Color field does
-on bars. `lastFill` still recolours the last bar afterwards.
+outline. Without a Fill field, Color fills the bars as before. A colour
+set on the layer (its `fill` property) wins over both fields, as a
+ggplot2 parameter overrides the aesthetic — `geom_col(fill = "grey")`.
+`lastFill` still recolours the last bar afterwards.
+
+---
+
+### Pattern Scale Object (`scalePattern`)
+
+ggpattern's `scale_pattern_manual(values =)` for the field in the Pattern
+well. Patterns: `none`, `stripe`, `crosshatch`.
+
+| Property | Type | Default | Values | Description |
+|----------|------|---------|--------|-------------|
+| `values` | text | `""` | `FC = stripe, PL = none`, or `none, stripe` | Pattern per level. Named entries pick by level name, unnamed ones by level order. Levels without a pattern, and unknown pattern names, are drawn plain. Same text rules as `scaleFill.values`. Empty = `none`, `stripe`, `crosshatch` in level order, then again — the first level stays plain |
+
+```json
+"scalePattern": [{ "properties": {
+  "values": { "expr": { "Literal": { "Value": "'FC = stripe'" } } }
+} }]
+```
+
+The stripes are drawn over the bar's own fill, which stays the
+background: a forecast bar is `FC = #FFFFFF` in `scaleFill` plus
+`FC = stripe` here. Bar (`bar`) and crossbar layers draw patterns; other
+geoms ignore the field, and without such a layer there is no pattern
+legend. Stripe angle, spacing, width and colour are layer properties
+(`patternAngle`, `patternSpacing`, `patternDensity`, `patternColour`).
 
 ---
 
@@ -512,7 +544,11 @@ on bars. `lastFill` still recolours the last bar afterwards.
 
 The legend appears automatically when the `color` or `fill` aesthetic is
 mapped. A Fill field other than the Color field gets its own guide below
-the Color guide; the same field in both shares one guide.
+the Color guide; the same field in both shares one guide. A Pattern
+field on the same field as Color or Fill adds its patterns to that
+guide's keys; a Pattern field of its own gets a guide below the others
+(right-hand legend only — `top`, `bottom`, `left` and `inside` show the
+first guide).
 
 Without a Color or Fill field, layers with a `legendLabel` make the
 legend instead — see [Legend from layer labels](#legend-from-layer-labels).
@@ -620,6 +656,11 @@ The report-theme style preset *Business charts* in
 How a click shows what is selected. The selected marks always keep their
 own look; only the others change, and nothing is added to the chart — no
 outline, no marker.
+
+The same look shows a selection made in another visual on the page (Edit
+interactions → Highlight): the unselected part of each mark fades or turns
+grey, and the selected share is drawn solid over it. See
+[Selections from other visuals](guide.md#selections-from-other-visuals).
 
 | Property | Type | Default | Values | Description |
 |----------|------|---------|--------|-------------|
@@ -887,7 +928,7 @@ the service drops it, see [Value Encoding](#value-encoding).
 
 - Every object under `objects` is an **array of exactly one element** with a
   `properties` map inside. `"layer1": { … }` (no array) is invalid.
-- The 20 object names and their property names are a **closed set** — a typo
+- The 21 object names and their property names are a **closed set** — a typo
   like `layer1.colour` or `boxplott` is not an error Power BI reports; the
   property is simply ignored. This is why validating against
   [`ggpbir.schema.json`](ggpbir.schema.json) matters: the schema sets
@@ -1139,6 +1180,41 @@ later layer draws on top.
 text layer, below). On a category axis
 `0.08` is 8 % of the distance between two categories; on a time axis it
 is days (`nudgeX: 3` for monthly bars).
+
+### Actual, plan and forecast (fill + pattern)
+
+Business-chart notation (IBCS): actual solid, plan outlined, forecast
+hatched. A long table with one row per month and scenario — the plan in
+one column, actual or forecast in another — the scenario column in
+**both** Fill and Pattern, and two nudged bar layers:
+
+```json
+"pattern": { "projections": [ {
+  "field": { "Column": { "Expression": { "SourceRef": { "Entity": "salesScenarios" } }, "Property": "scenario" } },
+  "queryRef": "salesScenarios.scenario", "nativeQueryRef": "scenario"
+} ] }
+```
+
+```json
+"layer1": [{ "properties": {
+  "type":        { "expr": { "Literal": { "Value": "'bar'" } } },
+  "width":       { "expr": { "Literal": { "Value": "0.55D" } } },
+  "position":    { "expr": { "Literal": { "Value": "'nudge'" } } },
+  "nudgeX":      { "expr": { "Literal": { "Value": "-0.08D" } } },
+  "strokeWidth": { "expr": { "Literal": { "Value": "1D" } } }
+} }],
+"scaleFill": [{ "properties": {
+  "values": { "expr": { "Literal": { "Value": "'AC = #404040, PL = #FFFFFF, FC = #FFFFFF'" } } }
+} }],
+"scalePattern": [{ "properties": {
+  "values": { "expr": { "Literal": { "Value": "'FC = stripe'" } } }
+} }]
+```
+
+`layer2` is the same with `yField: 'y2'` and `nudgeX: 0.08D`. Each layer
+draws the rows where its own value is present, so the plan layer draws
+only PL rows. ggplot2 (ggpattern):
+`geom_col_pattern(aes(pattern = scenario)) + scale_pattern_manual(values = c(FC = "stripe"))`.
 
 ### Labels in stacked segments
 
@@ -2465,6 +2541,9 @@ The simplest valid ggpbi visual — only required fields, everything else auto:
 | `fill` well | `aes(fill =)` | Bar fill by level |
 | `scaleColor.values` | `scale_colour_manual(values =)` | Named: `c(pos = "#2E7D32")`; by order: `c("#2E7D32", "#C62828")` |
 | `scaleFill.values` | `scale_fill_manual(values =)` | Same form; unnamed levels are grey50 (`na.value`) |
+| `pattern` well | `aes(pattern =)` (ggpattern) | Bar and crossbar pattern by level; R code view writes `geom_col_pattern()` |
+| `scalePattern.values` | `scale_pattern_manual(values =)` (ggpattern) | `c(FC = "stripe", AC = "none")`; `none`, `stripe`, `crosshatch` |
+| `layer1.patternAngle` / `patternSpacing` / `patternDensity` / `patternColour` | `pattern_angle`, `pattern_spacing`, `pattern_density`, `pattern_colour` | Spacing in px here, a fraction of the panel in ggpattern — the R code view writes the px value |
 | `layer1.selectedFill` | — (interactive; like `gghighlight()` on the selected rows) | The selected bars' colour, nothing fades |
 
 ---

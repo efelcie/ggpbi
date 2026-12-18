@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { PointrangeGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { LineNode, PathNode, NodeStyle, MarkValueText } from '../scene-types';
-import { bandOffset, getShapeInfo, GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT } from './util';
+import { bandOffset, getShapeInfo, GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT, markColour } from './util';
 
 // ---------------------------------------------------------------------------
 // Pointrange Scene Builder — pure geometry computation, no DOM
@@ -50,9 +50,7 @@ export function pointrangeToScene(
     const cy = yScale(d.y) + yOff;
     if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;
 
-    const color = d.color !== undefined && colorScale
-      ? colorScale(String(d.color))
-      : defaultColor;
+    const color = markColour(config.color, d.color, colorScale, defaultColor);
     const opacity = d.alpha ?? defaultAlpha;
 
     // Range line: vertical (ymin/ymax) or horizontal (xmin/xmax).

@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import type { SmoothGeomConfig } from '../types';
 import type { BoundPoint } from '../bind-data';
 import type { PathNode, NodeStyle, SceneNode } from '../scene-types';
-import { sortByX, groupByColor, bandOffset, linetypeToDasharray, filterNA } from './util';
+import { sortByX, groupByColor, bandOffset, linetypeToDasharray, filterNA, markColour } from './util';
 import { STAT_SMOOTH_YMIN, STAT_SMOOTH_YMAX } from '../stats';
 import { HIT_WIDTH } from '../scene-types';
 
@@ -127,7 +127,7 @@ export function smoothToScene(
   const groups = groupByColor(smoothPoints);
   if (groups) {
     groups.forEach((groupPoints, key) => {
-      const color = colorScale ? colorScale(String(key)) : defaultColor;
+      const color = markColour(config.color, key, colorScale, defaultColor);
       result.push(...buildGroup(groupPoints, color));
     });
   } else {

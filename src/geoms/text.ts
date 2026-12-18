@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { TextGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { TextNode, LineNode, NodeStyle, PanelSharedState } from '../scene-types';
-import { bandOffset, continuousBandPx, filterNA, PLAIN_VALUE_TEXT } from './util';
+import { bandOffset, continuousBandPx, filterNA, PLAIN_VALUE_TEXT, markColour } from './util';
 import type { PositionedPoint } from '../position';
 
 /**
@@ -228,9 +228,7 @@ export function textToScene(
   // A colour set on the layer wins over a Color mapping, as a ggplot2
   // parameter (geom_text(colour = "grey20")) overrides the aesthetic —
   // series names in ink while the values in the segments map their colour.
-  const colorOf = (d: BoundPoint): string => config.color === undefined && d.color !== undefined && colorScale
-    ? colorScale(String(d.color))
-    : defaultColor;
+  const colorOf = (d: BoundPoint): string => markColour(config.color, d.color, colorScale, defaultColor);
   const defaultSize = config.size ?? 12;
   const configAnchor = config.textAnchor ?? 'middle';
   const angle = config.angle ?? 0;

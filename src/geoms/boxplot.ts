@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { BoxplotGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { SceneNode, GroupNode, MarkValueText } from '../scene-types';
-import { linetypeToDasharray, getShapeInfo, continuousBandPx, PLAIN_VALUE_TEXT } from './util';
+import { linetypeToDasharray, getShapeInfo, continuousBandPx, PLAIN_VALUE_TEXT, markColour } from './util';
 import { computeBoxplotStats } from '../stats';
 import type { BoxplotStats } from '../stats';
 
@@ -190,8 +190,7 @@ export function boxplotToScene(
   };
 
   const fillFor = (d: BoxplotStats): string => {
-    if (d.color != null && colorScale) return colorScale(String(d.color));
-    return defaultFill;
+    return markColour(config.color, d.color, colorScale, defaultFill);
   };
 
   const outlierFillFor = (): string => {

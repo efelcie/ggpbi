@@ -71,6 +71,7 @@ Power BI settings. The data is invented.
 
 | You want to show | Sample | The piece that does it |
 |---|---|---|
+| Actual, plan and forecast | [Actual, plan and forecast](gallery.md#actual-plan-and-forecast-scale_pattern_manual) | Scenario in **Fill** and **Pattern**: actual solid, plan outlined, forecast hatched |
 | Actual in front of the previous year | [Actual in front of previous year](gallery.md#actual-in-front-of-previous-year-width--position_nudge) | Two bar layers, one nudged |
 | A variance, good or bad | [Variance coloured by sign](gallery.md#variance-coloured-by-sign-scale_fill_manual) | A sign field in **Fill**, colours in **Fill scale** |
 | How one total becomes the next | [Waterfall](gallery.md#waterfall-from-yminymax-geom_crossbar) | Crossbars from start to end |
@@ -82,11 +83,12 @@ Power BI settings. The data is invented.
 ## What it does not do
 
 - **It does not know your scenarios.** Which field says actual, plan or
-  forecast, and which colour means good, you set in Fill and Fill scale.
+  forecast, and which colour means good, you set in Fill, Pattern and
+  their scales.
 - **It does not check a report.** Wording, page layout and the choice of
   chart stay with the author.
-- **Not available yet:** hatched bars for a forecast, chart titles,
-  year separators on a month axis, difference markers and trend arrows.
+- **Not available yet:** chart titles, year separators on a month axis,
+  difference markers and trend arrows.
 
 ## Sources and wording
 

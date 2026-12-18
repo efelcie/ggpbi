@@ -11,11 +11,17 @@
 import * as d3 from 'd3';
 import type { GeomConfig, LinetypeType } from './types';
 import type { ResolvedTheme } from './theme';
+import type { PatternFill } from './scene-types';
+import { ensurePattern } from './scene-renderer';
 import { linetypeToDasharray } from './geoms/util';
 
 export interface LegendEntry {
   label: string;
   color: string;
+  /** aes(pattern): the key draws this pattern over `color`. */
+  pattern?: PatternFill;
+  /** Key outline (square keys), the bar layer's outline — a white key needs it. */
+  stroke?: string;
   /**
    * This entry's own key shape — a legend built from layer labels, where
    * every key follows its own layer's geom. Default: the guide's shape.
@@ -365,11 +371,11 @@ export interface LegendRenderOptions {
    */
   offsetY?: number;
   /**
-   * The aesthetic it explains; 'fill' guides always use square keys — a
-   * fill is an area. 'layer': keys from layer labels, each with its own
-   * shape and line type, and no field behind them to select by.
+   * The aesthetic it explains; 'fill' and 'pattern' guides always use
+   * square keys — a fill is an area. 'layer': keys from layer labels, each
+   * with its own shape and line type, and no field behind them to select by.
    */
-  aes?: 'color' | 'fill' | 'layer';
+  aes?: 'color' | 'fill' | 'pattern' | 'layer';
   /** guide_legend(nrow, ncol, byrow): the keys in a grid. */
   grid?: LegendGridOptions;
 }
@@ -394,7 +400,10 @@ export function renderLegend(
   innerWidth: number,
   options: LegendRenderOptions = {},
 ): number {
-  const keyShape: KeyShape = options.aes === 'fill' ? 'square' : geomToKeyShape(geoms);
+  const keyShape: KeyShape = options.aes === 'fill' || options.aes === 'pattern'
+    || entries.some(e => e.pattern)
+    ? 'square'
+    : geomToKeyShape(geoms);
   const keySize = theme.legendTextSize;
   const rowHeight = keySize * 1.8;
   const keyPad = keySize * 0.5;
@@ -466,13 +475,19 @@ export function renderLegend(
       const dash = linetypeToDasharray(entry.linetype);
       if (dash) key.attr('stroke-dasharray', dash.split(' ').map(v => Number(v) / 2).join(' '));
     } else {
-      entryG.append('rect')
+      const key = entryG.append('rect')
         .attr('x', x)
         .attr('y', y)
         .attr('width', keySize)
         .attr('height', keySize)
         .attr('fill', entry.color)
         .attr('rx', 2);
+      // The same <pattern> the marks use, so key and bar read alike.
+      if (entry.pattern) {
+        key.attr('fill', `url(#${ensurePattern(legendG, entry.pattern, entry.color)})`)
+          .attr('data-pattern', entry.pattern.type);
+      }
+      if (entry.stroke) key.attr('stroke', entry.stroke).attr('stroke-width', 1);
     }
 
     // Label

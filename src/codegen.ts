@@ -29,7 +29,7 @@ export type CodeFieldLabels = Partial<Record<keyof AesMapping | 'facetCol' | 'fa
 
 /** Aesthetics worth naming, in the order ggplot2 users write them. */
 export const AES_ORDER: Array<keyof AesMapping> = [
-  'x', 'y', 'color', 'fill', 'size', 'shape', 'alpha', 'group',
+  'x', 'y', 'color', 'fill', 'pattern', 'size', 'shape', 'alpha', 'group',
   'label', 'facetCol', 'facetRow', 'xend', 'yend', 'xmin', 'xmax', 'ymin', 'ymax',
 ];
 
@@ -172,8 +172,8 @@ export function specToCode(spec: PlotSpec, labels: CodeFieldLabels = {}): string
     const opts = scaleOptions(spec.scales?.[axis]);
     if (opts) scaleParts.push(`${axis}: ${opts}`);
   }
-  // Discrete colour scales: only manual values say something.
-  for (const key of ['color', 'fill'] as const) {
+  // Discrete colour and pattern scales: only manual values say something.
+  for (const key of ['color', 'fill', 'pattern'] as const) {
     const cfg = spec.scales?.[key];
     if (cfg && typeof cfg === 'object' && cfg.values) {
       scaleParts.push(`${key}: ${objectLiteral({ values: cfg.values } as Record<string, unknown>)}`);
