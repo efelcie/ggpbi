@@ -2,7 +2,8 @@ import * as d3 from 'd3';
 import { TextGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { TextNode, LineNode, NodeStyle, PanelSharedState } from '../scene-types';
-import { bandOffset, filterNA, PLAIN_VALUE_TEXT } from './util';
+import { bandOffset, continuousBandPx, filterNA, PLAIN_VALUE_TEXT } from './util';
+import type { PositionedPoint } from '../position';
 
 /**
  * Render a labelTemplate: '{label} {x:.1%}' → "Swift 8.5%". Placeholders
@@ -22,6 +23,38 @@ export function renderLabelTemplate(template: string, d: BoundPoint): string {
     }
     return String(v);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Justification — ggplot2 hjust / vjust as SVG anchors
+// ---------------------------------------------------------------------------
+
+/** Average glyph width in em, the estimate behind check_overlap and odd hjust values. */
+const GLYPH_EM = 0.6;
+
+/**
+ * ggplot2's numeric `hjust` as an SVG text anchor plus a shift: 0, 0.5 and
+ * 1 are the anchors start, middle and end, exactly. Any other value takes
+ * the nearest of them and moves the text by the rest times its width —
+ * an estimate (0.6 em per character), because a scene is built without
+ * a DOM to measure in.
+ */
+export function hjustAnchor(
+  hjust: number,
+  estimatedWidth: number,
+): { textAnchor: 'start' | 'middle' | 'end'; dx: number } {
+  const nearest = hjust <= 0.25 ? 0 : hjust < 0.75 ? 0.5 : 1;
+  const textAnchor = nearest === 0 ? 'start' : nearest === 0.5 ? 'middle' : 'end';
+  const rest = hjust - nearest;
+  return { textAnchor, dx: rest === 0 ? 0 : -rest * estimatedWidth };
+}
+
+/**
+ * ggplot2's numeric `vjust` as a baseline shift: 0 puts the text's bottom
+ * on the position, 0.5 its middle (the default 0.35 em), 1 its top.
+ */
+export function vjustDy(vjust: number): string {
+  return `${Math.round(vjust * 0.7 * 1000) / 1000}em`;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +164,42 @@ function boxEntryPoint(b: RepelBox): { x: number; y: number } {
 }
 
 // ---------------------------------------------------------------------------
+// position_dodge — labels over their dodged bars
+// ---------------------------------------------------------------------------
+
+/**
+ * The pixel shift of each label of a dodged text layer: the centre of its
+ * group's slot, laid out exactly like dodged bars — `width` (default 0.9,
+ * the bars' default) of the category step shared by the groups, dodge2
+ * with the bars' gap between slots. ggplot2 `position_dodge(width = 0.9)`.
+ * The categories are on the band axis (x unless only y is a band).
+ */
+function dodgeOffsetPx(
+  points: BoundPoint[],
+  xScale: any,
+  yScale: any,
+  config: TextGeomConfig,
+): { axis?: 'x' | 'y'; offset: (d: BoundPoint) => number } {
+  const none = { offset: () => 0 };
+  if (config.position !== 'dodge' && config.position !== 'dodge2') return none;
+  const sample = points[0] as PositionedPoint | undefined;
+  const n = sample?._dodgeN ?? 1;
+  const axis: 'x' | 'y' = typeof xScale.bandwidth !== 'function' && typeof yScale.bandwidth === 'function'
+    ? 'y' : 'x';
+  const scale = axis === 'x' ? xScale : yScale;
+  const band = typeof scale.bandwidth === 'function'
+    ? scale.bandwidth()
+    : continuousBandPx(points.map(d => Number(scale(axis === 'x' ? d.x : d.y))), 20);
+  const total = band * (config.width ?? 0.9);
+  const gap = sample?._dodgePadded ? total / n * 0.1 : 0;
+  const slot = (total - gap * (n - 1)) / n;
+  return {
+    axis,
+    offset: (d) => -total / 2 + ((d as PositionedPoint)._dodgeIndex ?? 0) * (slot + gap) + slot / 2,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Text Scene Builder — pure geometry computation, no DOM
 // ---------------------------------------------------------------------------
 
@@ -156,6 +225,12 @@ export function textToScene(
   if (textPoints.length === 0) return [];
 
   const defaultColor = config.color ?? '#333333';
+  // A colour set on the layer wins over a Color mapping, as a ggplot2
+  // parameter (geom_text(colour = "grey20")) overrides the aesthetic —
+  // series names in ink while the values in the segments map their colour.
+  const colorOf = (d: BoundPoint): string => config.color === undefined && d.color !== undefined && colorScale
+    ? colorScale(String(d.color))
+    : defaultColor;
   const defaultSize = config.size ?? 12;
   const configAnchor = config.textAnchor ?? 'middle';
   const angle = config.angle ?? 0;
@@ -166,9 +241,16 @@ export function textToScene(
   const xBandOffset = bandOffset(xScale);
   const yBandOffset = bandOffset(yScale);
   const hasExplicitLabel = textPoints.some(p => Object.prototype.hasOwnProperty.call(p, 'label'));
+  // A stacked label stands at its segment; without a label aesthetic it
+  // still reads the value it stacked (ggplot2 needs aes(label =) anyway).
+  const unstacked = (d: BoundPoint): BoundPoint => {
+    const axis = (d as PositionedPoint)._stackAxis;
+    return axis ? { ...d, [axis]: (d as PositionedPoint)._value } : d;
+  };
   const labelOf = (d: BoundPoint): string => config.labelTemplate
-    ? renderLabelTemplate(config.labelTemplate, d)
-    : String(d.label ?? d.y ?? '');
+    ? renderLabelTemplate(config.labelTemplate, unstacked(d))
+    : String(d.label ?? unstacked(d).y ?? '');
+  const dodge = dodgeOffsetPx(textPoints, xScale, yScale, config);
 
   // check_overlap bookkeeping: estimated label boxes already drawn.
   // Text measurement is estimation-based (like the axis-label logic) —
@@ -245,9 +327,7 @@ export function textToScene(
     }
     for (const b of boxes) {
       if (b.hidden) continue;
-      const fill = (b.d.color !== undefined && colorScale)
-        ? colorScale(String(b.d.color))
-        : defaultColor;
+      const fill = colorOf(b.d);
       out.push({
         type: 'text',
         class: 'ggpbi-text',
@@ -272,23 +352,34 @@ export function textToScene(
   for (const d of textPoints) {
     if (hasExplicitLabel && (d.label == null || d.label === '')) continue;
 
-    const xPos = xScale(d.x) + xBandOffset;
-    const yPos = yScale(d.y) + yBandOffset;
+    const xPos = xScale(d.x) + xBandOffset + (dodge.axis === 'x' ? dodge.offset(d) : 0);
+    const yPos = yScale(d.y) + yBandOffset + (dodge.axis === 'y' ? dodge.offset(d) : 0);
+
+    const fontSize = d.size ?? defaultSize;
+    const label = labelOf(d);
+    const estimatedWidth = label.length * fontSize * GLYPH_EM;
 
     // Inward justification (ggplot2 hjust/vjust = "inward"): edge labels
     // extend toward the panel centre, so text never leaves the panel.
-    const textAnchor = config.hjust === 'inward'
-      ? (xPos < innerWidth / 2 ? 'start' : 'end')
-      : configAnchor;
+    // A numeric hjust (ggplot2 hjust = 1) anchors the text's start, centre
+    // or end on the position.
+    let textAnchor: string = configAnchor;
+    let dx = 0;
+    if (config.hjust === 'inward') {
+      textAnchor = xPos < innerWidth / 2 ? 'start' : 'end';
+    } else if (typeof config.hjust === 'number' && Number.isFinite(config.hjust)) {
+      ({ textAnchor, dx } = hjustAnchor(config.hjust, estimatedWidth));
+    }
     const dy = config.vjust === 'inward'
       ? (yPos < innerHeight / 2 ? '1.1em' : '-0.5em')
-      : configDy;
+      : typeof config.vjust === 'number' && Number.isFinite(config.vjust)
+        ? vjustDy(config.vjust)
+        : configDy;
 
     if (config.checkOverlap) {
-      const fontSize = d.size ?? defaultSize;
-      const label = labelOf(d);
-      const w = label.length * fontSize * 0.6;
-      const x0 = textAnchor === 'start' ? xPos : textAnchor === 'end' ? xPos - w : xPos - w / 2;
+      const w = estimatedWidth;
+      const anchorX = xPos + dx;
+      const x0 = textAnchor === 'start' ? anchorX : textAnchor === 'end' ? anchorX - w : anchorX - w / 2;
       const cy = yPos + emOf(dy) * fontSize;
       const box = { x0, x1: x0 + w, y0: cy - fontSize * 0.8, y1: cy + fontSize * 0.2 };
       const pad = 1;
@@ -299,14 +390,14 @@ export function textToScene(
       occupied.push(box);
     }
 
-    const fill = (d.color !== undefined && colorScale)
-      ? colorScale(String(d.color))
-      : defaultColor;
+    const fill = colorOf(d);
 
     const style: NodeStyle = { fill };
 
-    const xVal = valueText.x(d.x);
-    const yVal = valueText.y(d.y);
+    // A stacked label reads the value it stacked, not its stack position.
+    const raw = unstacked(d);
+    const xVal = valueText.x(raw.x);
+    const yVal = valueText.y(raw.y);
 
     const node: TextNode = {
       type: 'text',
@@ -314,10 +405,11 @@ export function textToScene(
       select: 'row',
       x: xPos,
       y: yPos,
-      text: labelOf(d),
+      text: label,
       textAnchor,
+      ...(dx !== 0 && { dx }),
       dy,
-      fontSize: d.size ?? defaultSize,
+      fontSize,
       fontFamily,
       style,
       aria: { role: 'listitem', tabindex: '0', label: `${xVal}: ${yVal}` },

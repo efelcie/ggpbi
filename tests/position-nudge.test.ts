@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as d3 from 'd3';
 import { ggpbi } from '../src/index';
-import { computePosition, nudgeOffsetPx, nudgeExtentPx } from '../src/position';
+import { computePosition, nudgeOffsetPx } from '../src/position';
 import { parseR } from '../src/r-parse';
 import { specToR } from '../src/r-codegen';
 import type { PlotSpec } from '../src/types';
@@ -59,17 +59,6 @@ describe('nudgeOffsetPx — position_nudge in pixels', () => {
     expect(nudgeOffsetPx(log, 0.5)).toBeCloseTo(50, 9);
     const sqrt = d3.scaleSqrt().domain([0, 100]).range([0, 100]);
     expect(nudgeOffsetPx(sqrt, 1)).toBeCloseTo(10, 9);
-  });
-});
-
-describe('nudgeExtentPx — room a nudged layer needs', () => {
-  it('is the nudge over the data extent, scaled to the panel', () => {
-    expect(nudgeExtentPx([0, 5, 10], 'linear', 1, 100)).toBeCloseTo(10, 9);
-    expect(nudgeExtentPx([0, 5, 10], 'linear', -1, 100)).toBeCloseTo(10, 9);
-  });
-  it('is zero when there is nothing to measure', () => {
-    expect(nudgeExtentPx([5], 'linear', 1, 100)).toBe(0);
-    expect(nudgeExtentPx([0, 10], 'linear', 0, 100)).toBe(0);
   });
 });
 

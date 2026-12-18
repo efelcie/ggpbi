@@ -43,6 +43,14 @@ export interface AesMapping {
   ymin?: string;
   /** Range upper y (geom_pointrange). */
   ymax?: string;
+  /**
+   * Vertical reference line position (ggplot2 `aes(xintercept =)`), on a
+   * `vline` layer: one line per row with a value, split by facets like any
+   * layer. Trains the x scale.
+   */
+  xintercept?: string;
+  /** Horizontal reference line position (ggplot2 `aes(yintercept =)`), on an `hline` layer. Trains the y scale. */
+  yintercept?: string;
   /** Facet row variable */
   facetRow?: string;
   /** Facet column variable */
@@ -135,9 +143,22 @@ export interface AxisScaleConfig {
   showLabels?: boolean;
   /**
    * Which side the axis sits on — ggplot2's `position`. Y: 'left' (default)
-   * or 'right'.
+   * or 'right'. X: 'bottom' (default) or 'top' — the column headers of a
+   * table, `scale_x_discrete(position = "top")`. The axis title goes with
+   * the axis; with facets the axis is drawn outside the strips of the top
+   * panel row.
    */
-  position?: 'left' | 'right';
+  position?: 'left' | 'right' | 'top' | 'bottom';
+  /**
+   * Discrete axes: the levels in reverse order — ggplot2's
+   * `scale_y_discrete(limits = rev)`. Levels come in data order (in Power
+   * BI: the order the host sorts them), and a discrete y axis puts the
+   * first at the bottom, as ggplot2 does; reversed, the first level is at
+   * the top and a table reads top to bottom. Only the axis order changes:
+   * dodge and stack order inside a band, colours and the legend stay.
+   * Ignored on continuous axes. Default false.
+   */
+  reverse?: boolean;
   /**
    * X axis only: how far the scale reaches past the data — ggplot2's
    * `expand`. See {@link AxisExpand}. Default 'auto'.
@@ -197,6 +218,8 @@ export type GeomType = 'point' | 'line' | 'bar' | 'col' | 'area' | 'text' | 'box
 /**
  * Position adjustment (ggplot2 `position_*()`). 'nudge' shifts every mark
  * of the layer by `nudgeX` / `nudgeY` — `position_nudge(x =, y =)`.
+ * On a text layer 'stack' / 'fill' put each label in its bar segment
+ * (`stackVjust`) and 'dodge' over its dodged bar (`width`).
  */
 export type PositionType = 'identity' | 'stack' | 'dodge' | 'dodge2' | 'fill' | 'jitter' | 'nudge';
 
@@ -257,6 +280,14 @@ export interface BaseGeomConfig {
   nudgeX?: number;
   /** `position: 'nudge'`: shift along y, in the same units as `nudgeX`. Default 0. */
   nudgeY?: number;
+  /**
+   * `position: 'stack'` or `'fill'` on a text layer: where in its segment
+   * a label sits, ggplot2 `position_stack(vjust =)` / `position_fill(vjust
+   * =)` — 0 the lower edge, 0.5 the middle, 1 the upper edge (default).
+   * A position parameter, not the text's own `vjust` (which justifies the
+   * text on that point). Bars draw whole segments and ignore it.
+   */
+  stackVjust?: number;
   /** Outline/border colour (ggplot2 `colour`). */
   stroke?: string;
   /** Outline/border width in px (ggplot2 `linewidth`/`stroke`). */
@@ -405,17 +436,27 @@ export interface TextGeomConfig extends BaseGeomConfig {
   fontFamily?: string;
   dy?: string;
   /**
-   * Horizontal justification (ggplot2 `hjust = "inward"`): labels left of
-   * the panel centre anchor at their start, labels right of it at their
-   * end — text never protrudes past the panel sides. Overrides textAnchor.
+   * Horizontal justification, ggplot2 `hjust`. A number says which point
+   * of the text sits on the position: 0 = its start (text runs right of
+   * it), 0.5 = its centre, 1 = its end (right-aligned). 0, 0.5 and 1 are
+   * exact SVG anchors; other values (`-0.1`, `1.2`) take the nearest of
+   * them and shift by the rest of the text width, which is estimated (0.6
+   * em per character), so they are close, not exact.
+   * `'inward'` (ggplot2 `hjust = "inward"`): labels left of the panel
+   * centre anchor at their start, labels right of it at their end — text
+   * never protrudes past the panel sides. Overrides textAnchor.
    */
-  hjust?: 'inward';
+  hjust?: 'inward' | number;
   /**
-   * Vertical justification (ggplot2 `vjust = "inward"`): labels in the
-   * upper half go below their point, lower half above — text never
-   * protrudes past the panel top/bottom. Overrides dy.
+   * Vertical justification, ggplot2 `vjust`: 0 = the text's bottom on the
+   * position (text above it), 0.5 = its middle, 1 = its top (text below
+   * it); `-0.5` lifts the text half its height above. A number moves the
+   * baseline by 0.7 em × vjust (0.5 is the default 0.35 em).
+   * `'inward'` (ggplot2 `vjust = "inward"`): labels in the upper half go
+   * below their point, lower half above — text never protrudes past the
+   * panel top/bottom. Overrides dy.
    */
-  vjust?: 'inward';
+  vjust?: 'inward' | number;
   /**
    * Hide labels that would overlap an earlier label (ggplot2
    * `check_overlap`). First label in data order wins. Default: false.
@@ -576,25 +617,34 @@ export interface ViolinGeomConfig extends BaseGeomConfig {
 /**
  * Horizontal reference line(s). Matches ggplot2 geom_hline().
  *
- * Drawn across the full panel width at fixed data-space y position(s).
- * Does not affect scale training; lines outside the y domain are clipped.
+ * Drawn across the full panel width. Two forms, as in ggplot2:
+ * - fixed `yintercept` here: the same line(s) in every panel. Does not
+ *   affect scale training (ggplot2 does train on it — kept so saved
+ *   charts do not change); lines outside the y domain are clipped.
+ * - the aesthetic, `aes: { yintercept: 'field' }` on the layer: one line
+ *   per row with a value (identical lines drawn once, like ggplot2's
+ *   `unique()`), split by facets, and the field trains the y scale.
+ * A fixed `yintercept` wins over the aesthetic (ggplot2 ignores the
+ * mapping then).
  */
 export interface HlineGeomConfig extends BaseGeomConfig {
   type: 'hline';
   /** Data-space y position(s) of the line(s) (ggplot2 `yintercept`). */
-  yintercept: number | number[];
+  yintercept?: number | number[];
 }
 
 /**
  * Vertical reference line(s). Matches ggplot2 geom_vline().
  *
- * Drawn across the full panel height at fixed data-space x position(s).
+ * Drawn across the full panel height; the two forms of `HlineGeomConfig`
+ * — fixed `xintercept` (every panel, no scale training) or the
+ * aesthetic `aes: { xintercept: 'field' }` (per row and facet, trains x).
  * Accepts Date values on time axes.
  */
 export interface VlineGeomConfig extends BaseGeomConfig {
   type: 'vline';
   /** Data-space x position(s) of the line(s) (ggplot2 `xintercept`). */
-  xintercept: number | Date | Array<number | Date>;
+  xintercept?: number | Date | Array<number | Date>;
 }
 
 /**
@@ -825,6 +875,15 @@ export interface FacetConfig {
    * `ggh4x::force_panelsizes(rows = c(4, 1))`. Default: equal rows.
    */
   heights?: number[];
+
+  /**
+   * Relative widths of the panel columns, e.g. `[1, 1, 1, 3]`: the last
+   * column three times as wide as each of the others. Recycled when
+   * shorter than the number of columns; the R equivalent is
+   * `ggh4x::force_panelsizes(cols = c(1, 1, 1, 3))`. Works for
+   * facet_grid columns and facet_wrap's grid alike. Default: equal columns.
+   */
+  widths?: number[];
 
   /**
    * Draw the strip labels above (and beside) the panels. Default true;

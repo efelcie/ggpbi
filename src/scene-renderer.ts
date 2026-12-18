@@ -212,6 +212,7 @@ function renderNode(
         .attr('y', node.y)
         .text(node.text);
       if (node.textAnchor) el.attr('text-anchor', node.textAnchor);
+      if (node.dx) el.attr('dx', node.dx);
       if (node.dy) el.attr('dy', node.dy);
       if (node.fontSize != null) el.attr('font-size', node.fontSize);
       if (node.fontFamily) el.attr('font-family', node.fontFamily);

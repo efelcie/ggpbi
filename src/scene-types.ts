@@ -123,6 +123,8 @@ export interface TextNode extends BaseNode {
   y: number;
   text: string;
   textAnchor?: string;
+  /** Horizontal shift in px along the text direction (SVG `dx`). */
+  dx?: number;
   dy?: string;
   fontSize?: number;
   fontFamily?: string;

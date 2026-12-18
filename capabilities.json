@@ -5,7 +5,7 @@
       "kind": "GroupingOrMeasure",
       "displayName": "X",
       "displayNameKey": "Visual_X",
-      "description": "X axis (category or measure). Use 'Don't summarize' for raw numeric values. A 2nd/3rd measure feeds segment ends (x2) and point ranges (x2=min, x3=max)."
+      "description": "X axis (category or measure). Use 'Don't summarize' for raw numeric values. Up to 4 measures: a 2nd/3rd feeds segment ends (x2) and point ranges (x2=min, x3=max); Layer → X field picks one per layer."
     },
     {
       "name": "y",
@@ -69,7 +69,7 @@
       "conditions": [
         {
           "x": {
-            "max": 3
+            "max": 4
           },
           "y": {
             "max": 6
@@ -265,13 +265,21 @@
               {
                 "value": "violin",
                 "displayName": "Violin"
+              },
+              {
+                "value": "hline",
+                "displayName": "Horizontal line"
+              },
+              {
+                "value": "vline",
+                "displayName": "Vertical line"
               }
             ]
           }
         },
         "yField": {
           "displayName": "Y field",
-          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer); a Horizontal line layer draws at it (aes(yintercept=)). Works for both measures and raw Y fields (Don't summarize).",
           "type": {
             "enumeration": [
               {
@@ -301,6 +309,34 @@
               {
                 "value": "y6",
                 "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "xField": {
+          "displayName": "X field",
+          "description": "Which X measure this layer uses (ggplot2: aes(x=) per layer), e.g. a text column at 1 and a bar column at the variance in one table; a Vertical line layer draws at it (aes(xintercept=)). Auto: the first X measure.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "x1",
+                "displayName": "1. X field"
+              },
+              {
+                "value": "x2",
+                "displayName": "2. X field"
+              },
+              {
+                "value": "x3",
+                "displayName": "3. X field"
+              },
+              {
+                "value": "x4",
+                "displayName": "4. X field"
               }
             ]
           }
@@ -401,7 +437,7 @@
         },
         "width": {
           "displayName": "Width",
-          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one.",
+          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one. On a text layer with Position Dodge: the dodge width, ggplot2 position_dodge(width =) - keep it at the bars' width so each label sits over its bar.",
           "type": {
             "numeric": true
           }
@@ -544,7 +580,7 @@
         },
         "nudgeX": {
           "displayName": "Nudge X",
-          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days.",
+          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days. A text layer with Position Stacked or Fill moves its labels after stacking (ggpp::position_stacknudge(x =)).",
           "type": {
             "numeric": true
           }
@@ -552,6 +588,13 @@
         "nudgeY": {
           "displayName": "Nudge Y",
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "stackVjust": {
+          "displayName": "Place in segment",
+          "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
           "type": {
             "numeric": true
           }
@@ -723,6 +766,54 @@
           "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
           "type": {
             "bool": true
+          }
+        },
+        "hjust": {
+          "displayName": "Horizontal justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "left",
+                "displayName": "Left (hjust = 0)"
+              },
+              {
+                "value": "center",
+                "displayName": "Center (hjust = 0.5)"
+              },
+              {
+                "value": "right",
+                "displayName": "Right (hjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
+        "vjust": {
+          "displayName": "Vertical justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom (vjust = 0)"
+              },
+              {
+                "value": "middle",
+                "displayName": "Middle (vjust = 0.5)"
+              },
+              {
+                "value": "top",
+                "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
           }
         },
         "applyHighlight": {
@@ -814,13 +905,21 @@
               {
                 "value": "violin",
                 "displayName": "Violin"
+              },
+              {
+                "value": "hline",
+                "displayName": "Horizontal line"
+              },
+              {
+                "value": "vline",
+                "displayName": "Vertical line"
               }
             ]
           }
         },
         "yField": {
           "displayName": "Y field",
-          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer); a Horizontal line layer draws at it (aes(yintercept=)). Works for both measures and raw Y fields (Don't summarize).",
           "type": {
             "enumeration": [
               {
@@ -850,6 +949,34 @@
               {
                 "value": "y6",
                 "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "xField": {
+          "displayName": "X field",
+          "description": "Which X measure this layer uses (ggplot2: aes(x=) per layer), e.g. a text column at 1 and a bar column at the variance in one table; a Vertical line layer draws at it (aes(xintercept=)). Auto: the first X measure.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "x1",
+                "displayName": "1. X field"
+              },
+              {
+                "value": "x2",
+                "displayName": "2. X field"
+              },
+              {
+                "value": "x3",
+                "displayName": "3. X field"
+              },
+              {
+                "value": "x4",
+                "displayName": "4. X field"
               }
             ]
           }
@@ -950,7 +1077,7 @@
         },
         "width": {
           "displayName": "Width",
-          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one.",
+          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one. On a text layer with Position Dodge: the dodge width, ggplot2 position_dodge(width =) - keep it at the bars' width so each label sits over its bar.",
           "type": {
             "numeric": true
           }
@@ -1093,7 +1220,7 @@
         },
         "nudgeX": {
           "displayName": "Nudge X",
-          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days.",
+          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days. A text layer with Position Stacked or Fill moves its labels after stacking (ggpp::position_stacknudge(x =)).",
           "type": {
             "numeric": true
           }
@@ -1101,6 +1228,13 @@
         "nudgeY": {
           "displayName": "Nudge Y",
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "stackVjust": {
+          "displayName": "Place in segment",
+          "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
           "type": {
             "numeric": true
           }
@@ -1272,6 +1406,54 @@
           "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
           "type": {
             "bool": true
+          }
+        },
+        "hjust": {
+          "displayName": "Horizontal justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "left",
+                "displayName": "Left (hjust = 0)"
+              },
+              {
+                "value": "center",
+                "displayName": "Center (hjust = 0.5)"
+              },
+              {
+                "value": "right",
+                "displayName": "Right (hjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
+        "vjust": {
+          "displayName": "Vertical justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom (vjust = 0)"
+              },
+              {
+                "value": "middle",
+                "displayName": "Middle (vjust = 0.5)"
+              },
+              {
+                "value": "top",
+                "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
           }
         },
         "applyHighlight": {
@@ -1363,13 +1545,21 @@
               {
                 "value": "violin",
                 "displayName": "Violin"
+              },
+              {
+                "value": "hline",
+                "displayName": "Horizontal line"
+              },
+              {
+                "value": "vline",
+                "displayName": "Vertical line"
               }
             ]
           }
         },
         "yField": {
           "displayName": "Y field",
-          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer); a Horizontal line layer draws at it (aes(yintercept=)). Works for both measures and raw Y fields (Don't summarize).",
           "type": {
             "enumeration": [
               {
@@ -1399,6 +1589,34 @@
               {
                 "value": "y6",
                 "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "xField": {
+          "displayName": "X field",
+          "description": "Which X measure this layer uses (ggplot2: aes(x=) per layer), e.g. a text column at 1 and a bar column at the variance in one table; a Vertical line layer draws at it (aes(xintercept=)). Auto: the first X measure.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "x1",
+                "displayName": "1. X field"
+              },
+              {
+                "value": "x2",
+                "displayName": "2. X field"
+              },
+              {
+                "value": "x3",
+                "displayName": "3. X field"
+              },
+              {
+                "value": "x4",
+                "displayName": "4. X field"
               }
             ]
           }
@@ -1499,7 +1717,7 @@
         },
         "width": {
           "displayName": "Width",
-          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one.",
+          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one. On a text layer with Position Dodge: the dodge width, ggplot2 position_dodge(width =) - keep it at the bars' width so each label sits over its bar.",
           "type": {
             "numeric": true
           }
@@ -1642,7 +1860,7 @@
         },
         "nudgeX": {
           "displayName": "Nudge X",
-          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days.",
+          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days. A text layer with Position Stacked or Fill moves its labels after stacking (ggpp::position_stacknudge(x =)).",
           "type": {
             "numeric": true
           }
@@ -1650,6 +1868,13 @@
         "nudgeY": {
           "displayName": "Nudge Y",
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "stackVjust": {
+          "displayName": "Place in segment",
+          "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
           "type": {
             "numeric": true
           }
@@ -1821,6 +2046,54 @@
           "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
           "type": {
             "bool": true
+          }
+        },
+        "hjust": {
+          "displayName": "Horizontal justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "left",
+                "displayName": "Left (hjust = 0)"
+              },
+              {
+                "value": "center",
+                "displayName": "Center (hjust = 0.5)"
+              },
+              {
+                "value": "right",
+                "displayName": "Right (hjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
+        "vjust": {
+          "displayName": "Vertical justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom (vjust = 0)"
+              },
+              {
+                "value": "middle",
+                "displayName": "Middle (vjust = 0.5)"
+              },
+              {
+                "value": "top",
+                "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
           }
         },
         "applyHighlight": {
@@ -1912,13 +2185,21 @@
               {
                 "value": "violin",
                 "displayName": "Violin"
+              },
+              {
+                "value": "hline",
+                "displayName": "Horizontal line"
+              },
+              {
+                "value": "vline",
+                "displayName": "Vertical line"
               }
             ]
           }
         },
         "yField": {
           "displayName": "Y field",
-          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer); a Horizontal line layer draws at it (aes(yintercept=)). Works for both measures and raw Y fields (Don't summarize).",
           "type": {
             "enumeration": [
               {
@@ -1948,6 +2229,34 @@
               {
                 "value": "y6",
                 "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "xField": {
+          "displayName": "X field",
+          "description": "Which X measure this layer uses (ggplot2: aes(x=) per layer), e.g. a text column at 1 and a bar column at the variance in one table; a Vertical line layer draws at it (aes(xintercept=)). Auto: the first X measure.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "x1",
+                "displayName": "1. X field"
+              },
+              {
+                "value": "x2",
+                "displayName": "2. X field"
+              },
+              {
+                "value": "x3",
+                "displayName": "3. X field"
+              },
+              {
+                "value": "x4",
+                "displayName": "4. X field"
               }
             ]
           }
@@ -2048,7 +2357,7 @@
         },
         "width": {
           "displayName": "Width",
-          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one.",
+          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one. On a text layer with Position Dodge: the dodge width, ggplot2 position_dodge(width =) - keep it at the bars' width so each label sits over its bar.",
           "type": {
             "numeric": true
           }
@@ -2191,7 +2500,7 @@
         },
         "nudgeX": {
           "displayName": "Nudge X",
-          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days.",
+          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days. A text layer with Position Stacked or Fill moves its labels after stacking (ggpp::position_stacknudge(x =)).",
           "type": {
             "numeric": true
           }
@@ -2199,6 +2508,13 @@
         "nudgeY": {
           "displayName": "Nudge Y",
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "stackVjust": {
+          "displayName": "Place in segment",
+          "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
           "type": {
             "numeric": true
           }
@@ -2370,6 +2686,54 @@
           "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
           "type": {
             "bool": true
+          }
+        },
+        "hjust": {
+          "displayName": "Horizontal justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "left",
+                "displayName": "Left (hjust = 0)"
+              },
+              {
+                "value": "center",
+                "displayName": "Center (hjust = 0.5)"
+              },
+              {
+                "value": "right",
+                "displayName": "Right (hjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
+        "vjust": {
+          "displayName": "Vertical justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom (vjust = 0)"
+              },
+              {
+                "value": "middle",
+                "displayName": "Middle (vjust = 0.5)"
+              },
+              {
+                "value": "top",
+                "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
           }
         },
         "applyHighlight": {
@@ -2461,13 +2825,21 @@
               {
                 "value": "violin",
                 "displayName": "Violin"
+              },
+              {
+                "value": "hline",
+                "displayName": "Horizontal line"
+              },
+              {
+                "value": "vline",
+                "displayName": "Vertical line"
               }
             ]
           }
         },
         "yField": {
           "displayName": "Y field",
-          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer); a Horizontal line layer draws at it (aes(yintercept=)). Works for both measures and raw Y fields (Don't summarize).",
           "type": {
             "enumeration": [
               {
@@ -2497,6 +2869,34 @@
               {
                 "value": "y6",
                 "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "xField": {
+          "displayName": "X field",
+          "description": "Which X measure this layer uses (ggplot2: aes(x=) per layer), e.g. a text column at 1 and a bar column at the variance in one table; a Vertical line layer draws at it (aes(xintercept=)). Auto: the first X measure.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "x1",
+                "displayName": "1. X field"
+              },
+              {
+                "value": "x2",
+                "displayName": "2. X field"
+              },
+              {
+                "value": "x3",
+                "displayName": "3. X field"
+              },
+              {
+                "value": "x4",
+                "displayName": "4. X field"
               }
             ]
           }
@@ -2597,7 +2997,7 @@
         },
         "width": {
           "displayName": "Width",
-          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one.",
+          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one. On a text layer with Position Dodge: the dodge width, ggplot2 position_dodge(width =) - keep it at the bars' width so each label sits over its bar.",
           "type": {
             "numeric": true
           }
@@ -2740,7 +3140,7 @@
         },
         "nudgeX": {
           "displayName": "Nudge X",
-          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days.",
+          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days. A text layer with Position Stacked or Fill moves its labels after stacking (ggpp::position_stacknudge(x =)).",
           "type": {
             "numeric": true
           }
@@ -2748,6 +3148,13 @@
         "nudgeY": {
           "displayName": "Nudge Y",
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "stackVjust": {
+          "displayName": "Place in segment",
+          "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
           "type": {
             "numeric": true
           }
@@ -2919,6 +3326,54 @@
           "description": "Text labels find non-overlapping positions (like ggrepel); displaced labels get a connector line.",
           "type": {
             "bool": true
+          }
+        },
+        "hjust": {
+          "displayName": "Horizontal justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "left",
+                "displayName": "Left (hjust = 0)"
+              },
+              {
+                "value": "center",
+                "displayName": "Center (hjust = 0.5)"
+              },
+              {
+                "value": "right",
+                "displayName": "Right (hjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
+        "vjust": {
+          "displayName": "Vertical justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom (vjust = 0)"
+              },
+              {
+                "value": "middle",
+                "displayName": "Middle (vjust = 0.5)"
+              },
+              {
+                "value": "top",
+                "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
           }
         },
         "applyHighlight": {
@@ -3010,13 +3465,21 @@
               {
                 "value": "violin",
                 "displayName": "Violin"
+              },
+              {
+                "value": "hline",
+                "displayName": "Horizontal line"
+              },
+              {
+                "value": "vline",
+                "displayName": "Vertical line"
               }
             ]
           }
         },
         "yField": {
           "displayName": "Y field",
-          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer). Works for both measures and raw Y fields (Don't summarize).",
+          "description": "Which Y field this layer uses (ggplot2: aes(y=) override per layer); a Horizontal line layer draws at it (aes(yintercept=)). Works for both measures and raw Y fields (Don't summarize).",
           "type": {
             "enumeration": [
               {
@@ -3046,6 +3509,34 @@
               {
                 "value": "y6",
                 "displayName": "6. Y field"
+              }
+            ]
+          }
+        },
+        "xField": {
+          "displayName": "X field",
+          "description": "Which X measure this layer uses (ggplot2: aes(x=) per layer), e.g. a text column at 1 and a bar column at the variance in one table; a Vertical line layer draws at it (aes(xintercept=)). Auto: the first X measure.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto"
+              },
+              {
+                "value": "x1",
+                "displayName": "1. X field"
+              },
+              {
+                "value": "x2",
+                "displayName": "2. X field"
+              },
+              {
+                "value": "x3",
+                "displayName": "3. X field"
+              },
+              {
+                "value": "x4",
+                "displayName": "4. X field"
               }
             ]
           }
@@ -3146,7 +3637,7 @@
         },
         "width": {
           "displayName": "Width",
-          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one.",
+          "description": "Bar width as a fraction of the band, ggplot2 width (default 0.9). Narrower bars plus Position Nudge put one bar in front of a shifted one. On a text layer with Position Dodge: the dodge width, ggplot2 position_dodge(width =) - keep it at the bars' width so each label sits over its bar.",
           "type": {
             "numeric": true
           }
@@ -3289,7 +3780,7 @@
         },
         "nudgeX": {
           "displayName": "Nudge X",
-          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days.",
+          "description": "Position Nudge: shift along x, ggplot2 position_nudge(x =). Category axis: share of the distance between two categories (0.15); numeric axis: data units; time axis: days. A text layer with Position Stacked or Fill moves its labels after stacking (ggpp::position_stacknudge(x =)).",
           "type": {
             "numeric": true
           }
@@ -3297,6 +3788,13 @@
         "nudgeY": {
           "displayName": "Nudge Y",
           "description": "Position Nudge: shift along y, ggplot2 position_nudge(y =), in the same units as Nudge X.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "stackVjust": {
+          "displayName": "Place in segment",
+          "description": "Text with Position Stacked or Fill: where a label sits in its bar segment, ggplot2 position_stack(vjust =). 0 = lower edge, 0.5 = middle, 1 = upper edge (default).",
           "type": {
             "numeric": true
           }
@@ -3470,6 +3968,54 @@
             "bool": true
           }
         },
+        "hjust": {
+          "displayName": "Horizontal justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "left",
+                "displayName": "Left (hjust = 0)"
+              },
+              {
+                "value": "center",
+                "displayName": "Center (hjust = 0.5)"
+              },
+              {
+                "value": "right",
+                "displayName": "Right (hjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
+        "vjust": {
+          "displayName": "Vertical justification",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom (vjust = 0)"
+              },
+              {
+                "value": "middle",
+                "displayName": "Middle (vjust = 0.5)"
+              },
+              {
+                "value": "top",
+                "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "inward",
+                "displayName": "Inward"
+              }
+            ]
+          }
+        },
         "applyHighlight": {
           "displayName": "Apply highlight",
           "description": "Whether the Highlight card affects this layer. Off = the layer keeps full colours (text layers: all labels).",
@@ -3519,16 +4065,36 @@
         },
         "min": {
           "displayName": "Min",
-          "type": { "text": true }
+          "type": {
+            "text": true
+          }
         },
         "max": {
           "displayName": "Max",
-          "type": { "text": true }
+          "type": {
+            "text": true
+          }
         },
         "label": {
           "displayName": "Axis title",
           "type": {
             "text": true
+          }
+        },
+        "position": {
+          "displayName": "Position",
+          "description": "Side of the x axis, ggplot2 scale_x_discrete(position = \"top\"): Top puts the tick labels and the axis title above the panel, like the column headers of a table. With facets the axis sits above the top panel row, outside its strips.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bottom",
+                "displayName": "Bottom"
+              },
+              {
+                "value": "top",
+                "displayName": "Top"
+              }
+            ]
           }
         },
         "labelFormat": {
@@ -3704,6 +4270,13 @@
             "bool": true
           }
         },
+        "reverse": {
+          "displayName": "Reverse order",
+          "description": "Discrete axes: the categories in reverse order, ggplot2 scale_x_discrete(limits = rev). A discrete y axis puts the first category at the bottom, as ggplot2 does; reversed, the first is at the top and a table reads top to bottom. Categories come in the order Power BI sorts them. Ignored on numeric and date axes.",
+          "type": {
+            "bool": true
+          }
+        },
         "expand": {
           "displayName": "Expand",
           "description": "How far the axis reaches past the data, ggplot2 expand. Auto = 5% of the range, widened as far as points, lines, text and bars need, so it differs between charts. Half a step = half the smallest gap between x values on each side, the room a bar takes (expansion(add = resolution(x) / 2)). None = the first and last value on the panel edges (expansion(0)). Half a step and None depend only on the data and the width: stacked charts with the same dates put each date on the same pixel.",
@@ -3766,11 +4339,15 @@
         },
         "min": {
           "displayName": "Min",
-          "type": { "text": true }
+          "type": {
+            "text": true
+          }
         },
         "max": {
           "displayName": "Max",
-          "type": { "text": true }
+          "type": {
+            "text": true
+          }
         },
         "label": {
           "displayName": "Axis title",
@@ -3950,6 +4527,13 @@
           "type": {
             "bool": true
           }
+        },
+        "reverse": {
+          "displayName": "Reverse order",
+          "description": "Discrete axes: the categories in reverse order, ggplot2 scale_y_discrete(limits = rev). A discrete y axis puts the first category at the bottom, as ggplot2 does; reversed, the first is at the top and a table reads top to bottom. Categories come in the order Power BI sorts them. Ignored on numeric and date axes.",
+          "type": {
+            "bool": true
+          }
         }
       }
     },
@@ -4018,15 +4602,42 @@
           "description": "Which corner of the panel an inside legend sits in (ggplot2 legend.justification). With Inside: x, y, the point of the legend box that sits on that position.",
           "type": {
             "enumeration": [
-              { "value": "topRight", "displayName": "Top right" },
-              { "value": "topLeft", "displayName": "Top left" },
-              { "value": "bottomRight", "displayName": "Bottom right" },
-              { "value": "bottomLeft", "displayName": "Bottom left" },
-              { "value": "top", "displayName": "Top" },
-              { "value": "bottom", "displayName": "Bottom" },
-              { "value": "left", "displayName": "Left" },
-              { "value": "right", "displayName": "Right" },
-              { "value": "center", "displayName": "Center" }
+              {
+                "value": "topRight",
+                "displayName": "Top right"
+              },
+              {
+                "value": "topLeft",
+                "displayName": "Top left"
+              },
+              {
+                "value": "bottomRight",
+                "displayName": "Bottom right"
+              },
+              {
+                "value": "bottomLeft",
+                "displayName": "Bottom left"
+              },
+              {
+                "value": "top",
+                "displayName": "Top"
+              },
+              {
+                "value": "bottom",
+                "displayName": "Bottom"
+              },
+              {
+                "value": "left",
+                "displayName": "Left"
+              },
+              {
+                "value": "right",
+                "displayName": "Right"
+              },
+              {
+                "value": "center",
+                "displayName": "Center"
+              }
             ]
           }
         },
@@ -4816,6 +5427,13 @@
         "heights": {
           "displayName": "Row heights",
           "description": "Relative heights of the panel rows, e.g. \"4,1\": the first row four times as tall as the second. Recycled over the rows; empty = equal rows (patchwork heights, ggh4x::force_panelsizes).",
+          "type": {
+            "text": true
+          }
+        },
+        "widths": {
+          "displayName": "Column widths",
+          "description": "Relative widths of the panel columns, e.g. \"1,1,1,3\": the last column three times as wide as each of the others. Recycled over the columns; empty = equal columns (patchwork widths, ggh4x::force_panelsizes(cols =)).",
           "type": {
             "text": true
           }

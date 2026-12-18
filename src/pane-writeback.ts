@@ -41,6 +41,7 @@ export interface WritebackResult {
 export const LAYER_TYPES = new Set([
   'auto', 'bar', 'point', 'line', 'area', 'text', 'boxplot', 'histogram',
   'smooth', 'segment', 'pointrange', 'linerange', 'errorbar', 'crossbar', 'blank', 'density', 'violin',
+  'hline', 'vline',
 ]);
 export const POSITIONS = new Set(['identity', 'stack', 'dodge', 'dodge2', 'fill', 'jitter', 'nudge']);
 export const LINE_STYLES = new Set(['solid', 'dashed', 'dotted', 'dashdot', 'longdash', 'twodash']);
@@ -83,8 +84,13 @@ const LAYER_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   width: { prop: 'width', map: (v) => (typeof v === 'number' && v > 0 && v <= 1 ? v : undefined) },
   nudgeX: { prop: 'nudgeX', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
   nudgeY: { prop: 'nudgeY', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
+  stackVjust: { prop: 'stackVjust', map: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined) },
   orientation: { prop: 'orientation', map: (v) => (v === 'x' || v === 'y' ? v : undefined) },
   repel: { prop: 'repel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
+  // ggplot2's hjust / vjust numbers as the pane's words; values between
+  // (hjust = 0.2) have no pane slice.
+  hjust: { prop: 'hjust', map: (v) => (v === 'inward' ? v : v === 0 ? 'left' : v === 0.5 ? 'center' : v === 1 ? 'right' : undefined) },
+  vjust: { prop: 'vjust', map: (v) => (v === 'inward' ? v : v === 0 ? 'bottom' : v === 0.5 ? 'middle' : v === 1 ? 'top' : undefined) },
   labelTemplate: { prop: 'labelTemplate', map: (v) => (typeof v === 'string' ? v : undefined) },
   legendLabel: { prop: 'legendLabel', map: (v) => (typeof v === 'string' ? v : undefined) },
   endPoint: { prop: 'endPoint', map: (v) => (typeof v === 'boolean' ? v : undefined) },
@@ -188,16 +194,27 @@ export function computePaneWriteback(
     // The pane spells col as bar; the visual resolves bar back to col
     // when a y is mapped.
     const paneType = layer.type === 'col' ? 'bar' : layer.type;
-    if (LAYER_TYPES.has(paneType)) properties.type = paneType;
-    else if (['hline', 'vline', 'abline'].includes(layer.type)) {
-      // Reference lines live in the Analytics-style card, not a layer.
-      residual = true;
-      return;
-    } else {
+    // A reference line at a fixed position lives in the Reference Lines
+    // card, not a layer. One drawn from a field (aes(xintercept =)) is a
+    // layer: Vertical line at its X field, Horizontal line at its Y field
+    // — the field itself is well state, so only an unchanged one persists.
+    const refLine = paneType === 'hline' || paneType === 'vline';
+    const interceptKey = paneType === 'vline' ? 'xintercept' : 'yintercept';
+    const mergedAes = refLine ? (merged.layers[i]?.aes ?? merged.layers[i]?.geom.aes) : undefined;
+    const liveLayer = live.layers[i];
+    const liveAes = liveLayer?.geom.type === paneType ? (liveLayer.aes ?? liveLayer.geom.aes) : undefined;
+    if (refLine && (layer.opts[interceptKey] !== undefined || !mergedAes?.[interceptKey])) {
       residual = true;
       return;
     }
+    if (LAYER_TYPES.has(paneType)) properties.type = paneType;
+    else {
+      residual = true;
+      return;
+    }
+    if (refLine && mergedAes?.[interceptKey] !== liveAes?.[interceptKey]) residual = true;
     for (const [key, value] of Object.entries(layer.opts)) {
+      if (refLine && key === 'aes') continue; // the field, judged above
       if (value === FUNC || typeof value === 'function') continue; // live-owned
       const entry = LAYER_OPTION_MAP[key];
       const mapped = entry?.map(value);
@@ -225,7 +242,7 @@ export function computePaneWriteback(
   const SCALE_PROP: Record<string, string> = {
     type: 'type', labels: 'labelFormat', dateLabels: 'dateFormat',
     labelUnit: 'labelUnit', unitSuffix: 'unitSuffix', labelColor: 'labelColor', dateBreaks: 'dateBreaks', position: 'position',
-    showLabels: 'showLabels', expand: 'expand',
+    showLabels: 'showLabels', expand: 'expand', reverse: 'reverse',
     dateLabelPosition: 'dateLabelPosition', labelDecimals: 'labelDecimals',
     min: 'min', max: 'max',
   };
@@ -246,7 +263,9 @@ export function computePaneWriteback(
       else if (key === 'labelDecimals' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
       else if (key === 'dateLabelPosition' && axis === 'x' && (value === 'break' || value === 'period')) properties.dateLabelPosition = value;
       else if (key === 'position' && axis === 'y' && (value === 'left' || value === 'right')) properties.position = value;
+      else if (key === 'position' && axis === 'x' && (value === 'bottom' || value === 'top')) properties.position = value;
       else if (key === 'showLabels' && typeof value === 'boolean') properties.showLabels = value;
+      else if (key === 'reverse' && typeof value === 'boolean') properties.reverse = value;
       else if (key === 'expand' && axis === 'x' && EXPANDS.has(value as string)) properties.expand = value;
       // Numeric limits; a Date limit (time axis) has no pane home.
       else if ((key === 'min' || key === 'max') && typeof value === 'number' && Number.isFinite(value)) properties[key] = String(value);
@@ -292,7 +311,7 @@ export function computePaneWriteback(
   // --- facet: the field is a well; the layout options are properties ---
   {
     const FACET_PROP: Record<string, string> = {
-      ncol: 'columns', freeX: 'freeX', freeY: 'freeY', heights: 'heights', strips: 'strips', rowAxes: 'rowAxes',
+      ncol: 'columns', freeX: 'freeX', freeY: 'freeY', heights: 'heights', widths: 'widths', strips: 'strips', rowAxes: 'rowAxes',
     };
     const properties: Record<string, unknown> = {};
     if (patch.facet) {
@@ -300,10 +319,10 @@ export function computePaneWriteback(
         if (key === 'ncol' && typeof value === 'number') properties.columns = value;
         else if (key === 'freeX' && typeof value === 'boolean') properties.freeX = value;
         else if (key === 'freeY' && typeof value === 'boolean') properties.freeY = value;
-        else if (key === 'heights' && Array.isArray(value)
+        else if ((key === 'heights' || key === 'widths') && Array.isArray(value)
           && value.length > 0 && value.every(h => typeof h === 'number' && h > 0)) {
-          // The pane holds row heights as text: [4, 1] → "4,1".
-          properties.heights = value.join(',');
+          // The pane holds row heights and column widths as text: [4, 1] → "4,1".
+          properties[key] = value.join(',');
         } else if (key === 'strips' && typeof value === 'boolean') properties.strips = value;
         else if (key === 'rowAxes' && Array.isArray(value) && value.length > 0
           && value.every(e => parseRowAxes(e) !== undefined)) {
@@ -323,9 +342,9 @@ export function computePaneWriteback(
     for (const [key, prop] of Object.entries(FACET_PROP)) {
       if (liveFacet[key] === undefined) continue;
       if (patch.facet && key in patch.facet) continue;
-      // Empty text is the row-heights default (equal rows).
-      // Empty text is the default of the text options (equal rows, outer axes).
-      if (prop === 'heights' || prop === 'rowAxes') properties[prop] = '';
+      // Empty text is the default of the text options (equal rows and
+      // columns, outer axes).
+      if (prop === 'heights' || prop === 'widths' || prop === 'rowAxes') properties[prop] = '';
       else if (prop === 'strips') properties.strips = true;
       else revert(properties, 'facet', prop);
     }

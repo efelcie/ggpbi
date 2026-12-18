@@ -4,15 +4,18 @@
  * Pure arithmetic, no DOM, so the layout rules are testable on their own:
  *
  * - Axes sit on the outside of the grid, as in ggplot2: the x axis under
- *   the bottom panel of each column, the y axis left of the first column.
+ *   the bottom panel of each column (over the top one, outside its strip,
+ *   for `position = "top"`), the y axis left of the first column.
  *   A free scale gives every panel its own axis, and the grid makes room
  *   for the interior ones.
  * - Every size comes from the theme (strip height from the strip text,
  *   axis room from the tick labels), so a chart laid out for a 3× device
  *   with `baseSize = 40` keeps its strips and axes readable instead of
  *   overlapping the neighbouring panel.
- * - Rows can have relative heights (`heights = [4, 1]`), like patchwork's
- *   `plot_layout(heights = …)` or `ggh4x::force_panelsizes(rows = …)`.
+ * - Rows can have relative heights (`heights = [4, 1]`) and columns
+ *   relative widths (`widths = [1, 3]`), like patchwork's
+ *   `plot_layout(heights = …, widths = …)` or
+ *   `ggh4x::force_panelsizes(rows = …, cols = …)`.
  */
 
 export interface FacetGridInput {
@@ -30,6 +33,8 @@ export interface FacetGridInput {
   stripRight: boolean;
   /** Relative row heights, recycled; invalid or missing entries count as 1. */
   heights?: number[];
+  /** Relative column widths, recycled; invalid or missing entries count as 1. */
+  widths?: number[];
   /** Room the y axis of column c needs: widest tick label + tick + padding. */
   yAxisWidth: (c: number) => number;
   /**
@@ -39,6 +44,12 @@ export interface FacetGridInput {
   reservedLeft: number;
   /** Side of the y axes (ggplot2 position = "right"). Default 'left'. */
   yAxisSide?: 'left' | 'right';
+  /**
+   * Side of the x axes (ggplot2 position = "top"). Default 'bottom'. A top
+   * axis sits above the top panel row, outside its strips, and with a free
+   * x scale above every row.
+   */
+  xAxisSide?: 'bottom' | 'top';
   /**
    * Per-row axis overrides (`rowAxes`): which axes row r draws. Undefined
    * entries keep ggplot2's outer-axes rule.
@@ -62,6 +73,11 @@ export interface FacetCell {
   height: number;
   showXAxis: boolean;
   showYAxis: boolean;
+  /**
+   * Gap between the panel and its x axis: the strip above the panel when
+   * the axis is at the top (ggplot2 draws the strip between the two).
+   */
+  xAxisOffset: number;
 }
 
 /** Which axes one panel row draws, from a `rowAxes` entry ("xy", "x", "y", "none"). */
@@ -124,7 +140,10 @@ export function facetDims(
   };
 }
 
-/** Normalised row weights: `heights` recycled over the rows, invalid → 1. */
+/**
+ * Normalised row (or column) weights: `heights` / `widths` recycled over
+ * the rows / columns, invalid → 1.
+ */
 export function rowWeights(nRows: number, heights?: number[]): number[] {
   const valid = (heights ?? []).filter(h => Number.isFinite(h) && h > 0);
   if (valid.length === 0) return Array.from({ length: nRows }, () => 1);
@@ -132,7 +151,8 @@ export function rowWeights(nRows: number, heights?: number[]): number[] {
 }
 
 /**
- * Parse a heights text such as "4,1" or "4 1" (the Format Pane field).
+ * Parse a heights or widths text such as "4,1" or "4 1" (the Format Pane
+ * fields).
  * Non-positive or non-numeric entries are dropped; empty text → undefined.
  */
 export function parseHeights(text: unknown): number[] | undefined {
@@ -160,18 +180,32 @@ export function layoutFacetGrid(input: FacetGridInput): FacetCell[] {
   const outerCol = right ? nCols - 1 : 0;
   const override = (r: number) => input.rowAxes?.[r];
 
+  const top = input.xAxisSide === 'top';
+  // Outer x axes: under the last panel of each column, or over the first
+  // one for an axis at the top.
   const showX = (r: number, c: number): boolean =>
-    override(r)?.x ?? (input.freeX || r === nRows - 1 || !present(r + 1, c));
+    override(r)?.x ?? (input.freeX || (top
+      ? r === 0 || !present(r - 1, c)
+      : r === nRows - 1 || !present(r + 1, c)));
   const showY = (r: number, c: number): boolean =>
     override(r)?.y ?? (input.freeY || c === outerCol);
 
   // Interior axis room. With a fixed x scale, a panel above an empty wrap
   // cell draws its axis into that empty cell — no room needed. A free
   // scale (or a row told to draw its axis) needs room above the next row.
+  // A top axis needs the room above its row instead (the first row's
+  // lives in the outer margin).
   const xAxisRoom = (r: number): number => {
-    if (r >= nRows - 1) return 0;
+    if (top || r >= nRows - 1) return 0;
     for (let c = 0; c < nCols; c++) {
       if (present(r, c) && showX(r, c) && present(r + 1, c)) return metrics.xAxis;
+    }
+    return 0;
+  };
+  const xAxisRoomAbove = (r: number): number => {
+    if (!top || r === 0) return 0;
+    for (let c = 0; c < nCols; c++) {
+      if (present(r, c) && showX(r, c) && present(r - 1, c)) return metrics.xAxis;
     }
     return 0;
   };
@@ -195,10 +229,12 @@ export function layoutFacetGrid(input: FacetGridInput): FacetCell[] {
   for (let c = 0; c < nCols; c++) interiorY += yAxisRoom(c);
   const colGap = metrics.colSpacing ?? metrics.spacing;
   const availW = innerWidth - extraOuter - interiorY - colGap * (nCols - 1) - stripRight;
-  const panelW = Math.max(1, availW / nCols);
+  const colWeights = rowWeights(nCols, input.widths);
+  const totalW = colWeights.reduce((a, w) => a + w, 0);
+  const colW = colWeights.map(w => Math.max(1, (Math.max(nCols, availW) * w) / totalW));
 
   let fixedH = metrics.spacing * (nRows - 1);
-  for (let r = 0; r < nRows; r++) fixedH += stripAbove(r) + xAxisRoom(r);
+  for (let r = 0; r < nRows; r++) fixedH += xAxisRoomAbove(r) + stripAbove(r) + xAxisRoom(r);
   const availH = Math.max(nRows, innerHeight - fixedH);
   const weights = rowWeights(nRows, input.heights);
   const total = weights.reduce((a, w) => a + w, 0);
@@ -209,13 +245,13 @@ export function layoutFacetGrid(input: FacetGridInput): FacetCell[] {
   for (let c = 0; c < nCols; c++) {
     if (!right) x += yAxisRoom(c);
     colX.push(x);
-    x += panelW + colGap;
+    x += colW[c] + colGap;
     if (right) x += yAxisRoom(c);
   }
   const rowY: number[] = [];
   let y = 0;
   for (let r = 0; r < nRows; r++) {
-    y += stripAbove(r);
+    y += xAxisRoomAbove(r) + stripAbove(r);
     rowY.push(y);
     y += rowH[r] + xAxisRoom(r) + metrics.spacing;
   }
@@ -226,9 +262,10 @@ export function layoutFacetGrid(input: FacetGridInput): FacetCell[] {
       if (!present(r, c)) continue;
       cells.push({
         r, c,
-        x: colX[c], y: rowY[r], width: panelW, height: rowH[r],
+        x: colX[c], y: rowY[r], width: colW[c], height: rowH[r],
         showXAxis: showX(r, c),
         showYAxis: showY(r, c),
+        xAxisOffset: top ? stripAbove(r) : 0,
       });
     }
   }

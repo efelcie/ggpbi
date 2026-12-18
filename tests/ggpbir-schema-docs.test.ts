@@ -68,6 +68,14 @@ describe('ggpbir reference examples', () => {
     expect(validate(example), ajv.errorsText(validate.errors)).toBe(true);
   });
 
+  it('the schema knows the facet column widths', () => {
+    const example = structuredClone(complete[0]) as any;
+    example.visual.objects = {
+      facet: [{ properties: { widths: { expr: { Literal: { Value: "'1,1,1,3'" } } } } }],
+    };
+    expect(validate(example), ajv.errorsText(validate.errors)).toBe(true);
+  });
+
   it('the schema knows the facet row heights', () => {
     const example = structuredClone(complete[0]) as any;
     example.visual.objects = {

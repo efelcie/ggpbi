@@ -74,6 +74,8 @@ Power BI settings. The data is invented.
 | Actual in front of the previous year | [Actual in front of previous year](gallery.md#actual-in-front-of-previous-year-width--position_nudge) | Two bar layers, one nudged |
 | A variance, good or bad | [Variance coloured by sign](gallery.md#variance-coloured-by-sign-scale_fill_manual) | A sign field in **Fill**, colours in **Fill scale** |
 | How one total becomes the next | [Waterfall](gallery.md#waterfall-from-yminymax-geom_crossbar) | Crossbars from start to end |
+| A total and its parts | [Stacked columns with labels at the data](gallery.md#stacked-columns-with-labels-at-the-data) | Text layers in the segments, above and beside the columns |
+| Figures and variance bars in one table | [Table with a bar column](gallery.md#table-with-a-bar-column-facets-as-columns) | One facet per table column |
 | Line names instead of a legend | [Direct labels at the line ends](gallery.md#direct-labels-at-the-line-ends-instead-of-a-legend) | **End label** on each line, the name as its **Label template** |
 | Two charts with the same unit | [Same scale across charts](gallery.md#same-scale-across-charts-the-big-unit-geom_blank) | A blank layer at the shared maximum |
 
@@ -96,7 +98,8 @@ Power BI settings. The data is invented.
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The
   rules were built from this document. Its authors align its notation
   part (SIMPLIFY, UNIFY, CHECK) with ISO 24896; the rest goes beyond the
-  standard. The descriptions and charts here are our own.
+  standard. Codes such as *UN 2.3* in our docs are its rule numbers. The
+  descriptions and charts here are our own.
 
 IBCS® is a registered trademark of the IBCS Institute. ggpbi is an
 independent project: it is not certified by ISO or the IBCS Institute

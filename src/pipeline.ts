@@ -11,12 +11,13 @@
  */
 
 import * as d3 from 'd3';
-import type { PlotSpec, DataPoint, AesMapping, GeomConfig, Layer, StatType, ScaleType, AxisScaleConfig } from './types';
+import type { PlotSpec, DataPoint, AesMapping, GeomConfig, Layer, StatType, ScaleType, AxisScaleConfig, TextGeomConfig } from './types';
 import { bindData, validateAes, type BoundPoint } from './bind-data';
 import { createScale, inferScaleType, createSizeScale, type GgpbiScale, type BandScaleOptions } from './scales';
 import { stats, DEFAULT_GEOM_STAT, statBinAxis, type StatResult } from './stats';
 import { inferGeom } from './auto-geom';
-import { computePosition, nudgeExtentPx } from './position';
+import { computePosition, positionText, nudgedPosition, layerNudge, type PositionedPoint } from './position';
+import { renderLabelTemplate } from './geoms/text';
 import { createDiscreteScale, asDiscreteConfig } from './discrete-scale';
 import { continuousBandPx } from './geoms/util';
 import type { ResolvedTheme } from './theme';
@@ -70,6 +71,12 @@ export interface PlotLayout {
   yAxisRoom?: number;
   /** Room the margin holds for the legend on each side (0 inside the panel). */
   legendRoom?: { top: number; right: number; bottom: number; left: number };
+  /**
+   * Room above the panel for an x axis at the top (`position: 'top'`): its
+   * tick labels and title, between the subtitle and the panel. 0 for a
+   * bottom axis.
+   */
+  xAxisRoomTop?: number;
 }
 
 /** Legend info computed from data + theme. */
@@ -146,24 +153,78 @@ export function inferBarOrientation(spec: PlotSpec, data: DataPoint[]): PlotSpec
   const needsInference = spec.layers.some(
     l => isBar(l.geom) && !(l.geom as { orientation?: string }).orientation,
   );
-  if (!needsInference || !spec.aes.x || !spec.aes.y || data.length === 0) return spec;
+  if (!needsInference || data.length === 0) return spec;
 
   const declaredType = (s?: ScaleType | AxisScaleConfig): ScaleType | undefined =>
     typeof s === 'string' ? s : s?.type;
-  const xType = declaredType(spec.scales?.x) ?? inferScaleType(data, spec.aes.x);
-  const yType = declaredType(spec.scales?.y) ?? inferScaleType(data, spec.aes.y);
-  const xContinuous = xType === 'linear' || xType === 'log' || xType === 'sqrt' || xType === 'time';
-  const yDiscrete = yType === 'ordinal' || yType === 'category';
-  if (!(xContinuous && yDiscrete)) return spec;
-
-  return {
-    ...spec,
-    layers: spec.layers.map(l =>
-      isBar(l.geom) && !(l.geom as { orientation?: string }).orientation
-        ? { ...l, geom: { ...l.geom, orientation: 'y' } as GeomConfig }
-        : l,
-    ),
+  // Per layer, like ggplot2: a layer's own x or y counts as much as the
+  // plot's (aes(y = region) + geom_col(aes(x = delta)) is a horizontal bar).
+  const horizontal = (layer: Layer): boolean => {
+    const aes = mergeAes(spec.aes, layer.aes ?? layer.geom.aes);
+    if (!aes.x || !aes.y) return false;
+    const xType = declaredType(spec.scales?.x) ?? inferScaleType(data, aes.x);
+    const yType = declaredType(spec.scales?.y) ?? inferScaleType(data, aes.y);
+    const xContinuous = xType === 'linear' || xType === 'log' || xType === 'sqrt' || xType === 'time';
+    const yDiscrete = yType === 'ordinal' || yType === 'category';
+    return xContinuous && yDiscrete;
   };
+  let changed = false;
+  const layers = spec.layers.map(l => {
+    if (!isBar(l.geom) || (l.geom as { orientation?: string }).orientation || !horizontal(l)) return l;
+    changed = true;
+    return { ...l, geom: { ...l.geom, orientation: 'y' } as GeomConfig };
+  });
+  return changed ? { ...spec, layers } : spec;
+}
+
+/**
+ * A position the plot-level aes leaves open but a layer maps names the
+ * axis: `aes(y = region) + geom_text(aes(x = 1)) + geom_col(aes(x = delta))`
+ * has a continuous x scale, trained on every layer's x (ggplot2 trains
+ * each scale on all layers). The first layer's field becomes the plot's
+ * x — the field that types the scale; the layers keep their own. Pure.
+ */
+export function liftLayerPositions(spec: PlotSpec): PlotSpec {
+  const lifted: Partial<AesMapping> = {};
+  for (const axis of ['x', 'y'] as const) {
+    if (spec.aes[axis]) continue;
+    const field = spec.layers
+      .map(l => (l.aes ?? l.geom.aes)?.[axis])
+      .find((f): f is string => typeof f === 'string' && f !== '');
+    if (field) lifted[axis] = field;
+  }
+  return Object.keys(lifted).length > 0 ? { ...spec, aes: { ...spec.aes, ...lifted } } : spec;
+}
+
+/**
+ * Every field a position axis shows: the plot's own, each layer's, and on
+ * a continuous axis the range aesthetics (segment ends, interval bounds).
+ */
+export function axisFields(spec: PlotSpec, axis: 'x' | 'y', withRanges: boolean): string[] {
+  const keys: Array<keyof AesMapping> = axis === 'x'
+    ? ['x', ...(withRanges ? ['xend', 'xmin', 'xmax'] as const : [])]
+    : ['y', ...(withRanges ? ['yend', 'ymin', 'ymax'] as const : [])];
+  const fields = new Set<string>();
+  for (const a of [spec.aes, ...spec.layers.map(l => l.aes ?? l.geom.aes)]) {
+    if (!a) continue;
+    for (const k of keys) {
+      const f = a[k];
+      if (typeof f === 'string' && f) fields.add(f);
+    }
+  }
+  // A reference line drawn from the aesthetic trains its axis, as in
+  // ggplot2 (xintercept is one of its x aesthetics); the fixed form and
+  // a number on a discrete axis do not.
+  if (withRanges) {
+    const key = axis === 'x' ? 'xintercept' : 'yintercept';
+    const type = axis === 'x' ? 'vline' : 'hline';
+    for (const l of spec.layers) {
+      const f = (l.aes ?? l.geom.aes)?.[key];
+      if (l.geom.type === type && (l.geom as unknown as Record<string, unknown>)[key] == null
+        && typeof f === 'string' && f) fields.add(f);
+    }
+  }
+  return [...fields];
 }
 
 // ---------------------------------------------------------------------------
@@ -653,13 +714,19 @@ export function isFixedExpand(expand: AxisScaleConfig['expand']): expand is 'hal
 export function applyExpandAndLimits(
   scale: GgpbiScale,
   scaleType: ScaleType,
-  limits?: { min?: number; max?: number },
-  extraPadPx: number = 0,
+  limits?: { min?: number; max?: number; reverse?: boolean },
+  extraPadPx: number | readonly [number, number] = 0,
   expand?: AxisScaleConfig['expand'],
   positions?: readonly unknown[],
   pinZero = false,
 ): void {
-  if (scaleType === 'ordinal' || scaleType === 'category') return;
+  if (scaleType === 'ordinal' || scaleType === 'category') {
+    // ggplot2 limits = rev: the levels in reverse order, the range as is.
+    if (limits?.reverse === true && typeof (scale as any).domain === 'function') {
+      (scale as any).domain([...((scale as any).domain() as string[])].reverse());
+    }
+    return;
+  }
 
   const dom = (scale as any).domain() as [number, number];
   if (!dom || dom.length < 2) return;
@@ -672,12 +739,26 @@ export function applyExpandAndLimits(
 
   // Expansion happens in the scale's transform space, like ggplot2's, so
   // log and sqrt axes widen evenly on screen.
-  const fwd = scaleType === 'log' ? Math.log
+  const fwd = scaleType === 'log' ? Math.log10
     : scaleType === 'sqrt' ? Math.sqrt
     : (v: number) => v;
-  const inv = scaleType === 'log' ? Math.exp
+  const inv = scaleType === 'log' ? (t: number) => 10 ** t
     : scaleType === 'sqrt' ? (t: number) => t * t
     : (t: number) => t;
+
+  // A single value has no width to take 5 % of. ggplot2 (scales::
+  // expand_range, zero_width = 1) widens it by 5 % of one unit on each
+  // side, so the value sits in the middle: 1 → [0.95, 1.05], 0 → [-0.05,
+  // 0.05]. A fixed expansion leaves it a point, which maps to the middle.
+  if (range === 0 && Number.isFinite(range) && !isFixedExpand(expand) && !pinZero) {
+    const t = fwd(Number(dom[0]));
+    const lo = inv(t - EXPAND_MULT);
+    const hi = inv(t + EXPAND_MULT);
+    if (Number.isFinite(lo) && Number.isFinite(hi)) {
+      newMin = lo;
+      newMax = hi;
+    }
+  }
 
   if (expand === 'halfStep' && positions) {
     // Half the smallest gap between distinct positions (ggplot2's
@@ -691,7 +772,10 @@ export function applyExpandAndLimits(
     }
   }
 
-  if (!isFixedExpand(expand) && extraPadPx > 0 && typeof (scale as any).range === 'function') {
+  // Room in pixels at the low and the high end: one number for both
+  // (the marks' own size), or a pair (text reaching out on one side).
+  const [padLo, padHi] = typeof extraPadPx === 'number' ? [extraPadPx, extraPadPx] : extraPadPx;
+  if (!isFixedExpand(expand) && (padLo > 0 || padHi > 0) && typeof (scale as any).range === 'function') {
     try {
       const r = (scale as any).range() as [number, number];
       const rLen = Math.abs(Number(r[1]) - Number(r[0]));
@@ -699,17 +783,17 @@ export function applyExpandAndLimits(
       // Solve for the padded domain EXACTLY: after widening the domain,
       // pixels-per-unit shrink, so inverting the pad on the original scale
       // under-delivers (a 103px request came out as ~87px and boxes were
-      // clipped at the panel edges). We need δ such that the original
-      // domain occupies rLen − 2·pad pixels — computed in the scale's
-      // transform space so log/sqrt axes pad correctly too.
-      if (rLen > 2 * extraPadPx) {
+      // clipped at the panel edges). We need the widening such that the
+      // original domain occupies rLen − padLo − padHi pixels — computed in
+      // the scale's transform space so log/sqrt axes pad correctly too.
+      if (rLen > padLo + padHi) {
         const t0 = fwd(Number(dom[0]));
         const t1 = fwd(Number(dom[1]));
         const tSpan = t1 - t0;
         if (Number.isFinite(tSpan) && tSpan > 0) {
-          const delta = (extraPadPx * tSpan) / (rLen - 2 * extraPadPx);
-          const lo = inv(t0 - delta);
-          const hi = inv(t1 + delta);
+          const unitsPerPx = tSpan / (rLen - padLo - padHi);
+          const lo = inv(t0 - padLo * unitsPerPx);
+          const hi = inv(t1 + padHi * unitsPerPx);
           if (Number.isFinite(lo)) newMin = Math.min(newMin, lo);
           if (Number.isFinite(hi)) newMax = Math.max(newMax, hi);
         }
@@ -782,6 +866,39 @@ function trainBaselineAxes(
 }
 
 /**
+ * A layer's position adjustment (pipeline stage 8): bars, columns and
+ * histograms stack, fill or dodge; a text layer with one of those
+ * positions follows its bars (see positionText). Every other layer keeps
+ * its rows.
+ */
+export function positionLayer(points: BoundPoint[], geom: GeomConfig, spec: PlotSpec): BoundPoint[] {
+  if (geom.type === 'bar' || geom.type === 'col' || geom.type === 'histogram') {
+    return computePosition(points, geom);
+  }
+  if (geom.type === 'text' && geom.position && geom.position !== 'identity') {
+    return positionText(points, geom, textStackOrientation(spec, points));
+  }
+  return points;
+}
+
+/**
+ * Which way text stacks: along x when the plot's bars are horizontal, or —
+ * without bars — when x is numeric and y is not (ggplot2 guesses the
+ * orientation of position_stack() the same way).
+ */
+function textStackOrientation(spec: PlotSpec, points: BoundPoint[]): 'x' | 'y' {
+  for (const l of spec.layers) {
+    const g = l.geom;
+    if (g.type === 'bar' || g.type === 'col' || g.type === 'histogram') {
+      return 'orientation' in g && g.orientation === 'y' ? 'y' : 'x';
+    }
+  }
+  const numeric = (v: unknown) => typeof v === 'number' || v instanceof Date;
+  const sample = points.find(p => !isMissingValue(p.x) && !isMissingValue(p.y));
+  return sample && numeric(sample.x) && !numeric(sample.y) ? 'y' : 'x';
+}
+
+/**
  * Compute pixel padding needed so geom marks don't overflow the panel.
  * Returns per-axis padding: bars need padding on the category axis only,
  * points need it on both axes, etc.
@@ -823,16 +940,7 @@ export function computeGeomPadding(
         yPad = Math.max(yPad, pad);
         break;
       }
-      case 'text': {
-        const fontSize = geom.size ?? 12;
-        xPad = Math.max(xPad, fontSize * 2);
-        // The digits run from 0.8 em above the baseline to 0.2 em below it,
-        // and dy moves the baseline: a label lifted off its bar needs more.
-        const em = /^(-?[\d.]+)em$/.exec((geom.dy ?? '0.35em').trim());
-        const baseline = em && !geom.repel && geom.vjust !== 'inward' ? Number(em[1]) : 0.35;
-        yPad = Math.max(yPad, fontSize * Math.max(0.5, 0.8 - baseline, baseline + 0.2));
-        break;
-      }
+      // Text makes its own room, per side and by its labels: textPadSides.
       case 'bar':
       case 'col':
       case 'histogram':
@@ -877,20 +985,203 @@ export function computeGeomPadding(
       }
     }
 
-    // position_nudge moves the layer's marks; like ggplot2, a continuous
-    // scale makes room for where they land (a band axis has its own
-    // outer padding).
-    if (geom.position === 'nudge') {
-      const rows = layerBindings[gi] ?? [];
-      if (xType !== 'ordinal' && xType !== 'category') {
-        xPad += nudgeExtentPx(rows.map(d => d.x), xType, geom.nudgeX, innerWidth);
-      }
-      if (yType !== 'ordinal' && yType !== 'category') {
-        yPad += nudgeExtentPx(rows.map(d => d.y), yType, geom.nudgeY, innerHeight);
-      }
-    }
+    // position_nudge needs no room here: the scales train on the nudged
+    // positions (positionedExtent), as ggplot2's do.
   }
   return { x: xPad, y: yPad };
+}
+
+/** The forward transform of a continuous scale type (positions → the space it is linear in). */
+function scaleForward(type: ScaleType): (v: number) => number {
+  if (type === 'log') return (v) => (v > 0 ? Math.log10(v) : NaN);
+  if (type === 'sqrt') return (v) => Math.sign(v) * Math.sqrt(Math.abs(v));
+  return (v) => v;
+}
+
+/**
+ * Where a layer's marks stand on `axis`, as numbers (dates by their time):
+ * a nudged layer moved by its nudge in the scale's transformed space
+ * (ggplot2's position_nudge moves the data, and the scale trains on the
+ * moved positions), stacked text at its place in the segment.
+ */
+function markPositions(points: BoundPoint[], geom: GeomConfig, axis: 'x' | 'y', type: ScaleType): number[] {
+  const nudge = layerNudge(geom)[axis];
+  const out: number[] = [];
+  for (const p of points) {
+    if (isMissingValue(p[axis])) continue;
+    const v = nudgedPosition(positionNumber(p[axis]), type, nudge);
+    if (Number.isFinite(v)) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * The extent of the moved marks on a continuous axis: nudged layers at
+ * their nudged positions, stacked or filled text at its segment. The
+ * scale trains on these besides the data. Undefined when no layer moves.
+ */
+export function positionedExtent(
+  bindings: BoundPoint[][],
+  geoms: GeomConfig[],
+  axis: 'x' | 'y',
+  type: ScaleType,
+): [number, number] | undefined {
+  if (type === 'ordinal' || type === 'category') return undefined;
+  let lo = Infinity;
+  let hi = -Infinity;
+  bindings.forEach((points, i) => {
+    const geom = geoms[i];
+    if (!geom) return;
+    const moved = layerNudge(geom)[axis] !== undefined
+      || (geom.type === 'text' && (geom.position === 'stack' || geom.position === 'fill'));
+    if (!moved) return;
+    for (const v of markPositions(points, geom, axis, type)) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  });
+  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : undefined;
+}
+
+/** Where on its width a label sits on its position: 0 its start, 1 its end (hjust as a share). */
+function hjustShare(geom: TextGeomConfig): number {
+  if (typeof geom.hjust === 'number' && Number.isFinite(geom.hjust)) return geom.hjust;
+  return geom.textAnchor === 'start' ? 0 : geom.textAnchor === 'end' ? 1 : 0.5;
+}
+
+/** How far below its position a label's baseline sits, in em (vjust 0.7 em × v, dy, default 0.35 em). */
+function baselineEm(geom: TextGeomConfig): number {
+  if (typeof geom.vjust === 'number' && Number.isFinite(geom.vjust)) return geom.vjust * 0.7;
+  const m = /^(-?[\d.]+)em$/.exec((geom.dy ?? '0.35em').trim());
+  return m ? Number(m[1]) : 0.35;
+}
+
+/**
+ * The room text labels need beyond the trained range of a continuous axis,
+ * in pixels at its low and its high end — ggplot2 makes none (labels past
+ * the panel are clipped; users widen with expand), ggpbi keeps labels in.
+ *
+ * Each label reaches out from its position by its estimated size (0.6 em
+ * per character, a line about 1 em high) on the side its justification
+ * puts it: `hjust = 1` reaches left only, `hjust = 0` right only, centred
+ * text half its width each way; `vjust = 0` sits above its point, 1 below
+ * it. A label needs room only for what reaches past the end of the
+ * `extent` (the trained domain before expansion, mapped to `sizePx`), so
+ * right-aligned numbers at the top of the range take none on the right,
+ * and labels inside the range take none at all. Inward justification
+ * never leaves the panel. Rotated and repelled labels keep the old fixed
+ * room: 2 em on x, half an em on y, at both ends.
+ */
+export function textPadSides(
+  geoms: GeomConfig[],
+  bindings: BoundPoint[][],
+  axis: 'x' | 'y',
+  type: ScaleType,
+  sizePx: number,
+  extent: readonly [number, number] | undefined,
+): [number, number] {
+  if (type === 'ordinal' || type === 'category') return [0, 0];
+  const fwd = scaleForward(type);
+  const t0 = extent ? fwd(extent[0]) : NaN;
+  const t1 = extent ? fwd(extent[1]) : NaN;
+  const pxPerUnit = Number.isFinite(t1 - t0) && t1 > t0 && sizePx > 0 ? sizePx / (t1 - t0) : 0;
+  let lo = 0;
+  let hi = 0;
+  geoms.forEach((geom, i) => {
+    if (geom?.type !== 'text') return;
+    const points = bindings[i] ?? [];
+    const hasExplicitLabel = points.some(p => Object.prototype.hasOwnProperty.call(p, 'label'));
+    const fixed = geom.repel === true || (geom.angle ?? 0) !== 0;
+    if ((axis === 'x' ? geom.hjust : geom.vjust) === 'inward' && !fixed) return;
+    const positions = markPositions(points, geom, axis, type);
+    let k = 0;
+    for (const p of points) {
+      if (isMissingValue(p[axis])) continue;
+      const pos = positions[k++];
+      if (hasExplicitLabel && (p.label == null || p.label === '')) continue;
+      const fontSize = typeof p.size === 'number' && Number.isFinite(p.size) ? p.size : (geom.size ?? 12);
+      if (fixed) {
+        const pad = axis === 'x' ? fontSize * 2 : fontSize / 2;
+        lo = Math.max(lo, pad);
+        hi = Math.max(hi, pad);
+        continue;
+      }
+      let towardLo: number;
+      let towardHi: number;
+      if (axis === 'x') {
+        const w = estimateTextWidth(textLabelOf(geom, p), fontSize);
+        const share = hjustShare(geom);
+        towardLo = w * share;
+        towardHi = w * (1 - share);
+      } else {
+        // The glyphs run from 0.8 em above the baseline to 0.2 em below
+        // it; the low end of a y axis is the bottom.
+        const baseline = baselineEm(geom) * fontSize;
+        towardLo = baseline + 0.2 * fontSize;
+        towardHi = 0.8 * fontSize - baseline;
+      }
+      const t = fwd(pos);
+      if (pos === undefined || !Number.isFinite(t)) continue;
+      const roomLo = pxPerUnit > 0 ? (t - t0) * pxPerUnit : 0;
+      const roomHi = pxPerUnit > 0 ? (t1 - t) * pxPerUnit : 0;
+      lo = Math.max(lo, towardLo - roomLo);
+      hi = Math.max(hi, towardHi - roomHi);
+    }
+  });
+  return [Math.max(0, lo), Math.max(0, hi)];
+}
+
+/**
+ * The outer padding (a share of the band step, d3's paddingOuter) a
+ * category x axis needs so that text reaching past its first or last band
+ * stays in the panel: a label left-aligned and nudged right of the last
+ * column, a right-aligned one left of the first. Solved exactly for the
+ * padding, since the step shrinks as the padding grows. 0 when every
+ * label fits the room a band already has.
+ */
+export function bandTextPaddingOuter(
+  geoms: GeomConfig[],
+  bindings: BoundPoint[][],
+  levels: readonly string[],
+  widthPx: number,
+  paddingInner: number,
+): number {
+  const n = levels.length;
+  if (n === 0 || !(widthPx > 0)) return 0;
+  const index = new Map(levels.map((l, i) => [String(l), i]));
+  let needed = 0;
+  // pO ≥ (c + reach·(n − pI)/W) / (1 − 2·reach/W), where c is the room the
+  // label already has, in steps, counted negative.
+  const require = (reach: number, c: number): void => {
+    if (!(reach > 0) || 2 * reach >= widthPx) return;
+    needed = Math.max(needed, (c + reach * (n - paddingInner) / widthPx) / (1 - 2 * reach / widthPx));
+  };
+  geoms.forEach((geom, gi) => {
+    if (geom?.type !== 'text' || geom.repel || (geom.angle ?? 0) !== 0 || geom.hjust === 'inward') return;
+    const points = bindings[gi] ?? [];
+    const hasExplicitLabel = points.some(p => Object.prototype.hasOwnProperty.call(p, 'label'));
+    const nudge = layerNudge(geom).x ?? 0;
+    const share = hjustShare(geom);
+    for (const p of points) {
+      const i = index.get(String(p.x));
+      if (i === undefined) continue;
+      if (hasExplicitLabel && (p.label == null || p.label === '')) continue;
+      const fontSize = typeof p.size === 'number' && Number.isFinite(p.size) ? p.size : (geom.size ?? 12);
+      const w = estimateTextWidth(textLabelOf(geom, p), fontSize);
+      // From the band centre: n − i − ½ − pI/2 + pO steps to the right
+      // edge, i + (1 − pI)/2 + pO steps to the left edge.
+      require(w * (1 - share), nudge - (n - i - 0.5 - paddingInner / 2));
+      require(w * share, -nudge - (i + (1 - paddingInner) / 2));
+    }
+  });
+  return needed;
+}
+
+/** The text a label row shows (its template, else its label, else its value) — for size estimates. */
+function textLabelOf(geom: TextGeomConfig, p: BoundPoint): string {
+  const pp = p as PositionedPoint;
+  const raw = pp._stackAxis ? { ...p, [pp._stackAxis]: pp._value } : p;
+  return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw) : String(raw.label ?? raw.y ?? '');
 }
 
 /**
@@ -932,6 +1223,7 @@ export function boundExtent(
   geoms: GeomConfig[],
   axis: 'x' | 'y',
   includeZeroBaseline = true,
+  type?: ScaleType,
 ): [number, number] | undefined {
   let lo = Infinity;
   let hi = -Infinity;
@@ -952,6 +1244,15 @@ export function boundExtent(
     const horizontal = !!geom && 'orientation' in geom && geom.orientation === 'y';
     const valueAxis = horizontal ? 'x' : 'y';
     const onZero = !!geom && standsOnZero(geom, axis);
+    // A reference line from the xintercept / yintercept aesthetic trains
+    // its own axis on the intercepts and nothing else — ggplot2's
+    // geom_vline does not inherit the plot's x and y (inherit.aes =
+    // FALSE). The fixed form keeps training as it always has.
+    const ref = interceptKeyOf(geom, points);
+    if (ref) {
+      if (ref.axis === axis) for (const p of points) add(p[ref.key]);
+      return;
+    }
     let any = false;
     for (const p of points as Array<BoundPoint & { _v0?: number; _v1?: number }>) {
       if (barLike && axis === valueAxis && (p._v0 !== undefined || p._v1 !== undefined)) {
@@ -971,8 +1272,33 @@ export function boundExtent(
     }
     if (onZero && includeZeroBaseline && any) add(0);
   });
+  // A nudged layer stands at its nudged positions (with `type`, the
+  // scale's transformed space).
+  const moved = type ? positionedExtent(bindings, geoms, axis, type) : undefined;
+  if (moved) {
+    add(moved[0]);
+    add(moved[1]);
+  }
 
   return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : undefined;
+}
+
+/**
+ * The intercept aesthetic a reference-line layer draws from — `xintercept`
+ * on a vline, `yintercept` on an hline — when it has no fixed intercept
+ * and its rows carry the aesthetic. Undefined for every other layer.
+ */
+function interceptKeyOf(
+  geom: GeomConfig | undefined,
+  points: BoundPoint[],
+): { key: 'xintercept' | 'yintercept'; axis: 'x' | 'y' } | undefined {
+  if (geom?.type === 'vline' && geom.xintercept == null && points.some(p => 'xintercept' in p)) {
+    return { key: 'xintercept', axis: 'x' };
+  }
+  if (geom?.type === 'hline' && geom.yintercept == null && points.some(p => 'yintercept' in p)) {
+    return { key: 'yintercept', axis: 'y' };
+  }
+  return undefined;
 }
 
 /**
@@ -985,6 +1311,23 @@ export function standsOnZero(geom: GeomConfig, axis: 'x' | 'y'): boolean {
   const horizontal = 'orientation' in geom && geom.orientation === 'y';
   if (barLike) return axis === (horizontal ? 'x' : 'y');
   return geom.type === 'area' && axis === 'y';
+}
+
+/** A continuous scale's domain as numbers (dates by their time); undefined for a band scale. */
+function numericDomain(scale: GgpbiScale): [number, number] | undefined {
+  if (typeof (scale as any).bandwidth === 'function') return undefined;
+  const dom = (scale as any).domain() as unknown[];
+  if (!dom || dom.length < 2) return undefined;
+  const a = positionNumber(dom[0]);
+  const b = positionNumber(dom[dom.length - 1]);
+  return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : undefined;
+}
+
+/** Widen a continuous scale's domain to take in `extent` (a time scale takes the numbers as times). */
+function widenDomain(scale: GgpbiScale, extent: [number, number] | undefined): void {
+  const dom = numericDomain(scale);
+  if (!dom || !extent) return;
+  (scale as any).domain([Math.min(dom[0], extent[0]), Math.max(dom[1], extent[1])]);
 }
 
 /**
@@ -1026,88 +1369,61 @@ export function trainScales(
     xBandOpts.paddingOuter = Math.max(baseOuter, extraFrac);
   }
 
-  // Range aesthetics (segment ends, pointrange bounds) extend the domain
-  // of their axis — a segment to xend must stay inside the panel.
-  const collectRangeFields = (axis: 'x' | 'y'): string[] => {
-    const keys: Array<keyof AesMapping> = axis === 'x'
-      ? ['xend', 'xmin', 'xmax']
-      : ['yend', 'ymin', 'ymax'];
-    const fields: string[] = [];
-    const layerAesList = [spec.aes, ...spec.layers.map(l => l.aes ?? l.geom.aes)];
-    for (const a of layerAesList) {
-      if (!a) continue;
-      for (const k of keys) {
-        const f = a[k];
-        if (typeof f === 'string' && f) fields.push(f);
-      }
-    }
-    return fields;
-  };
-
-  // X scale (union domain with range fields on continuous axes)
-  const xScale = createScale(data, spec.aes.x!, xType, [0, innerWidth], xBandOpts);
-  const xRangeFields = collectRangeFields('x');
-  if (xRangeFields.length > 0 && xType !== 'ordinal' && xType !== 'category') {
-    let xMin = Infinity;
-    let xMax = -Infinity;
-    for (const field of [spec.aes.x!, ...xRangeFields]) {
-      for (const d of data) {
-        if (isMissingValue(d[field])) continue;
-        const v = Number(d[field]);
-        if (!isNaN(v)) {
-          if (v < xMin) xMin = v;
-          if (v > xMax) xMax = v;
-        }
-      }
-    }
-    if (isFinite(xMin) && isFinite(xMax)) {
-      (xScale as any).domain([xMin, xMax]);
-    }
-  }
-  // Y scale: union domain across all y-fields
-  const allYFields = new Set<string>();
-  if (spec.aes.y) allYFields.add(spec.aes.y);
-  for (const layer of spec.layers) {
-    const layerAes = layer.aes ?? layer.geom.aes;
-    if (layerAes?.y) allYFields.add(layerAes.y);
-  }
-  for (const f of collectRangeFields('y')) {
-    if (yType !== 'ordinal' && yType !== 'category') allYFields.add(f);
-  }
-
-  let yScale: GgpbiScale;
-  if (allYFields.size > 1) {
-    let yMin = Infinity;
-    let yMax = -Infinity;
-    for (const field of allYFields) {
+  // Every field mapped to an axis trains it — the plot's, each layer's and,
+  // on a continuous axis, the range aesthetics (a segment to xend must stay
+  // inside the panel), the same on x and y.
+  const unionDomain = (scale: GgpbiScale, fields: string[]): void => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const field of fields) {
       for (const d of data) {
         // Blank is not zero: Number(null) is 0, and a measure that is
         // BLANK for half the rows would drag every axis down to 0.
         if (isMissingValue(d[field])) continue;
         const v = Number(d[field]);
         if (!isNaN(v)) {
-          if (v < yMin) yMin = v;
-          if (v > yMax) yMax = v;
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
         }
       }
     }
-    // Build the scale from a field that has values: the global y may be
-    // blank where another layer's measure is not.
-    const scaleField = [spec.aes.y!, ...allYFields].find(f => data.some(d => !isMissingValue(d[f])))
-      ?? spec.aes.y!;
-    yScale = createScale(data, scaleField, yType, [innerHeight, 0]);
-    if (isFinite(yMin) && isFinite(yMax)) {
-      (yScale as any).domain([yMin, yMax]);
-    }
-  } else {
-    yScale = createScale(data, spec.aes.y!, yType, [innerHeight, 0]);
-  }
+    if (isFinite(lo) && isFinite(hi)) (scale as any).domain([lo, hi]);
+  };
+  const isDiscreteType = (t: ScaleType) => t === 'ordinal' || t === 'category';
+  // Build a scale from a field that has values: the plot's own may be
+  // blank where another layer's measure is not.
+  const scaleFieldOf = (main: string, fields: string[]): string =>
+    [main, ...fields].find(f => data.some(d => !isMissingValue(d[f]))) ?? main;
+
+  const allXFields = axisFields(spec, 'x', !isDiscreteType(xType));
+  const xScale = createScale(data, scaleFieldOf(spec.aes.x!, allXFields), xType, [0, innerWidth], xBandOpts);
+  if (allXFields.length > 1 && !isDiscreteType(xType)) unionDomain(xScale, allXFields);
+
+  const allYFields = axisFields(spec, 'y', !isDiscreteType(yType));
+  const yScale = createScale(data, scaleFieldOf(spec.aes.y!, allYFields), yType, [innerHeight, 0]);
+  if (allYFields.length > 1 && !isDiscreteType(yType)) unionDomain(yScale, allYFields);
   // Bars and areas stand on zero: the baseline and the stack edges join
   // the trained range first, then both axes expand (and limits apply) once.
   const onZero = trainBaselineAxes(spec, layerBindings, xScale, yScale, xType, yType);
-  applyExpandAndLimits(xScale, xType, xCfg, geomPad.x, xCfg.expand,
+  // Nudged layers and stacked text train the scale where they stand.
+  widenDomain(xScale, positionedExtent(layerBindings, geoms, 'x', xType));
+  widenDomain(yScale, positionedExtent(layerBindings, geoms, 'y', yType));
+  // Text labels reach out on the side their justification puts them.
+  const sides = (scale: GgpbiScale, axis: 'x' | 'y', type: ScaleType, size: number, pad: number): [number, number] => {
+    const [lo, hi] = textPadSides(geoms, layerBindings, axis, type, size, numericDomain(scale));
+    return [Math.max(pad, lo), Math.max(pad, hi)];
+  };
+  applyExpandAndLimits(xScale, xType, xCfg, sides(xScale, 'x', xType, innerWidth, geomPad.x), xCfg.expand,
     isFixedExpand(xCfg.expand) ? data.map(d => d[spec.aes.x!]) : undefined, onZero.x);
-  applyExpandAndLimits(yScale, yType, yCfg, geomPad.y, undefined, undefined, onZero.y);
+  applyExpandAndLimits(yScale, yType, yCfg, sides(yScale, 'y', yType, innerHeight, geomPad.y),
+    undefined, undefined, onZero.y);
+  // A category x axis keeps labels that reach past its outer bands (series
+  // names beside the last column) inside, by widening its outer padding.
+  if (xBandOpts && !isFixedExpand(xCfg.expand)) {
+    const band = xScale as d3.ScaleBand<string>;
+    const needed = bandTextPaddingOuter(geoms, layerBindings, band.domain(), innerWidth, band.paddingInner());
+    if (needed > band.paddingOuter()) band.paddingOuter(needed);
+  }
 
   // Color scale
   const colorScale = createColorScale(data, spec.aes, theme, spec.scales);
@@ -1328,7 +1644,9 @@ export function computeLayout(
 
   let baseMargin = margin ?? theme.margin;
   let yAxisRoom = 0;
+  let xAxisRoomTop = 0;
   const yRight = parseScaleConfig(spec.scales?.y).position === 'right';
+  const xTop = parseScaleConfig(spec.scales?.x).position === 'top';
   if (!margin) {
     // The theme's static margin budgets one font-height for tick labels,
     // which clips wide labels (e.g. category names on a horizontal strip plot).
@@ -1353,26 +1671,32 @@ export function computeLayout(
     const side = Math.max(floor, Math.min(required, cap));
     yAxisRoom = Math.max(0, side - theme.halfLine * 2 - titleRoom);
 
-    // Bottom: x tick labels and title, each only when it is drawn.
+    // Bottom: x tick labels and title, each only when it is drawn. An x
+    // axis at the top (ggplot2 position = "top") takes the same room above
+    // the panel instead; the bottom keeps only the plot margin.
     const xTitle = !isBlankLabel(spec.xLabel);
-    const xAxis = drawsBottomXAxis(spec);
+    const xAxis = drawsOuterXAxis(spec);
     const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
-    const bottom = xTitle && xText
+    const xSide = xTitle && xText
       ? theme.margin.bottom
       : Math.round(
         theme.halfLine * 2
         + (xText ? theme.axisTextSize + theme.halfLine / 2 : xAxis ? theme.tickLength : 0)
         + (xTitle ? theme.axisTitleSize + theme.halfLine / 2 : 0),
       );
+    const outer = Math.round(theme.halfLine * 2);
+    const bottom = xTop ? outer : xSide;
+    xAxisRoomTop = xTop ? Math.max(0, xSide - outer) : 0;
     // With the y axis on the right nothing on the left makes room for the
     // first x label, which is centred on the panel's left edge ("Jan. 2024"
     // under a time axis): keep half of it inside the plot.
     const left = yRight
       ? Math.max(Math.round(theme.halfLine * 2), Math.ceil(estimateXTickLabelWidth(spec, theme) / 2))
       : side;
+    const top = theme.margin.top + xAxisRoomTop;
     baseMargin = yRight
-      ? { ...theme.margin, left, right: side, bottom }
-      : { ...theme.margin, left: side, bottom };
+      ? { ...theme.margin, top, left, right: side, bottom }
+      : { ...theme.margin, top, left: side, bottom };
   }
 
   // The legend takes room on its own side; a top or bottom legend is its
@@ -1405,6 +1729,7 @@ export function computeLayout(
     margin: effectiveMargin,
     yAxisRoom,
     legendRoom,
+    xAxisRoomTop,
   };
 }
 
@@ -1446,15 +1771,17 @@ export function isBlankLabel(label: string | undefined): boolean {
 }
 
 /**
- * Does the plot draw x tick labels along its bottom edge? Not when a
- * facet's `rowAxes` takes them off the last row (the flat bar panel of a
- * line-over-bars chart), so that edge needs no room for them.
+ * Does the plot draw x tick labels along its outer edge — the bottom, or
+ * the top for an x axis at the top? Not when a facet's `rowAxes` takes
+ * them off that outer row (the flat bar panel of a line-over-bars chart),
+ * so that edge needs no room for them.
  */
-export function drawsBottomXAxis(spec: PlotSpec): boolean {
+export function drawsOuterXAxis(spec: PlotSpec): boolean {
   const facet = spec.facet;
   if (!facet?.rowAxes || !(facet.wrap || facet.row || facet.col)) return true;
   const { nRows } = facetDims(facet, (spec.data ?? []) as Array<Record<string, unknown>>);
-  return parseRowAxes(facet.rowAxes[nRows - 1])?.x ?? true;
+  const top = parseScaleConfig(spec.scales?.x).position === 'top';
+  return parseRowAxes(facet.rowAxes[top ? 0 : nRows - 1])?.x ?? true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1643,6 +1970,11 @@ export function buildPlot(
   // re-resolve to a different stat.
   const preStatSpec = spec;
 
+  // 1.6 A position only the layers map (aes(y = region) + geom_col(aes(x =
+  // delta))) names its axis — after the snapshot, so the code views keep
+  // the aesthetics where the user put them.
+  spec = liftLayerPositions(spec);
+
   // 2. Compute stats (stat_count for bars)
   const statResult = computeStat(spec, data);
   spec = statResult.spec;
@@ -1697,14 +2029,8 @@ export function buildPlot(
   layerBindings = computeSizeScale(layerBindings, statData, spec.aes.size);
 
   // 8. Position adjustments (dodge, stack, fill — pure data transforms)
-  const positionedBindings: BoundPoint[][] = spec.layers.map((layer, i) => {
-    const geom = layer.geom;
-    const needsPosition = geom.type === 'bar' || geom.type === 'col' || geom.type === 'histogram';
-    if (needsPosition) {
-      return computePosition(layerBindings[i], geom);
-    }
-    return layerBindings[i];
-  });
+  const positionedBindings: BoundPoint[][] = spec.layers.map((layer, i) =>
+    positionLayer(layerBindings[i], layer.geom, spec));
 
   // 8.5 gghighlight: unhighlighted marks draw first (underneath) and, in
   // row mode, carry a synthetic colour key the wrapped scale maps to grey.

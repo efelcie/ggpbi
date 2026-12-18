@@ -732,8 +732,19 @@ export class Visual implements IVisual {
         const layerWidth = (layerSettings as any).width?.value as number | undefined;
         const layerNudgeX = (layerSettings as any).nudgeX?.value as number | undefined;
         const layerNudgeY = (layerSettings as any).nudgeY?.value as number | undefined;
+        const layerStackVjust = (layerSettings as any).stackVjust?.value as number | undefined;
+        // Nudge X / Y apply with Position Nudge, and to stacked text after
+        // stacking (ggpp::position_stacknudge).
+        const layerNudges = layerPosition === 'nudge'
+          || (layerType === 'text' && (layerPosition === 'stack' || layerPosition === 'fill'));
         const layerOrientation = extractEnum((layerSettings as any).orientation?.value) as 'x' | 'y' || undefined;
         const layerRepel = (layerSettings as any).repel?.value as boolean | undefined;
+        // Text justification (ggplot2 hjust / vjust): the pane's words as
+        // ggplot2's numbers; Center / Middle are the default and stay out.
+        const layerHjust = ({ left: 0, right: 1, inward: 'inward' } as Record<string, number | 'inward'>)[
+          extractEnum((layerSettings as any).hjust?.value)];
+        const layerVjust = ({ bottom: 0, top: 1, inward: 'inward' } as Record<string, number | 'inward'>)[
+          extractEnum((layerSettings as any).vjust?.value)];
         const layerApplyHighlight = (layerSettings as any).applyHighlight?.value as boolean | undefined;
         const layerFilter = extractEnum((layerSettings as any).layerFilter?.value) as 'min' | 'max' | 'extremes' | 'none' | '' || undefined;
         const layerLabelTemplate = ((layerSettings as any).labelTemplate?.value as string | undefined)?.trim();
@@ -745,6 +756,24 @@ export class Visual implements IVisual {
           y: resolveYField(li, layerYFieldSetting),
         };
         if (hasSizeField) layerAes.size = 'size';
+        // X field (ggplot2 aes(x =) per layer): an explicit x1 … x4 picks
+        // that X measure. Auto leaves the plot's x — the first measure; the
+        // others feed segment ends and ranges below.
+        const layerXFieldSetting = extractEnum((layerSettings as any).xField?.value);
+        const xFieldIdx = /^x[1-4]$/.test(layerXFieldSetting) ? Number(layerXFieldSetting[1]) : 0;
+        if (xFieldIdx > 0 && xCatIdx < 0 && xColumns.length >= xFieldIdx) {
+          layerAes.x = xColumns.length > 1 ? `x${xFieldIdx}` : 'x';
+        }
+        // Reference line layers draw at their field, ggplot2's
+        // geom_vline(aes(xintercept =)) / geom_hline(aes(yintercept =)):
+        // one line per row with a value, so facets split them. A vertical
+        // line takes the layer's X field, a horizontal one its Y field.
+        if (layerType === 'vline') {
+          layerAes.xintercept = layerAes.x ?? xFieldName;
+          delete layerAes.x;
+        } else if (layerType === 'hline') {
+          layerAes.yintercept = layerAes.y;
+        }
 
         // Range aesthetics from extra measures in the wells:
         // X well → x1 (start/centre), x2 (end/min), x3 (max) — horizontal;
@@ -801,10 +830,15 @@ export class Visual implements IVisual {
             ...(layerArrowAngle != null && layerArrowAngle !== 30 && { arrowAngle: layerArrowAngle }),
             ...(layerJust != null && layerJust !== 0.5 && { just: layerJust }),
             ...(layerWidth != null && layerWidth !== 0.9 && layerWidth > 0 && { width: layerWidth }),
-            ...(layerPosition === 'nudge' && layerNudgeX && { nudgeX: layerNudgeX }),
-            ...(layerPosition === 'nudge' && layerNudgeY && { nudgeY: layerNudgeY }),
+            ...(layerNudges && layerNudgeX && { nudgeX: layerNudgeX }),
+            ...(layerNudges && layerNudgeY && { nudgeY: layerNudgeY }),
+            // A stacked label's place in its segment (ggplot2 default 1, the top).
+            ...(layerType === 'text' && (layerPosition === 'stack' || layerPosition === 'fill')
+              && layerStackVjust != null && layerStackVjust !== 1 && { stackVjust: layerStackVjust }),
             ...(layerOrientation && layerOrientation !== 'x' && { orientation: layerOrientation }),
             ...(layerRepel && { repel: true }),
+            ...(layerType === 'text' && layerHjust !== undefined && { hjust: layerHjust }),
+            ...(layerType === 'text' && layerVjust !== undefined && { vjust: layerVjust }),
             ...(layerApplyHighlight === false && { highlight: false }),
             ...(layerFilter && layerFilter !== 'none' && { filter: layerFilter }),
             ...(layerLabelTemplate && { labelTemplate: layerLabelTemplate }),
@@ -1121,6 +1155,8 @@ export class Visual implements IVisual {
                 ...(breaks && { dateBreaks: breaks }),
                 // On is the default; only off (element_blank) reaches the spec.
                 ...(card.showLabels.value === false && { showLabels: false }),
+                // Off is the default; on is ggplot2's limits = rev.
+                ...(card.reverse.value === true && { reverse: true }),
                 // Auto (the breaks decide) stays out of the spec.
                 ...(/^\d$/.test(extractDropdown(card.labelDecimals.value)) && { labelDecimals: Number(extractDropdown(card.labelDecimals.value)) }),
               };
@@ -1142,6 +1178,7 @@ export class Visual implements IVisual {
                 return expand === 'halfStep' || expand === 'none' ? { expand } : {};
               })(),
               ...(extractDropdown(s.scaleX.dateLabelPosition.value) === 'period' && { dateLabelPosition: 'period' as const }),
+              ...(extractDropdown(s.scaleX.position.value) === 'top' && { position: 'top' as const }),
             };
             const y = {
               ...(scaleY && { type: scaleY }),
@@ -1216,6 +1253,10 @@ export class Visual implements IVisual {
               ...((): { heights?: number[] } => {
                 const heights = parseHeights(s.facet.heights.value);
                 return heights ? { heights } : {};
+              })(),
+              ...((): { widths?: number[] } => {
+                const widths = parseHeights(s.facet.widths.value);
+                return widths ? { widths } : {};
               })(),
               ...(s.facet.strips.value === false && { strips: false }),
               ...((): { rowAxes?: string[] } => {

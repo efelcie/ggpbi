@@ -909,3 +909,66 @@ export const units: DataPoint[] = (() => {
   const scaleMax = Math.max(...north, ...south);
   return months.map((month, i) => ({ month, monthNo: i + 1, north: north[i], south: south[i], scaleMax }));
 })();
+
+/**
+ * Invented regional figures in thousands, long format for a text table:
+ * one row per region and figure — actual (AC), plan (PL) and the variance
+ * AC − PL (ΔPL). `sign` names the colour of a cell: pos or neg for a
+ * variance, none for AC and PL. `regionNo` and `figureNo` keep the data
+ * order (Power BI sorts `region` and `figure` by them).
+ */
+export const regions: DataPoint[] = (() => {
+  const names = ['North', 'South', 'East', 'West', 'Central'];
+  const ac = [120, 95, 143, 78, 101];
+  const pl = [110, 100, 130, 85, 98];
+  return names.flatMap((region, i) => {
+    const delta = ac[i] - pl[i];
+    const sign = delta > 0 ? 'pos' : delta < 0 ? 'neg' : 'none';
+    return [
+      { region, regionNo: i + 1, figure: 'AC', figureNo: 1, value: ac[i], sign: 'none' },
+      { region, regionNo: i + 1, figure: 'PL', figureNo: 2, value: pl[i], sign: 'none' },
+      { region, regionNo: i + 1, figure: 'ΔPL', figureNo: 3, value: delta, sign },
+    ];
+  });
+})();
+
+/**
+ * The `regions` figures reshaped for a table with a bar column: one panel
+ * per table column. Text rows (`column` AC, PL, ΔPL) carry the number in
+ * `value`, the text position `x = 1` and the colour name `sign` (none for
+ * AC and PL); bar rows (`column` "ΔPL bar") carry the variance in `bar`
+ * and its `sign`. `zero` is 0 in every row — `expand_limits(x = 0)` as a
+ * field, so every column's scale reaches zero. `regionNo` and `columnNo`
+ * keep the data order (Power BI sorts `region` and `column` by them).
+ */
+export const regionTable: DataPoint[] = regions.flatMap(d => {
+  const base = { region: d.region, regionNo: d.regionNo, zero: 0 };
+  const text = { ...base, column: d.figure, columnNo: d.figureNo, x: 1, value: d.value, sign: d.sign };
+  return d.figure === 'ΔPL'
+    ? [text, { ...base, column: 'ΔPL bar', columnNo: 4, bar: d.value, sign: d.sign }]
+    : [text];
+});
+
+/**
+ * Invented revenue in millions by fiscal year and product line, long
+ * format for stacked columns: one row per year and line. `total` is the
+ * year's sum in every row of that year (the label above each column).
+ * `periodNo` and `seriesNo` keep the data order (Power BI sorts `period`
+ * and `series` by them); Hardware, the largest line, stacks at the bottom.
+ */
+export const revenueMix: DataPoint[] = (() => {
+  const lines = ['Hardware', 'Services', 'Licences'];
+  const years: Array<[string, number[]]> = [
+    ['FY22', [42, 25, 13]],
+    ['FY23', [45, 28, 15]],
+    ['FY24', [44, 32, 18]],
+    ['FY25', [48, 35, 21]],
+    ['FY26', [51, 37, 24]],
+  ];
+  return years.flatMap(([period, values], p) => {
+    const total = values.reduce((a, b) => a + b, 0);
+    return values.map((value, s) => ({
+      period, periodNo: p + 1, series: lines[s], seriesNo: s + 1, value, total,
+    }));
+  });
+})();

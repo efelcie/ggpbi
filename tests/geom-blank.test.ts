@@ -83,12 +83,13 @@ describe('geom_blank', () => {
     expect(south / north).toBeCloseTo((8 / 30) / (55 / 300), 1);
   });
 
-  it('only y counts: a blank x does not widen the x axis (docs: use X Axis Max)', () => {
+  it('a blank x widens the x axis like a blank y the y axis (horizontal bars)', () => {
     const data: DataPoint[] = [{ c: 'a', v: 5, cap: 200 }, { c: 'b', v: 120, cap: 200 }];
     const spec = ggpbi().data(data).aes({ x: 'v', y: 'c' }).geom('col', { orientation: 'y' })
       .layer({ geom: { type: 'blank' }, aes: { x: 'cap' } }).spec();
     const x = (buildPlot(spec).scales.x as any).domain().map(Number);
-    expect(x[1]).toBeLessThan(200);
+    expect(x[0]).toBe(0);
+    expect(x[1]).toBeGreaterThanOrEqual(200);
   });
 
   it('is left out of the accessible description', () => {

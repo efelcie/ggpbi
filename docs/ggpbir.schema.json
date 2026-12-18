@@ -523,7 +523,9 @@
                                 "'crossbar'",
                                 "'blank'",
                                 "'density'",
-                                "'violin'"
+                                "'violin'",
+                                "'hline'",
+                                "'vline'"
                               ]
                             }
                           }
@@ -563,6 +565,43 @@
                                 "'y4'",
                                 "'y5'",
                                 "'y6'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "xField": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'x1'",
+                                "'x2'",
+                                "'x3'",
+                                "'x4'"
                               ]
                             }
                           }
@@ -1449,6 +1488,37 @@
                     }
                   }
                 },
+                "stackVjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "lineEnd": {
                   "type": "object",
                   "additionalProperties": false,
@@ -1911,6 +1981,78 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "hjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'left'",
+                                "'center'",
+                                "'right'",
+                                "'inward'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "vjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'middle'",
+                                "'top'",
+                                "'inward'"
                               ]
                             }
                           }
@@ -2047,7 +2189,9 @@
                                 "'crossbar'",
                                 "'blank'",
                                 "'density'",
-                                "'violin'"
+                                "'violin'",
+                                "'hline'",
+                                "'vline'"
                               ]
                             }
                           }
@@ -2087,6 +2231,43 @@
                                 "'y4'",
                                 "'y5'",
                                 "'y6'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "xField": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'x1'",
+                                "'x2'",
+                                "'x3'",
+                                "'x4'"
                               ]
                             }
                           }
@@ -2973,6 +3154,37 @@
                     }
                   }
                 },
+                "stackVjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "lineEnd": {
                   "type": "object",
                   "additionalProperties": false,
@@ -3435,6 +3647,78 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "hjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'left'",
+                                "'center'",
+                                "'right'",
+                                "'inward'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "vjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'middle'",
+                                "'top'",
+                                "'inward'"
                               ]
                             }
                           }
@@ -3571,7 +3855,9 @@
                                 "'crossbar'",
                                 "'blank'",
                                 "'density'",
-                                "'violin'"
+                                "'violin'",
+                                "'hline'",
+                                "'vline'"
                               ]
                             }
                           }
@@ -3611,6 +3897,43 @@
                                 "'y4'",
                                 "'y5'",
                                 "'y6'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "xField": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'x1'",
+                                "'x2'",
+                                "'x3'",
+                                "'x4'"
                               ]
                             }
                           }
@@ -4497,6 +4820,37 @@
                     }
                   }
                 },
+                "stackVjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "lineEnd": {
                   "type": "object",
                   "additionalProperties": false,
@@ -4959,6 +5313,78 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "hjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'left'",
+                                "'center'",
+                                "'right'",
+                                "'inward'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "vjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'middle'",
+                                "'top'",
+                                "'inward'"
                               ]
                             }
                           }
@@ -5095,7 +5521,9 @@
                                 "'crossbar'",
                                 "'blank'",
                                 "'density'",
-                                "'violin'"
+                                "'violin'",
+                                "'hline'",
+                                "'vline'"
                               ]
                             }
                           }
@@ -5135,6 +5563,43 @@
                                 "'y4'",
                                 "'y5'",
                                 "'y6'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "xField": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'x1'",
+                                "'x2'",
+                                "'x3'",
+                                "'x4'"
                               ]
                             }
                           }
@@ -6021,6 +6486,37 @@
                     }
                   }
                 },
+                "stackVjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "lineEnd": {
                   "type": "object",
                   "additionalProperties": false,
@@ -6483,6 +6979,78 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "hjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'left'",
+                                "'center'",
+                                "'right'",
+                                "'inward'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "vjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'middle'",
+                                "'top'",
+                                "'inward'"
                               ]
                             }
                           }
@@ -6619,7 +7187,9 @@
                                 "'crossbar'",
                                 "'blank'",
                                 "'density'",
-                                "'violin'"
+                                "'violin'",
+                                "'hline'",
+                                "'vline'"
                               ]
                             }
                           }
@@ -6659,6 +7229,43 @@
                                 "'y4'",
                                 "'y5'",
                                 "'y6'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "xField": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'x1'",
+                                "'x2'",
+                                "'x3'",
+                                "'x4'"
                               ]
                             }
                           }
@@ -7545,6 +8152,37 @@
                     }
                   }
                 },
+                "stackVjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "lineEnd": {
                   "type": "object",
                   "additionalProperties": false,
@@ -8007,6 +8645,78 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "hjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'left'",
+                                "'center'",
+                                "'right'",
+                                "'inward'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "vjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'middle'",
+                                "'top'",
+                                "'inward'"
                               ]
                             }
                           }
@@ -8143,7 +8853,9 @@
                                 "'crossbar'",
                                 "'blank'",
                                 "'density'",
-                                "'violin'"
+                                "'violin'",
+                                "'hline'",
+                                "'vline'"
                               ]
                             }
                           }
@@ -8183,6 +8895,43 @@
                                 "'y4'",
                                 "'y5'",
                                 "'y6'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "xField": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'auto'",
+                                "'x1'",
+                                "'x2'",
+                                "'x3'",
+                                "'x4'"
                               ]
                             }
                           }
@@ -9069,6 +9818,37 @@
                     }
                   }
                 },
+                "stackVjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "lineEnd": {
                   "type": "object",
                   "additionalProperties": false,
@@ -9531,6 +10311,78 @@
                               "enum": [
                                 "true",
                                 "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "hjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'left'",
+                                "'center'",
+                                "'right'",
+                                "'inward'"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "vjust": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'middle'",
+                                "'top'",
+                                "'inward'"
                               ]
                             }
                           }
@@ -9718,6 +10570,40 @@
                             "Value": {
                               "type": "string",
                               "pattern": "^'[\\s\\S]*'$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "'bottom'",
+                                "'top'"
+                              ]
                             }
                           }
                         }
@@ -10084,6 +10970,40 @@
                   }
                 },
                 "showLabels": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reverse": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
@@ -10663,6 +11583,40 @@
                   }
                 },
                 "showLabels": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reverse": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
@@ -14452,6 +15406,37 @@
                   }
                 },
                 "heights": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^'[\\s\\S]*'$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "widths": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [

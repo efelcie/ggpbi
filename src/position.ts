@@ -25,6 +25,13 @@ export interface PositionedPoint extends BoundPoint {
   _dodgeN?: number;
   /** Dodge: use padding between sub-bars (dodge2). */
   _dodgePadded?: boolean;
+  /**
+   * Stacked or filled text: the value before stacking moved the position
+   * (the label and the tooltip still show it).
+   */
+  _value?: unknown;
+  /** The axis stacked text moved along ('y' for columns, 'x' for horizontal bars). */
+  _stackAxis?: 'x' | 'y';
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +233,51 @@ export function computePosition(
 }
 
 // ---------------------------------------------------------------------------
+// Text positions — labels at the bars they belong to
+// ---------------------------------------------------------------------------
+
+/**
+ * Position adjustment for a text layer, ggplot2's `geom_text(position =)`:
+ *
+ * - `stack` / `fill`: the rows stack exactly as bars do (same category,
+ *   same group order, negative values in their own stack), and each label
+ *   moves to `stackVjust` of its segment — 0 the bottom, 0.5 the middle,
+ *   1 the top (the default), `position_stack(vjust =)`; lower and upper
+ *   on the axis, for a negative segment too. The value before
+ *   stacking stays in `_value`.
+ * - `dodge` / `dodge2`: the rows carry the dodge group like dodged bars;
+ *   the text scene moves each label to the centre of its group's slot
+ *   (the slots span `width` of the band, `position_dodge(width =)`).
+ * - anything else: the rows as they are.
+ *
+ * `orientation` 'y' stacks along x (horizontal bars).
+ */
+export function positionText(
+  points: BoundPoint[],
+  geom: GeomConfig,
+  orientation: 'x' | 'y' = 'x',
+): PositionedPoint[] {
+  const position = geom.position;
+  if (position === 'dodge' || position === 'dodge2') return applyDodge(points, position === 'dodge2');
+  if (position !== 'stack' && position !== 'fill') return points.map(d => ({ ...d }));
+  const vjustRaw = geom.stackVjust;
+  const vjust = typeof vjustRaw === 'number' && Number.isFinite(vjustRaw) ? vjustRaw : 1;
+  const stacked = position === 'fill' ? applyFill(points, orientation) : applyStack(points, orientation);
+  const axis = orientation === 'y' ? 'x' : 'y';
+  return stacked.map(d => {
+    const v0 = d._v0;
+    const v1 = d._v1;
+    const raw = d[axis];
+    // A blank value (null, BLANK() from Power BI) stays blank: no label,
+    // and the stack stays put — Number(null) would be a 0 at the bottom.
+    if (v0 === undefined || v1 === undefined || raw == null || raw === '' || !Number.isFinite(Number(raw))) return d;
+    // ggplot2 pos_stack: y = (1 - vjust) * ymin + vjust * ymax — the
+    // lower and the upper edge on the axis, for negative segments too.
+    return { ...d, _value: raw, _stackAxis: axis, [axis]: (1 - vjust) * Math.min(v0, v1) + vjust * Math.max(v0, v1) };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // position_nudge
 // ---------------------------------------------------------------------------
 
@@ -287,33 +339,29 @@ export function nudgeOffsetPx(scale: any, nudge: number | undefined): number {
 }
 
 /**
- * Estimated pixels a nudge needs on a continuous axis before the scale
- * exists: |nudge| in the axis's (transformed) units over the data extent,
- * scaled to the panel size. Padding only shrinks pixels per unit, so the
- * estimate errs on the roomy side. 0 when there is nothing to measure.
+ * The nudge a layer applies, in data units: `nudgeX` / `nudgeY` with
+ * `position: 'nudge'`, and on a stacked or filled text layer, where the
+ * labels move after stacking — `ggpp::position_stacknudge(x =, y =)`,
+ * series names beside the last column. Nothing otherwise.
  */
-export function nudgeExtentPx(
-  values: unknown[],
-  type: string,
-  nudge: number | undefined,
-  sizePx: number,
-): number {
-  if (!nudge || !Number.isFinite(nudge) || !(sizePx > 0)) return 0;
-  const t = (v: unknown): number => {
-    if (v instanceof Date) return v.getTime() / DAY_MS;
-    const n = Number(v);
-    if (type === 'log') return n > 0 ? Math.log10(n) : NaN;
-    if (type === 'sqrt') return Math.sign(n) * Math.sqrt(Math.abs(n));
-    return n;
-  };
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const v of values) {
-    const n = t(v);
-    if (!Number.isFinite(n)) continue;
-    if (n < lo) lo = n;
-    if (n > hi) hi = n;
+export function layerNudge(geom: GeomConfig): { x?: number; y?: number } {
+  const stackedText = geom.type === 'text' && (geom.position === 'stack' || geom.position === 'fill');
+  return geom.position === 'nudge' || stackedText ? { x: geom.nudgeX, y: geom.nudgeY } : {};
+}
+
+/**
+ * A position moved by `position_nudge()`, the way ggplot2 moves it: in the
+ * scale's transformed space — data units on a linear axis, log10 units on
+ * a log axis, square-root units on a sqrt axis, days on a time axis (the
+ * value is a time in ms there). The scale trains on the moved position.
+ */
+export function nudgedPosition(value: number, type: string, nudge: number | undefined): number {
+  if (!nudge || !Number.isFinite(nudge) || !Number.isFinite(value)) return value;
+  if (type === 'time') return value + nudge * DAY_MS;
+  if (type === 'log') return value > 0 ? value * 10 ** nudge : NaN;
+  if (type === 'sqrt') {
+    const t = Math.sign(value) * Math.sqrt(Math.abs(value)) + nudge;
+    return Math.sign(t) * t * t;
   }
-  const span = hi - lo;
-  return Number.isFinite(span) && span > 0 ? Math.abs(nudge) / span * sizePx : 0;
+  return value + nudge;
 }

@@ -1,6 +1,6 @@
 import type { DataPoint } from '../../src/types';
 import { ggpbi, themeDark, themeMinimal, themeBusiness } from '../../src/index';
-import { mtcars, iris, toothGrowth, economics, sales, bridge, units } from './data';
+import { mtcars, iris, toothGrowth, economics, sales, bridge, units, regions, regionTable, revenueMix } from './data';
 
 /**
  * ggplot2 sample gallery — single source of truth.
@@ -26,16 +26,16 @@ export interface GallerySample {
 }
 
 /** Datasets available inside sample code (and documented in gallery.md). */
-export const galleryData: Record<string, DataPoint[]> = { mtcars, iris, toothGrowth, economics, sales, bridge, units };
+export const galleryData: Record<string, DataPoint[]> = { mtcars, iris, toothGrowth, economics, sales, bridge, units, regions, regionTable, revenueMix };
 
 /** Execute a sample's code against a container element. */
 export function runGallerySample(sample: GallerySample, el: HTMLElement): void {
   const fn = new Function(
     'el', 'ggpbi', 'themeDark', 'themeMinimal', 'themeBusiness',
-    'mtcars', 'iris', 'toothGrowth', 'economics', 'sales', 'bridge', 'units',
+    'mtcars', 'iris', 'toothGrowth', 'economics', 'sales', 'bridge', 'units', 'regions', 'regionTable', 'revenueMix',
     sample.code,
   );
-  fn(el, ggpbi, themeDark, themeMinimal, themeBusiness, mtcars, iris, toothGrowth, economics, sales, bridge, units);
+  fn(el, ggpbi, themeDark, themeMinimal, themeBusiness, mtcars, iris, toothGrowth, economics, sales, bridge, units, regions, regionTable, revenueMix);
 }
 
 export const gallerySamples: GallerySample[] = [
@@ -413,6 +413,141 @@ ggpbi()
   .size(640, 360)
   .renderTo(el);`,
     note: 'The business-chart pair of columns per month, from two general pieces: a narrower `width` and `position_nudge()`. Each layer moves half the offset to its side, the later layer draws on top. A nudge on a category axis counts in category distances — `0.08` is 8 % of the step from one month to the next — on a time axis in days. In Power BI: previous year and actual as two measures in Y, two Bar layers, each with Width 0.55, Position Nudge and Nudge X −0.08 / 0.08. `sales` is invented data.',
+  },
+  {
+    id: 'stacked-labels',
+    title: 'Stacked columns with labels at the data',
+    r: `revenueMix |>
+  mutate(period = factor(period, levels = unique(period)),
+         series = factor(series, levels = rev(unique(series)))) |>
+  ggplot(aes(period, value, fill = series)) +
+  geom_col(width = 0.6) +
+  geom_text(aes(label = value), position = position_stack(vjust = 0.5),
+            colour = "white") +
+  geom_text(data = ~ subset(.x, series == "Licences"), aes(y = total, label = total),
+            vjust = 0, position = position_nudge(y = 2), colour = "#333333") +
+  geom_text(data = ~ subset(.x, period == "FY26"), aes(label = series),
+            position = ggpp::position_stacknudge(vjust = 0.5, x = 0.35),
+            hjust = 0, colour = "#333333") +
+  scale_fill_manual(values = c(Hardware = "#404040", Services = "#666666", Licences = "#8C8C8C")) +
+  scale_x_discrete(expand = expansion(add = c(0.6, 1.4))) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.ticks = element_blank(),
+        axis.line.x = element_line(colour = "black"), axis.text.y = element_blank(),
+        legend.position = "none")`,
+    code: `ggpbi()
+  .data(revenueMix)
+  .aes({ x: 'period', y: 'value', fill: 'series' })
+  .geom('col', { width: 0.6, alpha: 1 })
+  .layer({ geom: { type: 'text', position: 'stack', stackVjust: 0.5, color: '#FFFFFF' },
+    aes: { label: 'value' } })
+  .layer({ geom: { type: 'text', vjust: 0, position: 'nudge', nudgeY: 2, color: '#333333',
+    filter: (d) => d.series === 'Licences' }, aes: { y: 'total', label: 'total' } })
+  .layer({ geom: { type: 'text', position: 'stack', stackVjust: 0.5, hjust: 0, nudgeX: 0.35,
+    color: '#333333', filter: (d) => d.period === 'FY26' }, aes: { label: 'series' } })
+  .scale({
+    y: { showLabels: false },
+    fill: { values: { Hardware: '#404040', Services: '#666666', Licences: '#8C8C8C' } },
+  })
+  .theme(themeBusiness())
+  .legend(false)
+  .labels(' ', ' ')
+  .size(560, 340)
+  .renderTo(el);`,
+    note: 'IBCS puts labels at the data, not in a legend box (SI 3.1, UN 2.3): the value in each segment, the total above each column, the series names beside the last column. Three text layers over one stacked column layer. `position_stack(vjust = 0.5)` stacks the labels exactly like the bars and puts each in the middle of its segment — in ggpbi `position: \'stack\'` with `stackVjust: 0.5`, a parameter of the position, apart from the text\'s own `vjust`. The totals stand at a pre-summed `total` field on one row per year, lifted by `position_nudge(y = 2)` (ggpbi has no per-layer `stat_summary()` yet). The series names are the last year\'s rows, stacked the same way, left-aligned and moved right of the column after stacking: ggplot2 has no position that stacks and then nudges, the ggpp package\'s `position_stacknudge(vjust = 0.5, x = 0.35)` does — in ggpbi `nudgeX` on the stacked text layer. ggpbi widens the category axis so the names stay in the panel (the R code spells that out with `expand`). The greys (IBCS UN 3.2: the bottom segment dark, the upper ones lighter) come from `scale_fill_manual()` and are dark enough for white values. In ggplot2 the first factor level stacks on top, hence `levels = rev(…)`; ggpbi stacks in data order, the first series at the bottom. In Power BI: period in X, series in Fill and in Label, three measures in Y — the value, `Stats[Mix total]` (the year\'s total on its top row, blank elsewhere) and `Stats[Mix last]` (the value in the last year, blank elsewhere); Layer 1 Bar (Width 0.6); Layer 2 Text with Y field 1 (Position Stacked, Place in segment 0.5, Label template `{y}`, colour white); Layer 3 Text with Y field 2 (Vertical justification Bottom, Position Nudge, Nudge Y 2, Label template `{y}`); Layer 4 Text with Y field 3 (Position Stacked, Place in segment 0.5, Nudge X 0.35, Horizontal justification Left; the pane offers layers 1 to 3, so set `layer4` with `enabled: true` in the report file, see the [ggpbir reference](ggpbir-reference.md), and its card appears) — a row whose measure is blank draws no label but still stacks; Fill scale values `Hardware = #404040, Services = #666666, Licences = #8C8C8C`; legend off; Y axis labels off; Theme preset Business charts. `revenueMix` is invented data.',
+  },
+  {
+    id: 'text-table',
+    title: 'Text table (cross of two discrete scales)',
+    r: `regions |>
+  mutate(region = factor(region, levels = unique(region)),
+         figure = factor(figure, levels = unique(figure))) |>
+  ggplot(aes(figure, region, colour = sign)) +
+  geom_text(data = ~ subset(.x, figure != "ΔPL"),
+            aes(label = scales::label_comma()(value)),
+            hjust = 1, position = position_nudge(x = 0.2)) +
+  geom_text(data = ~ subset(.x, figure == "ΔPL"),
+            aes(label = scales::label_number(style_positive = "plus",
+                                             style_negative = "minus",
+                                             big.mark = ",")(value)),
+            hjust = 1, position = position_nudge(x = 0.2)) +
+  scale_x_discrete(position = "top") +
+  scale_y_discrete(limits = rev) +
+  scale_colour_manual(values = c(pos = "#8CB400", neg = "#E0301E", none = "#333333")) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.ticks = element_blank(),
+        legend.position = "none")`,
+    code: `ggpbi()
+  .data(regions)
+  .aes({ x: 'figure', y: 'region', label: 'value', color: 'sign' })
+  .layer({ geom: { type: 'text', hjust: 1, position: 'nudge', nudgeX: 0.2,
+    labelTemplate: '{label:,.0f}', filter: (d) => d.figure !== 'ΔPL' } })
+  .layer({ geom: { type: 'text', hjust: 1, position: 'nudge', nudgeX: 0.2,
+    labelTemplate: '{label:+,.0f}', filter: (d) => d.figure === 'ΔPL' } })
+  .scale({
+    x: { position: 'top' },
+    y: { reverse: true },
+    color: { values: { pos: '#8CB400', neg: '#E0301E', none: '#333333' } },
+  })
+  .theme({ ...themeMinimal(), gridX: false, gridY: false, gridMinor: false, ticks: false })
+  .legend(false)
+  .labels(' ', ' ')
+  .size(420, 220)
+  .renderTo(el);`,
+    note: 'A table is a graph: the cross of two discrete scales (Wilkinson), figures on x, regions on y, one text mark per cell. Four general pieces make it read like a table: `hjust = 1` with `position_nudge(x = 0.2)` right-aligns the numbers of a column; `scale_x_discrete(position = "top")` puts the headers on top; `scale_y_discrete(limits = rev)` lists the regions top to bottom in data order (a discrete y starts at the bottom); a `sign` field in colour with `scale_colour_manual()` paints the variance. `{label:+,.0f}` writes `+13` and `−7` (with the typographic minus), R `label_number(style_positive = "plus", style_negative = "minus")`. One template per layer, so the variance column is a second layer. In Power BI: figure in X, region in Y, sign in Color, a text measure in Label that formats each column (one Label field per visual, see `Stats[Table label]` in the demo report); layer Horizontal justification Right, Position Nudge, Nudge X 0.2; X Axis → Position Top; Y Axis → Reverse order; Color scale → Values `pos = #8CB400, neg = #E0301E, none = #333333`; legend off; both axis titles a single space; Theme preset Minimal with grid and ticks off. `regions` is invented data.',
+  },
+  {
+    id: 'table-bars',
+    title: 'Table with a bar column (facets as columns)',
+    r: `regionTable |>
+  mutate(region = factor(region, levels = unique(region)),
+         column = factor(column, levels = unique(column))) |>
+  ggplot(aes(y = region, colour = sign, fill = sign)) +
+  geom_text(data = ~ subset(.x, column %in% c("AC", "PL")),
+            aes(x = x, label = scales::label_comma()(value)), hjust = 1) +
+  geom_text(data = ~ subset(.x, column == "ΔPL"),
+            aes(x = x, label = scales::label_number(style_positive = "plus",
+                                                    style_negative = "minus",
+                                                    big.mark = ",")(value)),
+            hjust = 1) +
+  geom_col(data = ~ subset(.x, column == "ΔPL bar"),
+           aes(x = bar), orientation = "y", width = 0.6) +
+  geom_vline(data = ~ subset(.x, column == "ΔPL bar"), aes(xintercept = zero)) +
+  expand_limits(x = 0) +
+  facet_grid(cols = vars(column), scales = "free_x") +
+  ggh4x::force_panelsizes(cols = c(1, 1, 1, 3)) +
+  scale_y_discrete(limits = rev) +
+  scale_colour_manual(values = c(pos = "#8CB400", neg = "#E0301E", none = "#333333")) +
+  scale_fill_manual(values = c(pos = "#8CB400", neg = "#E0301E", none = "#333333")) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.ticks = element_blank(),
+        axis.text.x = element_blank(), legend.position = "none")`,
+    code: `ggpbi()
+  .data(regionTable)
+  .aes({ y: 'region', color: 'sign', fill: 'sign' })
+  .layer({ geom: { type: 'text', hjust: 1, labelTemplate: '{label:,.0f}',
+    filter: (d) => d.column === 'AC' || d.column === 'PL' }, aes: { x: 'x', label: 'value' } })
+  .layer({ geom: { type: 'text', hjust: 1, labelTemplate: '{label:+,.0f}',
+    filter: (d) => d.column === 'ΔPL' }, aes: { x: 'x', label: 'value' } })
+  .layer({ geom: { type: 'col', orientation: 'y', width: 0.6 }, aes: { x: 'bar' } })
+  .layer({ geom: { type: 'vline', filter: (d) => d.column === 'ΔPL bar' }, aes: { xintercept: 'zero' } })
+  .layer({ geom: { type: 'blank' }, aes: { x: 'zero' } })
+  .facet({ col: 'column', freeX: true, widths: [1, 1, 1, 3] })
+  .scale({
+    x: { showLabels: false },
+    y: { reverse: true },
+    color: { values: { pos: '#8CB400', neg: '#E0301E', none: '#333333' } },
+    fill: { values: { pos: '#8CB400', neg: '#E0301E', none: '#333333' } },
+  })
+  .theme({ ...themeMinimal(), gridX: false, gridY: false, gridMinor: false, ticks: false })
+  .legend(false)
+  .labels(' ', ' ')
+  .size(560, 220)
+  .renderTo(el);`,
+    note: 'A table with an embedded chart (IBCS CO 4.4): several frames that share the row dimension (Wilkinson, Polaris). Inside one plot that is one facet per table column — `facet_grid(cols = vars(column), scales = "free_x")` — with the strips as column headers. The long table `regionTable` holds a row per region and column: text rows sit at `x = 1` with their number, bar rows carry the variance in `bar`. Each layer maps its own x and draws only the rows where it has one, so every panel trains its free x scale on its own layers. `expand_limits(x = 0)` (a blank layer on the `zero` field) gives the text panels the range 0 … 1, and `hjust = 1` at `x = 1` ends the numbers at the right of their column; alone, a single x value would sit in the middle. `ggh4x::force_panelsizes(cols = c(1, 1, 1, 3))` makes the bar column wide. The zero line of the bar column (IBCS) is `geom_vline(aes(xintercept = zero))` on the bar rows only: a reference line from the data is a layer like any other, so the facets split it and it appears only in the panel that has its rows (in ggpbi `aes: { xintercept: \'zero\' }` with the same row filter). The variance colours (IBCS UN 4.1) come from one `sign` field in colour (text) and fill (bars); no x labels, ticks or grid — the bar length is the value, the numbers stand next to it. In Power BI: region in Y, column in Facet, sign in Color and Fill, four X measures (`Table x`, `Table bar`, `Table zero`, and `Table zero line` — 0 in the bar column, blank elsewhere) and a text measure in Label; Layer 1 Text (Horizontal justification Right), Layer 2 Bar with X field 2, Orientation Horizontal, Width 0.6, Layer 3 Blank with X field 3, Layer 4 Vertical line with X field 4 (the pane offers layers 1 to 3: set `layer4` with `enabled: true` in the report file, see the [ggpbir reference](ggpbir-reference.md), and its card appears); Facets Columns 4, Free X scale, Column widths `1,1,1,3`; X Axis → Show labels off, Y Axis → Reverse order, both axis titles a single space; Color and Fill scale Values `pos = #8CB400, neg = #E0301E, none = #333333`; legend off; Theme preset Minimal with grid and ticks off. Right-aligned numbers at the top of the range need no room on their right, so they end where ggplot2 ends them, 5 % short of the column edge. `regionTable` is invented data (the `regions` figures, reshaped).',
   },
   {
     id: 'histogram',

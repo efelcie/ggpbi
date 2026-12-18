@@ -58,6 +58,14 @@ function createLayerCard(index: number) {
     value: 'auto',
   });
 
+  // The X twin of Y field: which X measure this layer takes. Auto keeps
+  // the first (and leaves the extra measures to segment ends and ranges).
+  const xField = new formattingSettings.AutoDropdown({
+    name: 'xField',
+    displayName: 'X field',
+    value: 'auto',
+  });
+
   const alpha = new formattingSettings.NumUpDown({
     name: 'alpha',
     displayName: 'Transparency',
@@ -186,12 +194,41 @@ function createLayerCard(index: number) {
     value: 0,
   });
 
+  // --- Stack slice (text layers with position = stack / fill) ---
+  // ggplot2 position_stack(vjust =): where in its bar segment a label
+  // sits — 0 the lower edge, 0.5 the middle, 1 the upper edge.
+
+  const stackVjust = new formattingSettings.NumUpDown({
+    name: 'stackVjust',
+    displayName: 'Place in segment',
+    value: 1,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 1, type: 1 as const },
+    },
+  });
+
   // --- Line group slices ---
 
   const repel = new formattingSettings.ToggleSwitch({
     name: 'repel',
     displayName: 'Repel labels',
     value: false,
+  });
+
+  // Text justification, ggplot2 geom_text(hjust =, vjust =): which point
+  // of the label sits on its position. Right (hjust = 1) with a nudge
+  // right-aligns numbers in a table column.
+  const hjust = new formattingSettings.AutoDropdown({
+    name: 'hjust',
+    displayName: 'Horizontal justification',
+    value: 'center',
+  });
+
+  const vjust = new formattingSettings.AutoDropdown({
+    name: 'vjust',
+    displayName: 'Vertical justification',
+    value: 'middle',
   });
 
   const applyHighlight = new formattingSettings.ToggleSwitch({
@@ -313,7 +350,7 @@ function createLayerCard(index: number) {
   const generalGroup = new formattingSettings.Group({
     name: `general${suffix}`,
     displayName: 'General',
-    slices: [type, yField, legendLabel],
+    slices: [type, yField, xField, legendLabel],
   });
 
   const appearanceGroup = new formattingSettings.Group({
@@ -334,7 +371,7 @@ function createLayerCard(index: number) {
     name: `positionSettings${suffix}`,
     displayName: 'Position & Layout',
     collapsible: true,
-    slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, layerFilter, repel, labelTemplate, applyHighlight],
+    slices: [position, just, width, jitterWidth, jitterHeight, nudgeX, nudgeY, stackVjust, layerFilter, repel, hjust, vjust, labelTemplate, applyHighlight],
   });
 
   const lineGroup = new formattingSettings.Group({
@@ -351,6 +388,7 @@ function createLayerCard(index: number) {
     enabled = enabled;
     type = type;
     yField = yField;
+    xField = xField;
     alpha = alpha;
     size = size;
     fill = fill;
@@ -361,12 +399,15 @@ function createLayerCard(index: number) {
     width = width;
     nudgeX = nudgeX;
     nudgeY = nudgeY;
+    stackVjust = stackVjust;
     shape = shape;
     pointFill = pointFill;
     strokeWidth = strokeWidth;
     jitterWidth = jitterWidth;
     jitterHeight = jitterHeight;
     repel = repel;
+    hjust = hjust;
+    vjust = vjust;
     applyHighlight = applyHighlight;
     layerFilter = layerFilter;
     labelTemplate = labelTemplate;
@@ -427,15 +468,25 @@ function createLayerCard(index: number) {
       const pos = extractEnumValue(this.position.value);
       jitterWidth.visible = pos === 'jitter';
       jitterHeight.visible = pos === 'jitter';
-      // Nudge slices: only when position = nudge
-      nudgeX.visible = pos === 'nudge';
-      nudgeY.visible = pos === 'nudge';
-      // Bar width: bar-like geoms
-      width.visible = BAR_GEOMS.has(geomType);
+      // Nudge slices: position = nudge, and stacked text, which moves its
+      // labels after stacking (ggpp::position_stacknudge) — series names
+      // beside the last column.
+      const stackedText = geomType === 'text' && (pos === 'stack' || pos === 'fill');
+      nudgeX.visible = pos === 'nudge' || stackedText;
+      nudgeY.visible = nudgeX.visible;
+      // Place in segment: text stacked on its bars (position_stack(vjust =))
+      stackVjust.visible = geomType === 'text' && (pos === 'stack' || pos === 'fill');
+      // Width: bar-like geoms; on a dodged text layer the dodge width
+      // (position_dodge(width =)), so labels sit over their bars.
+      width.visible = BAR_GEOMS.has(geomType)
+        || (geomType === 'text' && (pos === 'dodge' || pos === 'dodge2'));
 
       // Repel labels: text geoms. The label template also names an end
       // label ("Prior year") on lines and areas.
       repel.visible = geomType === 'text';
+      // Justification: text layers; repel places its labels itself.
+      hjust.visible = geomType === 'text' && !this.repel.value;
+      vjust.visible = hjust.visible;
       const endLabelled = (geomType === 'line' || geomType === 'area' || geomType === 'auto') && this.endLabel.value;
       labelTemplate.visible = geomType === 'text' || endLabelled;
 
@@ -447,7 +498,8 @@ function createLayerCard(index: number) {
       selectedFill.visible = BAR_GEOMS.has(geomType);
 
       // Line style: relevant for line, area, smooth, point (borders)
-      lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === 'point';
+      lineStyle.visible = LINE_GEOMS.has(geomType) || geomType === 'point'
+        || geomType === 'hline' || geomType === 'vline';
     }
   }
 
@@ -515,6 +567,13 @@ const showLabelsSlice = () => new formattingSettings.ToggleSwitch({
   value: true,
 });
 
+/** Categories in reverse order (ggplot2 scale_y_discrete(limits = rev)). */
+const reverseSlice = () => new formattingSettings.ToggleSwitch({
+  name: 'reverse',
+  displayName: 'Reverse order',
+  value: false,
+});
+
 /** Fixed spacing of time-axis breaks (ggplot2 date_breaks). */
 const dateBreaksSlice = () => new formattingSettings.TextInput({
   name: 'dateBreaks',
@@ -561,6 +620,7 @@ class ScaleXCard extends formattingSettings.SimpleCard {
   labelDecimals = labelDecimalsSlice();
   labelColor = labelColorSlice();
   showLabels = showLabelsSlice();
+  reverse = reverseSlice();
   dateBreaks = dateBreaksSlice();
 
   /**
@@ -573,6 +633,13 @@ class ScaleXCard extends formattingSettings.SimpleCard {
     value: 'auto',
   });
 
+  /** Which side the axis sits on (ggplot2 scale_x_discrete(position = "top")). */
+  position = new formattingSettings.AutoDropdown({
+    name: 'position',
+    displayName: 'Position',
+    value: 'bottom',
+  });
+
   /** Time labels on the break (ggplot2) or centred over each period's data. */
   dateLabelPosition = new formattingSettings.AutoDropdown({
     name: 'dateLabelPosition',
@@ -583,8 +650,8 @@ class ScaleXCard extends formattingSettings.SimpleCard {
   name = 'scaleX';
   displayName = 'X Axis';
   slices: formattingSettings.Slice[] = [
-    this.type, this.min, this.max, this.label, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
-    this.dateLabelPosition, this.labelColor, this.showLabels, this.expand,
+    this.type, this.min, this.max, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
+    this.dateLabelPosition, this.labelColor, this.showLabels, this.reverse, this.expand,
   ];
 }
 
@@ -624,6 +691,7 @@ class ScaleYCard extends formattingSettings.SimpleCard {
   labelDecimals = labelDecimalsSlice();
   labelColor = labelColorSlice();
   showLabels = showLabelsSlice();
+  reverse = reverseSlice();
   dateBreaks = dateBreaksSlice();
 
   /** Which side the axis sits on (ggplot2 scale_y_continuous(position = "right")). */
@@ -637,7 +705,7 @@ class ScaleYCard extends formattingSettings.SimpleCard {
   displayName = 'Y Axis';
   slices: formattingSettings.Slice[] = [
     this.type, this.min, this.max, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
-    this.labelColor, this.showLabels,
+    this.labelColor, this.showLabels, this.reverse,
   ];
 }
 
@@ -1502,6 +1570,14 @@ class FacetCard extends formattingSettings.SimpleCard {
     placeholder: 'e.g. 4,1',
   });
 
+  /** Relative column widths as text ("1,1,1,3"), like patchwork's widths. */
+  widths = new formattingSettings.TextInput({
+    name: 'widths',
+    displayName: 'Column widths',
+    value: '',
+    placeholder: 'e.g. 1,3',
+  });
+
   /** Strip labels on/off (ggplot2 strip.text = element_blank()). */
   strips = new formattingSettings.ToggleSwitch({
     name: 'strips',
@@ -1519,7 +1595,7 @@ class FacetCard extends formattingSettings.SimpleCard {
 
   name = 'facet';
   displayName = 'Facets (Small Multiples)';
-  slices = [this.columns, this.freeX, this.freeY, this.heights, this.strips, this.rowAxes];
+  slices = [this.columns, this.freeX, this.freeY, this.heights, this.widths, this.strips, this.rowAxes];
 }
 
 export class GgpbiFormattingSettings extends formattingSettings.Model {
@@ -1658,7 +1734,7 @@ const GEOM_LABELS: Record<string, string> = {
   errorbar: 'Error bar',
   crossbar: 'Crossbar',
   blank: 'Blank (scale only)',
-  hline: 'Reference line',
-  vline: 'Reference line',
+  hline: 'Horizontal line',
+  vline: 'Vertical line',
   abline: 'Reference line',
 };

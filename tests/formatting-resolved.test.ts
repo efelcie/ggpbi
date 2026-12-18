@@ -49,7 +49,7 @@ describe('Format Pane: resolved auto geoms', () => {
   it('labels all geom types including reference lines', () => {
     const s = new GgpbiFormattingSettings();
     s.applyResolvedGeoms([{ type: 'hline', auto: false }, { type: 'density', auto: true }, null]);
-    expect(s.layer1.displayName).toBe('Layer 1 · Reference line');
+    expect(s.layer1.displayName).toBe('Layer 1 · Horizontal line');
     expect(s.layer2.displayName).toBe('Layer 2 · Auto (Density)');
   });
 });
