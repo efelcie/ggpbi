@@ -437,6 +437,16 @@ const labelColorSlice = () => new formattingSettings.ColorPicker({
   value: { value: '' },
 });
 
+/**
+ * Tick labels on or off. Off is ggplot2 axis.text = element_blank(): no
+ * labels and no room, so stacked charts start their panels at one pixel.
+ */
+const showLabelsSlice = () => new formattingSettings.ToggleSwitch({
+  name: 'showLabels',
+  displayName: 'Show labels',
+  value: true,
+});
+
 /** Fixed spacing of time-axis breaks (ggplot2 date_breaks). */
 const dateBreaksSlice = () => new formattingSettings.TextInput({
   name: 'dateBreaks',
@@ -480,7 +490,18 @@ class ScaleXCard extends formattingSettings.SimpleCard {
   unitSuffix = unitSuffixSlice();
   labelDecimals = labelDecimalsSlice();
   labelColor = labelColorSlice();
+  showLabels = showLabelsSlice();
   dateBreaks = dateBreaksSlice();
+
+  /**
+   * How far the axis reaches past the data (ggplot2 expand). Anything but
+   * Auto ignores the geoms' room, so stacked charts map dates alike.
+   */
+  expand = new formattingSettings.AutoDropdown({
+    name: 'expand',
+    displayName: 'Expand',
+    value: 'auto',
+  });
 
   /** Time labels on the break (ggplot2) or centred over each period's data. */
   dateLabelPosition = new formattingSettings.AutoDropdown({
@@ -493,7 +514,7 @@ class ScaleXCard extends formattingSettings.SimpleCard {
   displayName = 'X Axis';
   slices: formattingSettings.Slice[] = [
     this.type, this.label, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
-    this.dateLabelPosition, this.labelColor,
+    this.dateLabelPosition, this.labelColor, this.showLabels, this.expand,
   ];
 }
 
@@ -530,6 +551,7 @@ class ScaleYCard extends formattingSettings.SimpleCard {
   unitSuffix = unitSuffixSlice();
   labelDecimals = labelDecimalsSlice();
   labelColor = labelColorSlice();
+  showLabels = showLabelsSlice();
   dateBreaks = dateBreaksSlice();
 
   /** Which side the axis sits on (ggplot2 scale_y_continuous(position = "right")). */
@@ -543,7 +565,7 @@ class ScaleYCard extends formattingSettings.SimpleCard {
   displayName = 'Y Axis';
   slices: formattingSettings.Slice[] = [
     this.type, this.label, this.position, this.labelFormat, this.labelUnit, this.unitSuffix, this.labelDecimals, this.dateFormat, this.dateBreaks,
-    this.labelColor,
+    this.labelColor, this.showLabels,
   ];
 }
 

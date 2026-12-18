@@ -1,8 +1,8 @@
 import * as d3 from 'd3';
 import { BoxplotGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
-import type { SceneNode, GroupNode } from '../scene-types';
-import { linetypeToDasharray, getShapeInfo, continuousBandPx } from './util';
+import type { SceneNode, GroupNode, MarkValueText } from '../scene-types';
+import { linetypeToDasharray, getShapeInfo, continuousBandPx, PLAIN_VALUE_TEXT } from './util';
 import { computeBoxplotStats } from '../stats';
 import type { BoxplotStats } from '../stats';
 
@@ -90,6 +90,7 @@ export function boxplotToScene(
   config: BoxplotGeomConfig,
   colorScale?: any,
   innerWidth?: number,
+  valueText: MarkValueText = PLAIN_VALUE_TEXT,
 ): GroupNode[] {
   if (points.length === 0) return [];
 
@@ -363,7 +364,7 @@ export function boxplotToScene(
       aria: {
         role: 'listitem',
         tabindex: '0',
-        label: `${String(stat.x)}: median ${stat.median.toLocaleString()}, Q1 ${stat.q1.toLocaleString()}, Q3 ${stat.q3.toLocaleString()}, n=${stat.n}`,
+        label: `${valueText.x(stat.x)}: median ${valueText.y(stat.median)}, Q1 ${valueText.y(stat.q1)}, Q3 ${valueText.y(stat.q3)}, n=${stat.n}`,
       },
     });
   }

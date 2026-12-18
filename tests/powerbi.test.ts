@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fromDataView, getObjects, resolveColor, adjustBrightness, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, resolveReferencePositions } from '../src/powerbi';
+import { fromDataView, getObjects, resolveColor, adjustBrightness, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, resolveReferencePositions, fieldDisplayNames, roleDataKeys, withFieldNames } from '../src/powerbi';
 import type { DataView, DataViewValueColumns } from '../src/powerbi';
 
 describe('fromDataView', () => {
@@ -684,5 +684,175 @@ describe('resolveReferencePositions (Reference Lines card)', () => {
   it('ignores NA rows when averaging', () => {
     const withNa = [{ v: 10 }, { v: null }, { v: 30 }, { v: NaN }];
     expect(resolveReferencePositions('mean', withNa as any, 'v')).toEqual([20]);
+  });
+});
+
+describe('fieldDisplayNames (data key → field name)', () => {
+  const conversion = { roleMapping: DEFAULT_ROLE_MAPPING, numberedRoles: NUMBERED_ROLES };
+
+  it('names every key fromDataView writes', () => {
+    const dv: DataView = {
+      categorical: {
+        categories: [
+          { source: { displayName: 'wt' }, values: [2.62, 2.875] },
+          { source: { displayName: 'mpg' }, values: [21, 21] },
+          { source: { displayName: 'hp' }, values: [110, 110] },
+          { source: { displayName: 'model' }, values: ['Mazda RX4', 'Mazda RX4 Wag'] },
+        ],
+        values: Object.assign([
+          { source: { displayName: 'Average of qsec', roles: { y: true } }, values: [16.46, 17.02] },
+          { source: { displayName: 'Sum of disp', roles: { label: true } }, values: [160, 160] },
+          { source: { displayName: 'Sum of drat', roles: { tooltip: true } }, values: [3.9, 3.9] },
+        ]) as DataViewValueColumns,
+      },
+    };
+    const options = { ...conversion, fieldMapping: { mpg: 'yRaw1', hp: 'size', model: 'detail' } };
+    const names = fieldDisplayNames(dv, options);
+    // Every key of a converted row has a name.
+    for (const key of Object.keys(fromDataView(dv, options)[0])) {
+      expect(names[key], key).toBeDefined();
+    }
+    expect(names).toEqual({
+      wt: 'wt',
+      yRaw1: 'mpg',
+      size: 'hp',
+      detail: 'model',
+      y1: 'Average of qsec',
+      label: 'Sum of disp',
+      tooltip: 'Sum of drat',
+    });
+  });
+
+  it('names numbered X measures', () => {
+    const dv: DataView = {
+      categorical: {
+        categories: [{ source: { displayName: 'model' }, values: ['Valiant'] }],
+        values: Object.assign([
+          { source: { displayName: 'Min of wt', roles: { x: true } }, values: [3.46] },
+          { source: { displayName: 'Max of wt', roles: { x: true } }, values: [3.46] },
+          { source: { displayName: 'Sum of mpg', roles: { y: true } }, values: [18.1] },
+          { source: { displayName: 'Sum of hp', roles: { y: true } }, values: [105] },
+        ]) as DataViewValueColumns,
+      },
+    };
+    expect(fieldDisplayNames(dv, conversion)).toEqual({
+      model: 'model',
+      x1: 'Min of wt',
+      x2: 'Max of wt',
+      y1: 'Sum of mpg',
+      y2: 'Sum of hp',
+    });
+  });
+
+  it('names a grouped series and its measures', () => {
+    // Power BI groups the values by the Color well: one column per
+    // (series value × measure), the series field in values.source.
+    const values = Object.assign([
+      { source: { displayName: 'Average of len', roles: { y: true }, groupName: 'OJ' }, values: [13.23, 22.7] },
+      { source: { displayName: 'Average of len', roles: { y: true }, groupName: 'VC' }, values: [7.98, 16.77] },
+    ], { source: { displayName: 'supp' } }) as DataViewValueColumns;
+    const dv: DataView = {
+      categorical: {
+        categories: [{ source: { displayName: 'dose' }, values: [0.5, 1] }],
+        values,
+      },
+    };
+    const names = fieldDisplayNames(dv, conversion);
+    for (const key of Object.keys(fromDataView(dv, conversion)[0])) {
+      expect(names[key], key).toBeDefined();
+    }
+    expect(names).toEqual({ dose: 'dose', supp: 'supp', y1: 'Average of len' });
+  });
+});
+
+describe('roleDataKeys (the keys of one well)', () => {
+  const conversion = { roleMapping: DEFAULT_ROLE_MAPPING, numberedRoles: NUMBERED_ROLES };
+
+  it('keys the Tooltips well as fromDataView does: columns, then measures', () => {
+    const dv: DataView = {
+      categorical: {
+        categories: [
+          { source: { displayName: 'wt', roles: { x: true } }, values: [2.62, 2.875] },
+          { source: { displayName: 'qsec', roles: { tooltip: true } }, values: [16.46, 17.02] },
+        ],
+        values: Object.assign([
+          { source: { displayName: 'Sum of hp', roles: { tooltip: true } }, values: [110, 110] },
+          { source: { displayName: 'Average of mpg', roles: { y: true } }, values: [21, 21] },
+          { source: { displayName: 'Average of drat', roles: { tooltip: true } }, values: [3.9, 3.9] },
+        ]) as DataViewValueColumns,
+      },
+    };
+    const keys = roleDataKeys(dv, 'tooltip', conversion);
+    expect(keys).toEqual(['qsec', 'tooltip1', 'tooltip2']);
+    const row = fromDataView(dv, conversion)[0];
+    expect(keys.map(k => row[k])).toEqual([16.46, 110, 3.9]);
+  });
+
+  it('keys a measure once when the values are grouped by a series', () => {
+    // One column per (series value × measure): the tooltip measure is in
+    // every group, under the same key.
+    const values = Object.assign([
+      { source: { displayName: 'Average of len', roles: { y: true }, groupName: 'OJ' }, values: [13.23, 22.7] },
+      { source: { displayName: 'Max of len', roles: { tooltip: true }, groupName: 'OJ' }, values: [21.5, 27.3] },
+      { source: { displayName: 'Average of len', roles: { y: true }, groupName: 'VC' }, values: [7.98, 16.77] },
+      { source: { displayName: 'Max of len', roles: { tooltip: true }, groupName: 'VC' }, values: [11.5, 22.5] },
+    ], { source: { displayName: 'supp' } }) as DataViewValueColumns;
+    const dv: DataView = {
+      categorical: {
+        categories: [{ source: { displayName: 'dose', roles: { x: true } }, values: [0.5, 1] }],
+        values,
+      },
+    };
+    expect(roleDataKeys(dv, 'tooltip', conversion)).toEqual(['tooltip']);
+    const rows = fromDataView(dv, conversion);
+    expect(rows.map(r => r.tooltip)).toEqual([21.5, 11.5, 27.3, 22.5]);
+  });
+});
+
+describe('withFieldNames (Power BI tooltip rows)', () => {
+  function recordingService() {
+    const calls: Array<[string, any]> = [];
+    return {
+      calls,
+      enabled: () => true,
+      show: (o: any) => { calls.push(['show', o]); },
+      move: (o: any) => { calls.push(['move', o]); },
+      hide: (o: any) => { calls.push(['hide', o]); },
+    };
+  }
+
+  it('renames rows on show and move, and keeps every other option', () => {
+    const service = recordingService();
+    const named = withFieldNames(service, { yRaw1: 'mpg', size: 'hp' });
+    const options = {
+      dataItems: [
+        { displayName: 'wt', value: '2.62' },
+        { displayName: 'yRaw1', value: '21' },
+        { displayName: 'size', value: '110' },
+      ],
+      coordinates: [10, 20],
+      identities: [],
+      isTouchEvent: false,
+    };
+    named.show(options);
+    named.move(options);
+    for (const [, shown] of service.calls) {
+      expect(shown.dataItems).toEqual([
+        { displayName: 'wt', value: '2.62' },
+        { displayName: 'mpg', value: '21' },
+        { displayName: 'hp', value: '110' },
+      ]);
+      expect(shown.coordinates).toEqual([10, 20]);
+    }
+    // The caller's options are not changed.
+    expect(options.dataItems[1].displayName).toBe('yRaw1');
+  });
+
+  it('passes hide and enabled through', () => {
+    const service = recordingService();
+    const named = withFieldNames(service, {});
+    named.hide({ isTouchEvent: false, immediately: false });
+    expect(service.calls).toEqual([['hide', { isTouchEvent: false, immediately: false }]]);
+    expect(named.enabled()).toBe(true);
   });
 });

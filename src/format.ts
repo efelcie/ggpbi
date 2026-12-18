@@ -377,6 +377,55 @@ export function autoDateFormat(ticks: Date[]): Exclude<DateFormat, 'auto'> {
   return 'year';
 }
 
+/** Coarseness of each named format: a smaller rank tells more dates apart. */
+const DATE_RANK: Record<Exclude<DateFormat, 'auto'>, number> = {
+  dateTime: 0, date: 1, monthDay: 1, monthYear: 2, year: 3,
+};
+
+/**
+ * The coarsest format that still tells every value apart: yearly values
+ * need only the year, month starts or month ends the month, daily values
+ * the day. Calendar fields rather than time steps, so a daylight-saving
+ * hour or a short February does not tip months over into days.
+ */
+export function dataDateFormat(values: Date[]): Exclude<DateFormat, 'auto'> {
+  const times = new Set(values.map(d => d.getTime()).filter(Number.isFinite));
+  const apart = (key: (d: Date) => number) =>
+    new Set([...times].map(t => key(new Date(t)))).size === times.size;
+  if (apart(d => d.getFullYear())) return 'year';
+  if (apart(d => d.getFullYear() * 12 + d.getMonth())) return 'monthYear';
+  if (apart(d => (d.getFullYear() * 12 + d.getMonth()) * 31 + d.getDate())) return 'monthDay';
+  return 'dateTime';
+}
+
+/**
+ * How one mark reads its date — its accessible name, for a screen reader.
+ *
+ * The axis decides the format (the pinned one, or what `auto` picks for
+ * its ticks), but never coarser than the data are spaced: monthly bars
+ * under an axis that labels whole years still read "Dez. 2025". A day
+ * always comes with its year ("31. Dez. 2025"); an axis can leave the
+ * year to its neighbouring labels, a single mark has none.
+ */
+export function markDateFormatter(
+  axis: Exclude<DateFormat, 'auto'>,
+  values: Date[],
+  opts: FormatOptions = {},
+): (d: Date) => string {
+  const data = values.length > 1 ? dataDateFormat(values) : axis;
+  const resolved = DATE_RANK[data] < DATE_RANK[axis] ? data : axis;
+  const options: Intl.DateTimeFormatOptions = resolved === 'monthDay'
+    ? { year: 'numeric', month: 'short', day: 'numeric' }
+    : DATE_OPTIONS[resolved];
+  let df: Intl.DateTimeFormat;
+  try {
+    df = new Intl.DateTimeFormat(opts.locale, options);
+  } catch {
+    df = new Intl.DateTimeFormat(undefined, options);
+  }
+  return d => df.format(d);
+}
+
 /** Format date ticks for an axis. */
 export function formatDates(
   ticks: Date[],

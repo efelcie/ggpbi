@@ -219,13 +219,55 @@ export interface StatBinParams {
   closed?: 'right' | 'left';
   pad?: boolean;
   drop?: 'none' | 'all' | 'extremes';
+  /**
+   * The range the breaks span, at least: the extent of every facet panel
+   * that shares the binned axis, so all panels get the same bins — like
+   * ggplot2's compute_bins(), which reads the scale's dimension instead of
+   * the group's own data. Default: the data's own range.
+   */
+  range?: [number, number];
+}
+
+// The two break builders below follow ggplot2 4.0's R/bin.R line by line
+// (https://github.com/tidyverse/ggplot2/blob/v4.0.4/R/bin.R, L55-119).
+
+/** scales::zero_range(): equal, or equal up to a relative 1000 * double.eps. */
+function zeroRange(a: number, b: number): boolean {
+  if (a === b) return true;
+  const m = Math.min(Math.abs(a), Math.abs(b));
+  if (m === 0) return false;
+  return Math.abs((a - b) / m) < 1000 * Number.EPSILON;
+}
+
+/** R's `%%` for doubles: the result takes the sign of the divisor. */
+function rMod(x: number, y: number): number {
+  const r = x - Math.floor(x / y) * y;
+  return r - Math.floor(r / y) * y;
 }
 
 /**
- * Compute bin breaks from number of bins (ggplot2: bin_breaks_bins).
+ * R's `seq(from, to, by)` for `by > 0` (base::seq.default): `from + (0:n) * by`
+ * with `n = as.integer((to - from) / by + 1e-10)`, clipped to `to`.
+ */
+function seqBy(from: number, to: number, by: number): number[] {
+  const del = to - from;
+  if (del === 0 && to === 0) return [to];
+  if (Math.abs(del) / Math.max(Math.abs(to), Math.abs(from)) < 100 * Number.EPSILON) {
+    return [from];
+  }
+  const n = Math.floor(del / by + 1e-10);
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) out.push(Math.min(from + i * by, to));
+  return out;
+}
+
+/**
+ * Compute bin breaks from number of bins (ggplot2: bin_breaks_bins, L95-119).
  *
- * Width formula: (max - min) / (bins - 1).
- * This matches ggplot2 exactly — NOT (max - min) / bins.
+ * Width is (max - min) / (bins - 1), NOT (max - min) / bins: without `center`
+ * the boundary defaults to min - width / 2, which centres the outer bins on
+ * the data's min and max. When either end of the range lies on the boundary
+ * grid, the width becomes (max - min) / bins so there are still `bins` bins.
  */
 function binBreaksBins(
   xMin: number,
@@ -234,27 +276,34 @@ function binBreaksBins(
   center?: number,
   boundary?: number,
 ): number[] {
-  const range = xMax - xMin;
-  if (range === 0) {
-    // Zero-width data: use width=0.1 like ggplot2
-    return binBreaksWidth(xMin, xMax, 0.1, center, boundary);
+  let width: number;
+  if (zeroRange(xMin, xMax)) {
+    // 0.1 is the width ggplot2's default expansion gives zero-width data
+    width = 0.1;
+  } else if (bins === 1) {
+    width = xMax - xMin;
+    boundary = xMin;
+    center = undefined;
+  } else {
+    width = (xMax - xMin) / (bins - 1);
+    if (center == null) boundary = boundary ?? xMin - width / 2;
+    if (
+      boundary != null &&
+      (rMod(xMin, width) === rMod(boundary, width) || rMod(xMax, width) === rMod(boundary, width))
+    ) {
+      width = (xMax - xMin) / bins;
+    }
   }
-  if (bins === 1) {
-    return binBreaksWidth(xMin, xMax, range, center, xMin);
-  }
-  const width = range / (bins - 1);
-
-  // ggplot2: adjust boundary to prevent misalignment when range is exact
-  // multiple of width
-  const effectiveBoundary = boundary ?? (center != null ? center - width / 2 : undefined);
-  return binBreaksWidth(xMin, xMax, width, center, effectiveBoundary);
+  return binBreaksWidth(xMin, xMax, width, center, boundary);
 }
 
 /**
- * Compute bin breaks from bin width (ggplot2: bin_breaks_width).
+ * Compute bin breaks from bin width (ggplot2: bin_breaks_width, L55-93).
  *
- * Determines the left-most bin edge (origin) from boundary:
- *   origin = boundary + floor((xMin - boundary) / width) * width
+ * Without boundary or center the boundary is width / 2, which puts the data's
+ * min and max in the outer half of their bins. Breaks start at the last grid
+ * point at or below min and stop at the first one at or past max: a max that
+ * falls on a break closes the last bin instead of opening an empty one.
  */
 function binBreaksWidth(
   xMin: number,
@@ -265,38 +314,22 @@ function binBreaksWidth(
 ): number[] {
   if (width <= 0) throw new Error('ggpbi: binwidth must be positive');
 
-  // Resolve boundary from center
-  let bnd: number;
-  if (boundary != null && center != null) {
-    // ggplot2: "Can only set one of `boundary` and `center`" — center wins
-    bnd = center - width / 2;
-  } else if (center != null) {
-    bnd = center - width / 2;
-  } else if (boundary != null) {
-    bnd = boundary;
-  } else {
-    bnd = 0; // ggplot2 default: boundary=0
-  }
+  const bnd = boundary ?? (center != null ? center - width / 2 : width / 2);
 
-  // Compute origin: shift boundary down to cover xMin
+  // Left side of the left-most bin
   const origin = bnd + Math.floor((xMin - bnd) / width) * width;
 
-  // Safety: prevent >1,000,000 bins
-  const nBins = Math.ceil((xMax - origin) / width) + 1;
-  if (nBins > 1e6) {
-    throw new Error(`ggpbi: stat_bin would produce ${nBins} bins — binwidth too small`);
-  }
+  // ggplot2: "Small correction factor so that we don't get an extra bin when,
+  // for example, origin = 0, max(x) = 20, width = 10."
+  const maxX = xMax + (1 - 1e-8) * width;
 
-  // Generate breaks
-  const breaks: number[] = [];
-  for (let i = 0; i <= nBins; i++) {
-    breaks.push(origin + i * width);
+  if ((maxX - origin) / width > 1e6) {
+    throw new Error('ggpbi: stat_bin would produce over 1,000,000 bins — binwidth too small');
   }
+  const breaks = seqBy(origin, maxX, width);
 
-  // ggplot2 safety: ensure at least 2 breaks
-  if (breaks.length === 1) {
-    breaks.push(breaks[0] + width);
-  }
+  // ggplot2 #3606: in rare cases seq() yields a single break
+  if (breaks.length === 1) breaks.push(breaks[0] + width);
 
   return breaks;
 }
@@ -311,20 +344,26 @@ function computeBinBreaks(
 ): number[] {
   if (xs.length === 0) return [];
 
-  const xMin = Math.min(...xs);
-  const xMax = Math.max(...xs);
+  // A shared scale range (facet panels) widens the span the breaks cover.
+  const xMin = Math.min(...xs, ...(params.range ? [params.range[0]] : []));
+  const xMax = Math.max(...xs, ...(params.range ? [params.range[1]] : []));
 
   // Priority: explicit breaks > binwidth > bins (ggplot2 spec)
   if (params.breaks && params.breaks.length > 0) {
     return [...params.breaks].sort((a, b) => a - b);
   }
 
+  // ggplot2 aborts when both are set ("Only one of `boundary` and `center`
+  // may be specified"); ggpbi keeps drawing and lets center win.
+  const center = params.center;
+  const boundary = center != null ? undefined : params.boundary;
+
   if (params.binwidth != null) {
-    return binBreaksWidth(xMin, xMax, params.binwidth, params.center, params.boundary);
+    return binBreaksWidth(xMin, xMax, params.binwidth, center, boundary);
   }
 
   const nBins = params.bins ?? 30;
-  return binBreaksBins(xMin, xMax, nBins, params.center, params.boundary);
+  return binBreaksBins(xMin, xMax, nBins, center, boundary);
 }
 
 /**
@@ -1185,7 +1224,18 @@ export interface StatResult {
   aesOverrides?: Partial<AesMapping>;
 }
 
-export type StatFn = (data: DataPoint[], aes: AesMapping, geomConfig?: import('./types').GeomConfig) => StatResult;
+/**
+ * `range`: the extent of the axis the stat runs along, over every facet
+ * panel that shares that axis's scale (ggplot2 hands compute_group the
+ * panel's scales for this). Only stat_bin reads it; without it a stat
+ * uses its rows' own extent.
+ */
+export type StatFn = (
+  data: DataPoint[],
+  aes: AesMapping,
+  geomConfig?: import('./types').GeomConfig,
+  range?: [number, number],
+) => StatResult;
 
 // ---------------------------------------------------------------------------
 // Stat registry
@@ -1217,12 +1267,27 @@ const statCountFn: StatFn = (data, aes, geomConfig?) => {
   };
 };
 
+/**
+ * The axis stat_bin runs along: x, or y for a horizontal histogram
+ * (`orientation: 'y'`) that maps only y — the bins then sit on the y axis
+ * and the count becomes the x value. Undefined when that axis is unmapped.
+ */
+export function statBinAxis(
+  aes: AesMapping,
+  geomConfig?: import('./types').GeomConfig,
+): 'x' | 'y' | undefined {
+  const horizontal = geomConfig?.type === 'histogram' && geomConfig.orientation === 'y';
+  if (!aes.x && horizontal && aes.y) return 'y';
+  return aes.x ? 'x' : undefined;
+}
+
 /** stat_bin: bin continuous data into histogram bins. */
-const statBinFn: StatFn = (data, aes, geomConfig?) => {
-  if (!aes.x) return { data };
+const statBinFn: StatFn = (data, aes, geomConfig?, range?) => {
+  const axis = statBinAxis(aes, geomConfig);
+  if (!axis) return { data };
 
   // Extract binning params from geom config
-  const params: StatBinParams = {};
+  const params: StatBinParams = range ? { range } : {};
   if (geomConfig && geomConfig.type === 'histogram') {
     const h = geomConfig as import('./types').HistogramGeomConfig;
     if (h.bins != null) params.bins = h.bins;
@@ -1235,8 +1300,8 @@ const statBinFn: StatFn = (data, aes, geomConfig?) => {
     if (h.drop) params.drop = h.drop;
   }
 
-  const binned = statBin(data, aes.x, params, aes.color, aes.weight);
-  const yField = geomConfig?.type === 'histogram'
+  const binned = statBin(data, aes[axis]!, params, aes.color, aes.weight);
+  const valueField = geomConfig?.type === 'histogram'
     ? {
         count: STAT_BIN_COUNT,
         density: STAT_BIN_DENSITY,
@@ -1246,7 +1311,7 @@ const statBinFn: StatFn = (data, aes, geomConfig?) => {
     : STAT_BIN_COUNT;
   return {
     data: binned,
-    aesOverrides: { y: yField },
+    aesOverrides: axis === 'y' ? { x: valueField } : { y: valueField },
   };
 };
 

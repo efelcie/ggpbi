@@ -1109,7 +1109,28 @@ ggpbi()
   .aes({ x: 'value', color: 'group' })
   .geom('histogram', { bins: 15, position: 'dodge' })
   .renderTo(el);
+
+// Horizontal histogram: map only y, the bins run up the y axis
+ggpbi()
+  .data(data)
+  .aes({ y: 'value' })
+  .geom('histogram', { bins: 15, orientation: 'y' })
+  .renderTo(el);
+
+// One histogram per group, bins shared across the panels
+ggpbi()
+  .data(data)
+  .aes({ x: 'value' })
+  .geom('histogram', { binwidth: 5 })
+  .facet({ wrap: 'group' })
+  .renderTo(el);
 ```
+
+**In facets** each panel bins and counts its own rows, over the same
+breaks: with ggplot2's default fixed scales the bins span the range of all
+panels, so the bars line up from panel to panel. With `freeX: true`
+(`freeY: true` for a horizontal histogram) each panel bins its own range
+instead, like ggplot2's `scales = "free_x"`.
 
 **All parameters match ggplot2 `geom_histogram()` / `stat_bin()`:**
 
@@ -1119,7 +1140,7 @@ ggpbi()
 | `binwidth` | `binwidth` | — | Bin width in data units (overrides `bins`) |
 | `breaks` | `breaks` | — | Explicit break points (overrides `bins` and `binwidth`) |
 | `center` | `center` | — | Center of one bin (aligns bins) |
-| `boundary` | `boundary` | 0 | Boundary between two bins (aligns bins) |
+| `boundary` | `boundary` | — | Boundary between two bins (aligns bins). Unset: ggplot2's default alignment, see below |
 | `closed` | `closed` | `'right'` | Which side is closed: `'right'` = (a,b], `'left'` = [a,b) |
 | `pad` | `pad` | `false` | Add zero-count bins at range boundaries |
 | `drop` | `drop` | `'none'` | Empty-bin handling: `'none'`, `'all'`, or `'extremes'` |
@@ -1130,12 +1151,26 @@ ggpbi()
 | `stroke` | `colour` | `'#333333'` | Border color |
 | `strokeWidth` | `linewidth` | 0.5 | Border width in px |
 | `linetype` | `linetype` | `'solid'` | Border style |
-| `orientation` | `orientation` | `'x'` | `'x'` (vertical) or `'y'` (horizontal) |
+| `orientation` | `orientation` | `'x'` | `'x'` (vertical) or `'y'` (horizontal: map only `y`, the count goes to x) |
 | `naRm` | `na.rm` | `false` | Silently remove NA values |
 
 **Binning priority** (matches ggplot2): `breaks` > `binwidth` > `bins`.
 
-**Bin width formula** (ggplot2): `width = (max - min) / (bins - 1)`.
+**Bin edges** (match ggplot2's `bin_breaks_bins()` and `bin_breaks_width()`):
+
+- With `bins`, the width is `(max - min) / (bins - 1)`: the first bin is
+  centred on the minimum, the last on the maximum. `bins: 5` on the values
+  1–10 gives edges −0.125, 2.125, 4.375, 6.625, 8.875, 11.125. With a
+  `boundary` on whose grid the minimum or maximum lies, the width becomes
+  `(max - min) / bins` instead, so there are still `bins` bins.
+- With `binwidth` and neither `boundary` nor `center`, the edges sit at odd
+  multiples of half the width (ggplot2's default `boundary = width / 2`):
+  `binwidth: 2` on 1–10 gives 1, 3, 5, 7, 9, 11. Set `boundary: 0` for
+  edges at 0, 2, 4, …
+- The last bin ends at the first edge at or past the maximum: a maximum on
+  an edge closes the last bin rather than opening an empty one.
+- Setting both `boundary` and `center` is an error in ggplot2; ggpbi uses
+  `center`.
 
 **Computed variables** (available in stat_bin output):
 
@@ -1156,7 +1191,10 @@ picks `histogram` (like ggplot2's `qplot(x)` behavior).
 **Power BI Format Pane:**
 
 The Histogram card appears in the Format Pane with these settings:
-- Number of bins, Bin width, Boundary, Center
+- Number of bins, Bin width, Boundary, Center — 0 in Boundary or Center
+  means "not set" (ggplot2's default alignment). For edges on multiples of
+  the bin width, enter the bin width itself as Boundary: Bin width 5 with
+  Boundary 5 gives edges 0, 5, 10, …
 - Closed side (right/left), Pad with empty bins, Drop empty bins
 - Y-axis statistic
 - Fill color
@@ -1491,10 +1529,29 @@ Scales are automatically detected:
 
 ### Expand (ggplot2 behavior)
 
-- **Continuous axes** (linear, log, sqrt, time): 5% padding on each side (like ggplot2 `expansion(mult = 0.05)`)
+- **Continuous axes** (linear, log, sqrt, time): 5% padding on each side (like ggplot2 `expansion(mult = 0.05)`), widened where a mark needs more room — a point's radius, a line's cap, half a bar, a text label
 - **Discrete axes** (ordinal, category): outer padding via `d3.scaleBand()` (like ggplot2 `expansion(add = 0.6)`)
 
 This ensures data points and bars never sit directly on the axis line. It happens automatically — no code needed.
+
+Because the room depends on the marks, a line chart and a bar chart over
+the same dates map them to slightly different pixels. The x scale's
+`expand` (ggplot2 `scale_x_*(expand =)`) replaces that with a fixed rule:
+
+| `expand` | ggplot2 | Continuous x | Category x |
+|----------|---------|--------------|------------|
+| `'auto'` (default) | `expansion(mult = 0.05)`, plus room for marks | as above | as above |
+| `'halfStep'` | `expansion(add = resolution(x) / 2)` | half the smallest gap between x values on each side — the room a bar takes | bands split the width evenly, centres at (i + ½) of a share |
+| `'none'` | `expansion(0)` | first and last value on the panel edges | first and last category centred on the panel edges |
+
+```typescript
+.scale({ x: { expand: 'halfStep' } })   // Format Pane: X Axis → Expand → Half a step
+```
+
+`'halfStep'` and `'none'` depend only on the data range and the panel
+width. With `'none'`, marks at the ends are cut at the panel edge (half a
+point, half a bar). `min`/`max` limits still win. Only the x axis takes
+`expand` for now.
 
 ### Panel Clipping (ggplot2 behavior)
 
@@ -1774,6 +1831,10 @@ labels stay fully visible; the y-axis title moves with the margin.
   the chart width, so extreme labels can't squeeze out the plot panel.
 - Passing an explicit `margin` to `render()`/`renderWithState()` disables
   the automatic sizing — your margin is used verbatim.
+- `showLabels: false` on a scale (ggplot2 `theme(axis.text.y =
+  element_blank())`) draws no tick labels and reserves no room for them;
+  the ticks stay. A `labelColor` that matches the background only hides
+  the text — its room stays, and it depends on what the labels say.
 
 Try it: bind a text field with long category names to Y and a numeric field
 to X (a horizontal point/strip plot). The category names now render fully
@@ -1956,6 +2017,80 @@ title and its room.
 
 ---
 
+## Stacking Charts on One Page
+
+A mobile report often stacks separate visuals that read as one chart: a
+line over three years, a strip of monthly bars under it, a row of year
+labels below. They are separate visuals because each needs its own
+category column for click-filtering. They only work if every date lands on
+the same pixel in each of them.
+
+By default it does not: the y tick labels take room by their text width
+("4000000" is wider than "40", even when painted in the background
+colour), and every chart pads its x range for its own marks (a point's
+radius, a line's cap, a text label, half a bar). Two settings remove both:
+
+| Setting | Where | ggplot2 | Effect |
+|---------|-------|---------|--------|
+| `showLabels: false` | `.scale({ y })` · Y Axis → **Show labels** off | `theme(axis.text.y = element_blank())` | no y labels, no room — the panel starts at the same pixel in every chart |
+| `expand: 'halfStep'` | `.scale({ x })` · X Axis → **Expand** → Half a step | `expansion(add = resolution(x) / 2)` | the x mapping depends only on the dates and the width |
+
+`expand: 'none'` aligns too and runs the data to the panel edges (an area
+that fills the width). See [Expand](#expand-ggplot2-behavior) for both.
+
+**On every chart of the stack:**
+
+1. Same left edge and width (Format → General → Properties → Size and
+   position), and the same dates on x — one row per month in each, even
+   the label row.
+2. Y Axis → **Show labels** off. Keep the axis titles alike: all with a
+   title or all blank (an axis title of a single space). Keep the y axis
+   on the same side in all.
+3. X Axis → **Expand** → **Half a step** (or **None**) in all.
+4. No legend beside the panel (Legend off, or the same legend in all).
+
+X labels may stay on the bottom chart only (X Axis → **Show labels** off
+on the others) — that changes heights, not the x mapping, on either side
+of the y axis.
+
+**The label row.** A text layer prints only the rows that have a label,
+so the row of years is a bar or point chart over the same month rows with
+a label measure that returns the year on one month per year and blank on
+the others.
+
+```typescript
+const stack = { x: { expand: 'halfStep' }, y: { showLabels: false } } as const;
+
+ggpbi().data(rows).aes({ x: 'month', y: 'sales' })          // the line
+  .layer({ geom: { type: 'line' } })
+  .layer({ geom: { type: 'point' } })
+  .scale({ ...stack, x: { ...stack.x, showLabels: false } })
+  .size(1152, 240).renderTo(top);
+
+ggpbi().data(rows).aes({ x: 'month', y: 'orders', label: 'year' })
+  .layer({ geom: { type: 'bar' } })                          // the bar strip
+  .layer({ geom: { type: 'text' } })                         // year labels
+  .scale(stack)
+  .size(1152, 240).renderTo(bottom);
+```
+
+In a PBIR `visual.json` the same two settings are, per visual:
+
+```json
+"objects": {
+  "scaleX": [{ "properties": { "expand": { "expr": { "Literal": { "Value": "'halfStep'" } } } } }],
+  "scaleY": [{ "properties": { "showLabels": { "expr": { "Literal": { "Value": "false" } } } } }]
+}
+```
+
+Line + points, bars, and bars with text then put each of 30 month-ends on
+the same pixel to within half a pixel at 1152 px wide — on a time axis and
+on a category axis, with the y axis left or right
+(`tests/stacked-alignment.test.ts`). With the defaults the same three
+charts sit up to a month apart.
+
+---
+
 ## Faceting
 
 Small multiples — a separate panel per category:
@@ -2002,6 +2137,11 @@ Free scales matter whenever the panels cover **different ranges** — one
 decade per panel, one region per panel with very different magnitudes.
 With shared scales each panel would only occupy the slice of the axis its
 own data falls into.
+
+**Statistics run per panel**, as in ggplot2: a histogram counts, a
+density curve smooths, and count and sum bars add up only the rows of
+their own panel. Histogram bins are shared across panels unless the
+binned axis is free (see [`histogram`](#histogram--histogram)).
 
 | Option | Default | Description |
 |--------|---------|-------------|
@@ -2207,7 +2347,7 @@ The field wells follow ggplot2's aesthetic vocabulary:
 | **Y** | `y` | GroupingOrMeasure | Y axis values. **Drag two fields → second goes to Layer 2.** |
 | **Color** | `color` | Grouping | Color grouping (legend) |
 | **Size** | `size` | GroupingOrMeasure | Point size for bubble charts |
-| **Tooltips** | `tooltip` | GroupingOrMeasure | Additional tooltip fields |
+| **Tooltips** | `tooltip` | GroupingOrMeasure | Additional tooltip fields: each one adds a row after the mapped fields (see [Tooltips (PBI native)](#tooltips-pbi-native)) |
 | **Facet** | `facet` | Grouping | Small multiples (one panel per category) |
 
 **Multi-layer via Y:** When you drag two measures to the Y well, the first maps to
@@ -2219,6 +2359,23 @@ Layer 1 and the second to Layer 2. This is how you create combo charts (e.g. bar
 - Time X + numeric Y → line chart
 - Only X (no Y) → bar chart with count
 - Only Y (no X) → boxplot
+
+**Tooltips never pick the chart.** Fields in the Tooltips well are not
+drawn, so the chart is the one you get without them: a category in X
+with a measure in Tooltips still shows counted bars, a numeric column in
+X still a histogram, a lone Y measure still a boxplot. A visual with
+nothing but Tooltips fields shows the landing page.
+
+Counted bars and histogram bins each stand for many rows, while a
+Tooltips value belongs to one row. Their tooltips therefore list no
+Tooltips field.
+
+To try it, with iris loaded:
+
+1. Drag `Species` into X and `row` into Detail. The visual counts rows:
+   three bars of 50.
+2. Drag `SepalLength` into Tooltips and leave it summed. The three bars
+   stay as they were.
 
 **Don't summarize:**
 Measure fields (Y, Size, Tooltips) support the "Don't summarize" option.
@@ -2328,8 +2485,38 @@ is detected based on the assigned data fields (see [Auto-Geom](#auto-geom)).
 In the Power BI context, native PBI tooltips are used (`host.tooltipService`).
 In browser mode (demo), DOM-based tooltips appear as usual.
 
-PBI tooltips automatically show all mapped fields (x, y, color, etc.) and
-support cross-filtering via SelectionId.
+PBI tooltips automatically show all mapped fields (x, y, color, size,
+label) and support cross-filtering via SelectionId.
+
+Each tooltip row is named by its field as it appears in the field well:
+the column name for a "Don't summarize" field (`mpg`), the measure name
+for an aggregated one (`Average of mpg`), and a field you renamed in the
+well under its new name. A bar chart that counts rows (only a category in
+X) names its height `count`, like the y axis.
+
+To try it, with mtcars loaded:
+
+1. Put `wt` on X, `mpg` on Y and `hp` on Size, each set to "Don't summarize".
+2. Hover a point. The tooltip lists `wt`, `mpg` and `hp` with that car's
+   values.
+3. Switch `mpg` back to an aggregation (say Average). The row now reads
+   `Average of mpg`.
+
+Fields in the **Tooltips** well add rows of their own, after the mapped
+fields: first the "Don't summarize" columns, then the measures. Each row
+is named like the others, by its field (`qsec`, `Sum of hp`), and shows
+the value of the hovered mark's row. A field that already has a row, such
+as `mpg` in both Y and Tooltips, is listed once. Counted bars and
+histogram bins stand for many rows, so they list no Tooltips field (see
+*Tooltips never pick the chart* under [Data Roles](#data-roles-aesthetics)).
+
+To try it, with mtcars loaded:
+
+1. Put `wt` on X and `mpg` on Y, both set to "Don't summarize".
+2. Drag `qsec` into Tooltips and set it to "Don't summarize".
+3. Drag `hp` into Tooltips as well and leave it summed.
+4. Hover a point. Below `wt` and `mpg` the tooltip lists `qsec` and
+   `Sum of hp` with that car's values.
 
 ### Cross-Filtering (SelectionManager)
 
@@ -2622,6 +2809,57 @@ ggpbi supports accessibility for EAA compliance and AppSource certification:
 - SVG: `role="img"`, `aria-label` (derived from axis titles)
 - Geom layer: `role="list"`, `aria-label="Data points"`
 - Individual marks (bars, points, text): `role="listitem"`, `aria-label` with data values, `tabindex="0"`
+
+**What a mark reads:** each mark's `aria-label` gives its position and
+value the way the axes print them, in the report language — what a
+screen reader announces when the mark has focus.
+
+| Mark | `aria-label` | Example (German report) |
+|------|--------------|-------------------------|
+| bar, column, point, text, pointrange | `x: y` | `Dez. 2025: 5,1` |
+| horizontal bar | `category: value` | `South: 2350` |
+| histogram bar | `bin start–bin end: count` | `7,5–12,5: 3` |
+| boxplot | `x: median …, Q1 …, Q3 …, n=…` | `a: median 2,7, Q1 2, Q3 2,9, n=3` |
+| segment | `x → xend` | `Jan. 2024 → März 2024` |
+
+- **Dates** follow the axis's date format (**Date format** in the Format
+  Pane, `dateLabels` in code, or what `auto` picks for the ticks), but
+  never coarser than the data are spaced: monthly bars under an axis
+  that labels whole years still read their month ("Dez. 2025"). A day
+  always comes with its year ("31. Dez. 2025", "Dec 31, 2025").
+- **Numbers** use the axis's label format, display unit and decimal mark,
+  one digit finer than the axis, like an end label: 5.14159 on an axis
+  of 0, 1 … 5 reads "5,1". Fixed decimal places on the axis
+  (**Decimal places**, `labelDecimals`) hold for the marks too: "5,10".
+  A whole number reads without padding: a count of 10 is "10", also on
+  an axis that steps by 2.5. Bin edges are not rounded to the axis: a
+  bin from 7.5 to 12.5 reads "7,5–12,5" under ticks of 10, 20, 30.
+- **Filled bars** (`position: 'fill'`) read their share as the axis
+  prints it — "a: 25%" on a percent axis — not the raw value, which the
+  axis does not show.
+- **Categories** read as the axis shows them.
+
+Line and area layers draw one path per series and carry no per-point
+label.
+
+```typescript
+// Try in the browser: monthly values, German report language
+const monthly = Array.from({ length: 24 }, (_, i) => ({
+  month: new Date(2024, i + 1, 0),       // month ends, Jan 2024 … Dec 2025
+  value: 2 + (i % 4) + 0.14159,
+}));
+ggpbi()
+  .data(monthly)
+  .aes({ x: 'month', y: 'value' })
+  .geom('col')
+  .format({ locale: 'de-DE' })
+  .renderTo(el);
+el.querySelector('.ggpbi-bar')?.getAttribute('aria-label');  // → "Jan. 2024: 2,1"
+```
+
+In Power BI the report language sets the locale. To hear it, turn on
+Narrator (`Ctrl + Win + Enter`), press `Tab` into the visual and walk the
+marks with the arrow keys.
 
 **Keyboard navigation:**
 - `Tab` → focus on SVG, then on individual data points

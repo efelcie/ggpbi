@@ -2,8 +2,8 @@ import * as d3 from 'd3';
 import { BarGeomConfig, PositionType } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { PositionedPoint } from '../position';
-import type { RectNode, NodeStyle } from '../scene-types';
-import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, continuousBandPx } from './util';
+import type { RectNode, NodeStyle, MarkValueText } from '../scene-types';
+import { linetypeToDasharray, GEOM_DEFAULT_COLOR, filterNA, continuousBandPx, PLAIN_VALUE_TEXT } from './util';
 
 
 // ---------------------------------------------------------------------------
@@ -48,11 +48,24 @@ function computeBarStyle(
   return style;
 }
 
-/** Compute aria label for a bar. */
-function barAriaLabel(d: BoundPoint, isHorizontal: boolean): string {
-  const xVal = typeof d.x === 'number' ? d.x.toLocaleString() : String(d.x);
-  const yVal = typeof d.y === 'number' ? d.y.toLocaleString() : String(d.y);
-  return isHorizontal ? `${yVal}: ${xVal}` : `${xVal}: ${yVal}`;
+/**
+ * Compute aria label for a bar: category first, then its value. A filled
+ * bar stands on an axis of shares, so it reads its share (the span it
+ * covers) rather than the raw value the axis does not show.
+ */
+function barAriaLabel(
+  d: PositionedPoint,
+  isHorizontal: boolean,
+  position: PositionType,
+  valueText: MarkValueText,
+): string {
+  const raw = isHorizontal ? d.x : d.y;
+  const value = position === 'fill' && d._v0 != null && d._v1 != null
+    ? Math.sign(Number(raw)) * Math.abs(d._v1 - d._v0)
+    : raw;
+  return isHorizontal
+    ? `${valueText.y(d.y)}: ${valueText.x(value)}`
+    : `${valueText.x(d.x)}: ${valueText.y(value)}`;
 }
 
 /**
@@ -70,6 +83,7 @@ export function barsToScene(
   config: BarGeomConfig,
   colorScale?: any,
   innerWidth?: number,
+  valueText: MarkValueText = PLAIN_VALUE_TEXT,
 ): RectNode[] {
   const isHorizontal = config.orientation === 'y';
   // The value aesthetic is x for horizontal bars, y for vertical ones
@@ -142,7 +156,7 @@ export function barsToScene(
   for (const d of barPoints) {
     const style = computeBarStyle(d, config, colorScale);
     if (config.lastFill && isLast(d)) style.fill = config.lastFill;
-    const aria = { role: 'listitem', tabindex: '0', label: barAriaLabel(d, isHorizontal) };
+    const aria = { role: 'listitem', tabindex: '0', label: barAriaLabel(d, isHorizontal, position, valueText) };
     let x: number, y: number, width: number, height: number;
 
     if (position === 'dodge' || position === 'dodge2') {

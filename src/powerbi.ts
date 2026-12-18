@@ -14,6 +14,7 @@ export interface DataViewCategoryColumn {
   source: {
     displayName: string;
     queryName?: string;
+    roles?: { [key: string]: boolean };
     type?: any;
   };
   values: any[];
@@ -83,6 +84,16 @@ export interface ConversionOptions {
    * click on one colour's line selects every colour at those categories.
    */
   createSelectionId?: (categoryIndex: number, seriesGroup?: string | number | boolean | null) => any;
+
+  /**
+   * In series mode, skip a category × series cell whose value columns are
+   * all null. Power BI fills every pair, so these cells are pairs with no
+   * rows behind them. Set it when no value column is plotted (only
+   * Tooltips measures): a chart that counts rows would count each such
+   * cell as one. With a plotted measure, a null is a missing value the
+   * layers handle themselves, so the default keeps every cell.
+   */
+  dropEmptySeriesCells?: boolean;
 }
 
 /**
@@ -182,11 +193,47 @@ function buildValueKeys(
   return keys;
 }
 
+/** Output key of a category or series column: its name, or what fieldMapping makes of it. */
+function columnKey(
+  source: { displayName: string; queryName?: string },
+  fieldMapping: Record<string, string>,
+  useDisplayNames: boolean,
+): string {
+  const fieldName = useDisplayNames
+    ? source.displayName
+    : source.queryName || source.displayName;
+  return fieldMapping[fieldName] || fieldName;
+}
+
+/**
+ * Series grouping: when values are grouped by a series field,
+ * DataViewValueColumns.source holds the grouping column and each value
+ * column carries its series value in source.groupName.
+ *
+ * Power BI may still populate values.source (series metadata) when there
+ * are *no* value columns (e.g. raw Y in categories with "Don't summarize"),
+ * so this counts as grouped only when value columns exist. Returns the
+ * value columns per series value in first-seen order, or null.
+ */
+function seriesGroups(values: DataViewValueColumns): Array<{
+  groupName: string | number | boolean | null;
+  groupCols: DataViewValueColumn[];
+}> | null {
+  if (!values.source || values.length === 0) return null;
+  const groupMap = new Map<string | number | boolean | null, DataViewValueColumn[]>();
+  for (const valCol of values) {
+    const gn = valCol.source.groupName ?? null;
+    if (!groupMap.has(gn)) groupMap.set(gn, []);
+    groupMap.get(gn)!.push(valCol);
+  }
+  return Array.from(groupMap.entries()).map(([groupName, groupCols]) => ({ groupName, groupCols }));
+}
+
 export function fromDataView(
   dataView: DataView,
   options: ConversionOptions = {}
 ): DataPoint[] {
-  const { fieldMapping = {}, roleMapping, useDisplayNames = true, createSelectionId } = options;
+  const { fieldMapping = {}, roleMapping, useDisplayNames = true, createSelectionId, dropEmptySeriesCells = false } = options;
   const numberedRoles = options.numberedRoles ?? new Set<string>();
 
   if (!dataView.categorical) {
@@ -211,34 +258,15 @@ export function fromDataView(
     return [];
   }
 
-  // Detect series grouping: when values are grouped by a series field,
-  // DataViewValueColumns.source contains the grouping column metadata
-  // and each value column has source.groupName for the series value.
-  const seriesSource = values.source;
-  // Power BI may still populate values.source (series metadata) even when there
-  // are *no* value columns (e.g. raw Y in categories with "Don't summarize").
-  // Treat as grouped only when we actually have value columns.
-  const isGrouped = !!seriesSource && values.length > 0;
-
+  const seriesGroupList = seriesGroups(values);
   const rows: DataPoint[] = [];
 
-  if (isGrouped) {
+  if (seriesGroupList) {
     // Grouped by series: create N×M rows (categories × series groups)
-    const seriesFieldName = useDisplayNames
-      ? seriesSource.displayName
-      : seriesSource.queryName || seriesSource.displayName;
-    const mappedSeriesName = fieldMapping[seriesFieldName] || seriesFieldName;
-
-    // Group value columns by series group name, collect all measures per group
-    const groupMap = new Map<string | number | boolean | null, DataViewValueColumn[]>();
-    for (const valCol of values) {
-      const gn = valCol.source.groupName ?? null;
-      if (!groupMap.has(gn)) groupMap.set(gn, []);
-      groupMap.get(gn)!.push(valCol);
-    }
+    const mappedSeriesName = columnKey(values.source, fieldMapping, useDisplayNames);
 
     // Pre-compute keys per group so each group numbers independently
-    const groups = Array.from(groupMap.entries()).map(([groupName, groupCols]) => ({
+    const groups = seriesGroupList.map(({ groupName, groupCols }) => ({
       groupName,
       groupCols,
       groupKeys: buildValueKeys(groupCols, roleMapping, numberedRoles, fieldMapping, useDisplayNames),
@@ -250,14 +278,12 @@ export function fromDataView(
     // order becomes dependent on group ordering and can scramble the axis.
     for (let i = 0; i < rowCount; i++) {
       for (const grp of groups) {
+        if (dropEmptySeriesCells && grp.groupCols.every(c => c.values[i] == null)) continue;
         const row: Record<string, any> = {};
 
         // Category columns
         for (const cat of categories) {
-          const fieldName = useDisplayNames
-            ? cat.source.displayName
-            : cat.source.queryName || cat.source.displayName;
-          row[fieldMapping[fieldName] || fieldName] = cat.values[i];
+          row[columnKey(cat.source, fieldMapping, useDisplayNames)] = cat.values[i];
         }
 
         // All value columns in this group (multiple measures per series group)
@@ -287,10 +313,7 @@ export function fromDataView(
       const row: Record<string, any> = {};
 
       for (const cat of categories) {
-        const fieldName = useDisplayNames
-          ? cat.source.displayName
-          : cat.source.queryName || cat.source.displayName;
-        row[fieldMapping[fieldName] || fieldName] = cat.values[i];
+        row[columnKey(cat.source, fieldMapping, useDisplayNames)] = cat.values[i];
       }
 
       for (let vi = 0; vi < values.length; vi++) {
@@ -306,6 +329,116 @@ export function fromDataView(
   }
 
   return rows;
+}
+
+/**
+ * The field name behind every data key `fromDataView` writes, given the
+ * same DataView and options.
+ *
+ * The converter keys rows by role, not by field: with the visual's
+ * mapping a raw ("Don't summarize") Y column becomes `yRaw1`, a Y measure
+ * `y1`, an X measure `x` (or `x1`, `x2`), the Size well `size`. Anything
+ * shown to the report author has to name those keys by the fields they
+ * dragged in. Keys that already are display names map to themselves.
+ * Later columns win a shared key, as they do in the rows.
+ */
+export function fieldDisplayNames(
+  dataView: DataView,
+  options: ConversionOptions = {},
+): Record<string, string> {
+  const { fieldMapping = {}, roleMapping, useDisplayNames = true } = options;
+  const numberedRoles = options.numberedRoles ?? new Set<string>();
+  const categorical = dataView.categorical ?? {};
+  const values: DataViewValueColumns = categorical.values || ([] as unknown as DataViewValueColumns);
+  const names: Record<string, string> = {};
+
+  for (const cat of categorical.categories ?? []) {
+    names[columnKey(cat.source, fieldMapping, useDisplayNames)] = cat.source.displayName;
+  }
+  const groups = seriesGroups(values);
+  for (const cols of groups ? groups.map(g => g.groupCols) : [Array.from(values)]) {
+    const keys = buildValueKeys(cols, roleMapping, numberedRoles, fieldMapping, useDisplayNames);
+    cols.forEach((col, i) => { names[keys[i]] = col.source.displayName; });
+  }
+  if (groups) {
+    names[columnKey(values.source, fieldMapping, useDisplayNames)] = values.source.displayName;
+  }
+  return names;
+}
+
+/**
+ * The data keys `fromDataView` writes for the fields in one data role,
+ * given the same DataView and options: category ("Don't summarize")
+ * columns first, then measures, each in the order Power BI lists them.
+ *
+ * A measure in the Tooltips well becomes `tooltip` (`tooltip1`,
+ * `tooltip2` for several), a column keeps its display name. A field that
+ * also sits in another well keeps that well's key (`yRaw1`, `y1`).
+ */
+export function roleDataKeys(
+  dataView: DataView,
+  role: string,
+  options: ConversionOptions = {},
+): string[] {
+  const { fieldMapping = {}, roleMapping, useDisplayNames = true } = options;
+  const numberedRoles = options.numberedRoles ?? new Set<string>();
+  const categorical = dataView.categorical ?? {};
+  const values: DataViewValueColumns = categorical.values || ([] as unknown as DataViewValueColumns);
+  const keys: string[] = [];
+
+  for (const cat of categorical.categories ?? []) {
+    if (cat.source.roles?.[role]) keys.push(columnKey(cat.source, fieldMapping, useDisplayNames));
+  }
+  // Every series group holds the same measures under the same keys.
+  const cols = seriesGroups(values)?.[0].groupCols ?? Array.from(values);
+  const valueKeys = buildValueKeys(cols, roleMapping, numberedRoles, fieldMapping, useDisplayNames);
+  cols.forEach((col, i) => {
+    if (col.source.roles?.[role]) keys.push(valueKeys[i]);
+  });
+  return [...new Set(keys)];
+}
+
+/** The rows of a tooltip `show` or `move` call; other options pass through. */
+interface TooltipRows {
+  dataItems?: Array<{ displayName: string }>;
+}
+
+/** The part of Power BI's `ITooltipService` the visual uses. */
+export interface TooltipServiceLike {
+  enabled(): boolean;
+  show(options: TooltipRows): void;
+  move(options: TooltipRows): void;
+  hide(options: unknown): void;
+}
+
+/**
+ * Wrap Power BI's tooltip service so each row is named by its field.
+ *
+ * The tooltip code labels every row with the data key it reads. In the
+ * library those keys are the caller's own field names; in Power BI they
+ * are the converter's (`yRaw1`, `y1`, `size`), so a raw mpg on Y showed
+ * as "yRaw1". The wrapper renames each row through `names` (from
+ * `fieldDisplayNames`) on its way to the host; unknown keys pass as they are.
+ */
+export function withFieldNames(
+  service: TooltipServiceLike,
+  names: Record<string, string>,
+): TooltipServiceLike {
+  const nameOf = (key: string) =>
+    Object.prototype.hasOwnProperty.call(names, key) ? names[key] : key;
+  const rename = (options: TooltipRows): TooltipRows =>
+    options?.dataItems
+      ? {
+          ...options,
+          dataItems: options.dataItems.map(item => ({ ...item, displayName: nameOf(item.displayName) })),
+        }
+      : options;
+  return {
+    enabled: () => service.enabled(),
+    show: options => service.show(rename(options)),
+    move: options => service.move(rename(options)),
+    hide: options => service.hide(options),
+  };
 }
 
 /** Default role mapping for ggpbi aesthetic data roles.
@@ -411,6 +544,25 @@ export function resolveSoloMeasureMode(opts: {
 }): 'x-only' | 'y-only' | null {
   if (opts.hasCategories || !opts.hasValues) return null;
   return opts.xMeasures > 0 && opts.yFields === 0 ? 'x-only' : 'y-only';
+}
+
+/** Value-column roles that no mark draws: the column only feeds the tooltip. */
+const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip']);
+
+/**
+ * Does a value column feed a mark (X, Y, Size, Label), not just the tooltip?
+ *
+ * Power BI delivers Tooltips-well measures as value columns next to the
+ * plotted ones. Counting them as "the chart has a measure" sent a lone
+ * category in X past the counted-bars path, looking for a Y that was never
+ * there (`"Sum of …" is missing from the data`). A column in Y *and*
+ * Tooltips is plotted. A column without role metadata counts as plotted,
+ * as every column did before.
+ */
+export function isPlottedValueColumn(roles: Record<string, boolean | undefined> | undefined): boolean {
+  if (!roles) return true;
+  const active = Object.keys(roles).filter(r => roles[r]);
+  return active.length === 0 || active.some(r => !UNPLOTTED_VALUE_ROLES.has(r));
 }
 
 /**

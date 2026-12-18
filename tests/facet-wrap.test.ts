@@ -96,6 +96,76 @@ describe('facet_wrap', () => {
   });
 });
 
+describe('facet_wrap with computed stats (one panel per level)', () => {
+  let container: HTMLElement;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  const strips = (svg: SVGSVGElement): string[] =>
+    Array.from(svg.querySelectorAll('.ggpbi-facet-strip-wrap')).map(t => (t.textContent ?? '').trim());
+
+  // Two levels with clearly different ranges.
+  const rows = [
+    ...Array.from({ length: 20 }, (_, i) => ({ v: 1 + (i % 10), g: 'a' })),
+    ...Array.from({ length: 20 }, (_, i) => ({ v: 21 + (i % 10), g: 'b' })),
+  ];
+
+  it('a histogram draws one panel per level, each with its own bars', () => {
+    const svg = ggpbi()
+      .data(rows)
+      .aes({ x: 'v' })
+      .geom('histogram', { breaks: [0, 10, 20, 30] })
+      .facet({ wrap: 'g' })
+      .size(640, 400)
+      .renderTo(container);
+
+    expect(strips(svg)).toEqual(['a', 'b']);
+    const panels = Array.from(svg.querySelectorAll('.ggpbi-facet'));
+    expect(panels.length).toBe(2);
+    // Three bins per panel, one bar each — not one bar per raw row.
+    for (const panel of panels) {
+      expect(panel.querySelectorAll('.ggpbi-bar').length).toBe(3);
+    }
+  });
+
+  it('a density draws one panel per level, each with its own curve', () => {
+    const svg = ggpbi()
+      .data(rows)
+      .aes({ x: 'v' })
+      .geom('density')
+      .facet({ wrap: 'g' })
+      .size(640, 400)
+      .renderTo(container);
+
+    expect(strips(svg)).toEqual(['a', 'b']);
+    const panels = Array.from(svg.querySelectorAll('.ggpbi-facet'));
+    expect(panels.length).toBe(2);
+    for (const panel of panels) {
+      expect(panel.querySelectorAll('.ggpbi-density').length).toBe(1);
+    }
+    expect(svg.innerHTML).not.toMatch(/NaN/);
+  });
+
+  it('a Y-only horizontal histogram draws one panel per level', () => {
+    const svg = ggpbi()
+      .data(rows)
+      .aes({ y: 'v' })
+      .geom('histogram', { orientation: 'y', breaks: [0, 10, 20, 30] })
+      .facet({ wrap: 'g' })
+      .size(640, 400)
+      .renderTo(container);
+
+    expect(strips(svg)).toEqual(['a', 'b']);
+    // Three bins per panel, one bar each — not one bar per raw row.
+    for (const panel of Array.from(svg.querySelectorAll('.ggpbi-facet'))) {
+      expect(panel.querySelectorAll('.ggpbi-bar').length).toBe(3);
+    }
+  });
+});
+
 describe('facet_wrap grid dimensions (ggplot2 wrap_dims)', () => {
   let container: HTMLElement;
 

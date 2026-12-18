@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { TextGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { TextNode, LineNode, NodeStyle, PanelSharedState } from '../scene-types';
-import { bandOffset, filterNA } from './util';
+import { bandOffset, filterNA, PLAIN_VALUE_TEXT } from './util';
 
 /**
  * Render a labelTemplate: '{label} {x:.1%}' → "Swift 8.5%". Placeholders
@@ -161,6 +161,7 @@ export function textToScene(
   const angle = config.angle ?? 0;
   const fontFamily = config.fontFamily ?? 'sans-serif';
   const configDy = config.dy ?? '0.35em';
+  const valueText = shared?.valueText ?? PLAIN_VALUE_TEXT;
 
   const xBandOffset = bandOffset(xScale);
   const yBandOffset = bandOffset(yScale);
@@ -304,8 +305,8 @@ export function textToScene(
 
     const style: NodeStyle = { fill };
 
-    const xVal = typeof d.x === 'number' ? d.x.toLocaleString() : String(d.x);
-    const yVal = typeof d.y === 'number' ? d.y.toLocaleString() : String(d.y);
+    const xVal = valueText.x(d.x);
+    const yVal = valueText.y(d.y);
 
     const node: TextNode = {
       type: 'text',

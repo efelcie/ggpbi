@@ -1,8 +1,8 @@
 import * as d3 from 'd3';
 import { PointrangeGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
-import type { LineNode, PathNode, NodeStyle } from '../scene-types';
-import { bandOffset, getShapeInfo, GEOM_DEFAULT_COLOR } from './util';
+import type { LineNode, PathNode, NodeStyle, MarkValueText } from '../scene-types';
+import { bandOffset, getShapeInfo, GEOM_DEFAULT_COLOR, PLAIN_VALUE_TEXT } from './util';
 
 // ---------------------------------------------------------------------------
 // Pointrange Scene Builder — pure geometry computation, no DOM
@@ -22,6 +22,7 @@ export function pointrangeToScene(
   yScale: any,
   config: PointrangeGeomConfig,
   colorScale?: any,
+  valueText: MarkValueText = PLAIN_VALUE_TEXT,
 ): Array<LineNode | PathNode> {
   if (points.length === 0) return [];
 
@@ -94,8 +95,8 @@ export function pointrangeToScene(
       dotStyle.strokeWidth = 1.5;
     }
 
-    const xVal = typeof d.x === 'number' ? d.x.toLocaleString() : String(d.x);
-    const yVal = typeof d.y === 'number' ? d.y.toLocaleString() : String(d.y);
+    const xVal = valueText.x(d.x);
+    const yVal = valueText.y(d.y);
     nodes.push({
       type: 'path',
       class: 'ggpbi-pointrange-dot',

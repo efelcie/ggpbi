@@ -105,6 +105,7 @@ const THEME_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
 export const LABEL_UNITS = new Set(['none', 'thousands', 'millions', 'billions']);
 /** Unit naming styles the pane offers. */
 export const UNIT_SUFFIXES = new Set(['short', 'shortSpace', 'locale']);
+export const EXPANDS = new Set(['auto', 'halfStep', 'none']);
 
 /** Theme keys the host supplies — present in the code, but never edits. */
 const THEME_HOST_KEYS = new Set(['colorPalette', 'isHighContrast']);
@@ -215,6 +216,7 @@ export function computePaneWriteback(
   const SCALE_PROP: Record<string, string> = {
     type: 'type', labels: 'labelFormat', dateLabels: 'dateFormat',
     labelUnit: 'labelUnit', unitSuffix: 'unitSuffix', labelColor: 'labelColor', dateBreaks: 'dateBreaks', position: 'position',
+    showLabels: 'showLabels', expand: 'expand',
     dateLabelPosition: 'dateLabelPosition', labelDecimals: 'labelDecimals',
   };
   const scalePatch = (axis: 'x' | 'y', objectName: string): void => {
@@ -234,6 +236,8 @@ export function computePaneWriteback(
       else if (key === 'labelDecimals' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
       else if (key === 'dateLabelPosition' && axis === 'x' && (value === 'break' || value === 'period')) properties.dateLabelPosition = value;
       else if (key === 'position' && axis === 'y' && (value === 'left' || value === 'right')) properties.position = value;
+      else if (key === 'showLabels' && typeof value === 'boolean') properties.showLabels = value;
+      else if (key === 'expand' && axis === 'x' && EXPANDS.has(value as string)) properties.expand = value;
       else residual = true; // min, max, breaks … have no pane slice yet
     }
     // Live scale settings the edit deleted (or the whole call) revert.

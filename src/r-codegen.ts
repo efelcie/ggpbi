@@ -112,6 +112,18 @@ function scaleLine(axis: 'x' | 'y', cfg: ScaleType | AxisScaleConfig | undefined
     if (typeof value === 'function') continue;
     if (key === 'type') { if (type) args.push(`trans = ${rString(type)}`); continue; }
     if (key === 'labels') { args.push(`labels = ${rString(String(value))}`); continue; }
+    if (key === 'showLabels') {
+      // ggplot2 spells hidden tick labels labels = NULL; a label format
+      // (which end labels still follow) keeps its own labels = and the
+      // switch rides along as a ggpbi extension.
+      if (value === false) args.push(conf.labels ? 'show_labels = FALSE' : 'labels = NULL');
+      continue;
+    }
+    if (key === 'expand') {
+      if (value === 'none') args.push('expand = c(0, 0)');
+      else if (value !== 'auto') args.push(`expand = ${rString(String(value))}`);
+      continue;
+    }
     if (key === 'dateLabels') { args.push(`date_labels = ${rString(String(value))}`); continue; }
     if (key === 'min' || key === 'max') continue;
     // ggplot2's own names where it has them (date_breaks, position);

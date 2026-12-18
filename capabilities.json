@@ -1841,6 +1841,33 @@
               }
             }
           }
+        },
+        "showLabels": {
+          "displayName": "Show labels",
+          "description": "Off = no tick labels and no room for them, ggplot2 theme(axis.text.x = element_blank()). The ticks stay. Unlike a label colour that matches the background, the panel then starts at the same pixel whatever the labels would say, so charts stacked on a page line up.",
+          "type": {
+            "bool": true
+          }
+        },
+        "expand": {
+          "displayName": "Expand",
+          "description": "How far the axis reaches past the data, ggplot2 expand. Auto = 5% of the range, widened as far as points, lines, text and bars need, so it differs between charts. Half a step = half the smallest gap between x values on each side, the room a bar takes (expansion(add = resolution(x) / 2)). None = the first and last value on the panel edges (expansion(0)). Half a step and None depend only on the data and the width: stacked charts with the same dates put each date on the same pixel.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto (room for marks)"
+              },
+              {
+                "value": "halfStep",
+                "displayName": "Half a step"
+              },
+              {
+                "value": "none",
+                "displayName": "None"
+              }
+            ]
+          }
         }
       }
     },
@@ -2052,6 +2079,13 @@
                 "color": true
               }
             }
+          }
+        },
+        "showLabels": {
+          "displayName": "Show labels",
+          "description": "Off = no tick labels and no room for them, ggplot2 theme(axis.text.y = element_blank()). The ticks stay. Unlike a label colour that matches the background, the panel then starts at the same pixel whatever the labels would say, so charts stacked on a page line up.",
+          "type": {
+            "bool": true
           }
         }
       }

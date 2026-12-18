@@ -141,17 +141,22 @@ export function attachTooltip(
 /**
  * Attach Power BI native tooltip handlers to a selection of elements.
  * Uses host.tooltipService.show/move/hide instead of DOM overlay.
+ *
+ * The Power BI visual may set `extraFields` on the service it passes:
+ * data keys of its Tooltips well, listed after the mapped fields. The
+ * library itself never sets it.
  */
 export function attachPbiTooltip(
   selection: d3.Selection<any, any, any, any>,
   tooltipService: any,
   aes: AesMapping
 ): void {
+  const extraFields: string[] = tooltipService.extraFields ?? [];
   selection
     .on('mouseover', function (event: MouseEvent, d: BoundPoint | DataPoint) {
       const point = 'datum' in d ? (d as BoundPoint).datum : d;
       const [x, y] = d3.pointer(event, (event.currentTarget as Element).closest('svg')!);
-      const dataItems = buildPbiTooltipItems(point, aes);
+      const dataItems = buildPbiTooltipItems(point, aes, extraFields);
       tooltipService.show({
         dataItems,
         coordinates: [x, y],
@@ -162,7 +167,7 @@ export function attachPbiTooltip(
     .on('mousemove', function (event: MouseEvent, d: BoundPoint | DataPoint) {
       const point = 'datum' in d ? (d as BoundPoint).datum : d;
       const [x, y] = d3.pointer(event, (event.currentTarget as Element).closest('svg')!);
-      const dataItems = buildPbiTooltipItems(point, aes);
+      const dataItems = buildPbiTooltipItems(point, aes, extraFields);
       tooltipService.move({
         dataItems,
         coordinates: [x, y],
@@ -176,21 +181,25 @@ export function attachPbiTooltip(
 }
 
 /**
- * Convert a DataPoint to Power BI VisualTooltipDataItem[].
+ * Convert a DataPoint to Power BI VisualTooltipDataItem[]: one row per
+ * mapped field, then one per extra field that is not mapped already.
  */
 function buildPbiTooltipItems(
   point: DataPoint,
-  aes: AesMapping
+  aes: AesMapping,
+  extraFields: string[] = []
 ): Array<{ displayName: string; value: string }> {
-  const fields = Object.keys(aes).filter(
-    (k) => aes[k as keyof AesMapping] && point[aes[k as keyof AesMapping]!] !== undefined
-  );
-  return fields.map((field) => {
-    const dataField = aes[field as keyof AesMapping]!;
-    const value = point[dataField];
-    return {
-      displayName: dataField,
-      value: typeof value === 'number' ? value.toLocaleString() : String(value),
-    };
-  });
+  const mapped = Object.keys(aes)
+    .map((k) => aes[k as keyof AesMapping])
+    .filter((f): f is string => !!f);
+  const extra = extraFields.filter((f) => !mapped.includes(f));
+  return [...mapped, ...extra]
+    .filter((dataField) => point[dataField] !== undefined)
+    .map((dataField) => {
+      const value = point[dataField];
+      return {
+        displayName: dataField,
+        value: typeof value === 'number' ? value.toLocaleString() : String(value),
+      };
+    });
 }

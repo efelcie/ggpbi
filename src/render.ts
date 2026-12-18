@@ -17,6 +17,8 @@ import {
   mergeAes,
   parseScaleConfig,
   applyExpandAndLimits,
+  expandBandOptions,
+  isFixedExpand,
   applyHighlightToBindings,
   applyLayerFilter,
   boundExtent,
@@ -311,6 +313,8 @@ function axisOptions(xCfg: AxisScaleConfig, yCfg: AxisScaleConfig) {
     yLabelDecimals: yCfg.labelDecimals,
     xLabelColor: xCfg.labelColor,
     yLabelColor: yCfg.labelColor,
+    xShowLabels: xCfg.showLabels,
+    yShowLabels: yCfg.showLabels,
     xDateBreaks: xCfg.dateBreaks,
     xDateLabelPosition: xCfg.dateLabelPosition,
     yDateBreaks: yCfg.dateBreaks,
@@ -350,7 +354,7 @@ function renderFaceted(
 
   // Band scale options (reuse from global scale training)
   const xBandOpts = (xType === 'ordinal' || xType === 'category')
-    ? { paddingInner: xCfg.paddingInner, paddingOuter: xCfg.paddingOuter }
+    ? expandBandOptions(xCfg)
     : undefined;
 
   // --- 1. Cells: the rows and per-layer bindings of every panel ------------
@@ -423,7 +427,10 @@ function renderFaceted(
       ? [ext[0] - (Math.abs(ext[0]) || 1) * 0.5, ext[1] + (Math.abs(ext[1]) || 1) * 0.5]
       : ext;
     const scale = freshContinuous(type).domain(domain).range(range);
-    applyExpandAndLimits(scale, type, cfg, padPx);
+    // A fixed x expansion (halfStep, none) replaces the geoms' room.
+    const expand = axis === 'x' ? cfg.expand : undefined;
+    applyExpandAndLimits(scale, type, cfg, padPx, expand,
+      isFixedExpand(expand) ? bindings.flatMap(pts => pts.map(p => p.x)) : undefined);
     // Bars and areas stand on zero: the baseline joins the domain without
     // expansion below it, as in the unfaceted pipeline.
     const onZero = bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis)
@@ -444,8 +451,10 @@ function renderFaceted(
     if (hasHorizontalBars && isContinuous(xType)) {
       return trainValueScale('x', xType, facet.freeX ? [cell] : cells, range, xCfg, built.geomPadPx.x);
     }
-    const scale = createScale(facet.freeX ? cell.rows : data, spec.aes.x!, xType, range, xBandOpts);
-    applyExpandAndLimits(scale, xType, xCfg, built.geomPadPx.x);
+    const rows = facet.freeX ? cell.rows : data;
+    const scale = createScale(rows, spec.aes.x!, xType, range, xBandOpts);
+    applyExpandAndLimits(scale, xType, xCfg, built.geomPadPx.x, xCfg.expand,
+      isFixedExpand(xCfg.expand) ? rows.map(d => d[spec.aes.x!]) : undefined);
     return scale;
   };
   const makeYScale = (cell: Cell, range: [number, number]): any => {
@@ -461,6 +470,8 @@ function renderFaceted(
   // The y-axis room of a column is its widest tick label, estimated from
   // the same breaks and formatter the panel will draw.
   const yLabelWidth = (cell: Cell): number => {
+    // element_blank(): no labels, no room.
+    if (yCfg.showLabels === false) return 0;
     const scale = makeYScale(cell, [100, 0]);
     let labels: string[];
     if (typeof scale.bandwidth === 'function') {
@@ -486,6 +497,7 @@ function renderFaceted(
     }
   }
   const tickRoom = theme.tickLength + AXIS_TICK_PADDING;
+  const yTickRoom = yCfg.showLabels === false ? theme.tickLength : tickRoom;
   // What the outer margin already holds for column 0's tick labels: all of
   // it except the plot margin and the y-axis title strip.
   const reservedLeft = built.layout.yAxisRoom ?? 0;
@@ -505,11 +517,13 @@ function renderFaceted(
     yAxisSide: yRight ? 'right' : 'left',
     rowAxes,
     heights: facet.heights,
-    yAxisWidth: c => colLabelWidth[c] + tickRoom,
+    yAxisWidth: c => colLabelWidth[c] + yTickRoom,
     reservedLeft,
     metrics: {
       strip: stripH,
-      xAxis: Math.round(tickRoom + theme.axisTextSize * 1.2),
+      xAxis: xCfg.showLabels === false
+        ? Math.round(theme.tickLength)
+        : Math.round(tickRoom + theme.axisTextSize * 1.2),
       spacing: theme.halfLine,
       // Free x scales label both edges of every panel: leave room so the
       // last tick of one panel and the first of the next do not collide.

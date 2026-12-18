@@ -9,11 +9,19 @@
  */
 import { Visual } from '../../src/pbi-visual';
 
-/** One category column: display name, data role, values per row. */
+/**
+ * One category column: display name, data role(s), values per row. A field
+ * the author put in two wells is one column with both roles.
+ */
 export interface HarnessCategory {
   name: string;
-  role: string;
+  role: string | string[];
   values: unknown[];
+}
+
+/** The `roles` object of a column's source. */
+function rolesOf(role: string | string[]): Record<string, boolean> {
+  return Object.fromEntries((Array.isArray(role) ? role : [role]).map(r => [r, true]));
 }
 
 /** One measure column in the Y well (or another value role). */
@@ -43,12 +51,20 @@ export interface HarnessUpdate {
   tooltips?: unknown[];
 }
 
+/** One row of a Power BI tooltip, as the visual hands it to the host. */
+export interface HarnessTooltipItem {
+  displayName: string;
+  value: string;
+}
+
 /** Build the host stub. Selection ids are plain objects with a key. */
 export function createHost(locale = 'en-US', selected: string[] = [], allowInteractions = true, tooltips?: unknown[]) {
   let idCounter = 0;
   // Ids record the series they were built with, so tests can tell a
   // category-only id from a category × series one.
   let series: unknown;
+  /** Every `tooltipService.show` call, oldest first. */
+  const tooltipsShown: Array<{ dataItems: HarnessTooltipItem[] }> = [];
   const builder = {
     withCategory() { return builder; },
     withMeasure() { return builder; },
@@ -82,22 +98,27 @@ export function createHost(locale = 'en-US', selected: string[] = [], allowInter
     },
     tooltipService: {
       enabled: () => false,
-      show(options: unknown) { tooltips?.push(options); },
+      show(options: { dataItems: HarnessTooltipItem[] }) { tooltipsShown.push(options); tooltips?.push(options); },
       move() {},
       hide() {},
     },
+    tooltipsShown,
     persistProperties() {},
   };
 }
 
 /** Construct a Visual in a fresh container and run one update. */
-export function renderVisual(update: HarnessUpdate): { container: HTMLElement; visual: Visual } {
+export function renderVisual(update: HarnessUpdate): {
+  container: HTMLElement;
+  visual: Visual;
+  host: ReturnType<typeof createHost>;
+} {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const host = createHost(update.locale, update.selected, update.allowInteractions ?? true, update.tooltips);
   const visual = new Visual({ element: container, host } as any);
   const columns = [
-    ...update.categories.map(c => ({ displayName: c.name, queryName: c.name, roles: { [c.role]: true } })),
+    ...update.categories.map(c => ({ displayName: c.name, queryName: c.name, roles: rolesOf(c.role) })),
     ...update.measures.map(m => ({
       displayName: m.name, queryName: m.name, roles: { [m.role ?? 'y']: true }, isMeasure: true,
     })),
@@ -106,7 +127,7 @@ export function renderVisual(update: HarnessUpdate): { container: HTMLElement; v
     metadata: { columns, objects: update.objects ?? {} },
     categorical: {
       categories: update.categories.map(c => ({
-        source: { displayName: c.name, queryName: c.name, roles: { [c.role]: true } },
+        source: { displayName: c.name, queryName: c.name, roles: rolesOf(c.role) },
         values: c.values,
       })),
       values: groupedValues(update),
@@ -117,7 +138,23 @@ export function renderVisual(update: HarnessUpdate): { container: HTMLElement; v
     viewport: { width: update.width ?? 640, height: update.height ?? 480 },
     type: 2,
   } as any);
-  return { container, visual };
+  return { container, visual, host };
+}
+
+/**
+ * Hover the first mark matching `selector` and return the tooltip rows the
+ * visual handed to Power BI's `tooltipService.show`.
+ */
+export function hoverTooltip(
+  rendered: { container: HTMLElement; host: ReturnType<typeof createHost> },
+  selector = '.ggpbi-point',
+): HarnessTooltipItem[] {
+  const mark = rendered.container.querySelector(selector);
+  if (!mark) throw new Error(`no mark matches ${selector}`);
+  mark.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: 10, clientY: 10 }));
+  const shown = rendered.host.tooltipsShown;
+  if (shown.length === 0) throw new Error('hovering the mark showed no tooltip');
+  return shown[shown.length - 1].dataItems;
 }
 
 /** PBIR literal encodings, as Power BI resolves them into dataView objects. */

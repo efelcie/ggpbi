@@ -359,7 +359,18 @@ function mapScale(call: RCall, patch: CodePatch): void {
       continue;
     }
     if (arg.name === 'trans') { cfg.type = arg.value; continue; }
+    // labels = NULL is ggplot2's way to drop the tick labels (and their room).
+    if (arg.name === 'labels' && arg.value === null) { cfg.showLabels = false; continue; }
     if (arg.name === 'labels') { cfg.labels = arg.value; continue; }
+    if (arg.name === 'show_labels') { cfg.showLabels = arg.value; continue; }
+    if (arg.name === 'expand') {
+      const v = arg.value;
+      // ggplot2's expand = c(0, 0) (or 0) is no expansion.
+      const zero = v === 0 || (Array.isArray(v) && v.length > 0 && v.every(n => n === 0));
+      if (zero) { cfg.expand = 'none'; continue; }
+      if (v === 'auto' || v === 'halfStep' || v === 'none') { cfg.expand = v; continue; }
+      throw new ParseError('expand takes "auto", "halfStep", "none" or c(0, 0)', arg.line);
+    }
     if (arg.name === 'date_labels') { cfg.dateLabels = arg.value; continue; }
     if (arg.name === 'date_breaks') { cfg.dateBreaks = arg.value; continue; }
     if (arg.name === 'date_label_position') { cfg.dateLabelPosition = arg.value; continue; }

@@ -14,7 +14,7 @@ import * as d3 from 'd3';
 import type { PlotSpec, DataPoint, AesMapping, GeomConfig, Layer, StatType, ScaleType, AxisScaleConfig } from './types';
 import { bindData, validateAes, type BoundPoint } from './bind-data';
 import { createScale, inferScaleType, createSizeScale, type GgpbiScale, type BandScaleOptions } from './scales';
-import { stats, DEFAULT_GEOM_STAT, type StatResult } from './stats';
+import { stats, DEFAULT_GEOM_STAT, statBinAxis, type StatResult } from './stats';
 import { inferGeom } from './auto-geom';
 import { computePosition } from './position';
 import { continuousBandPx } from './geoms/util';
@@ -422,13 +422,14 @@ export function computeStat(
 
     const statFn = stats[statType];
     // The stat reads the layer's own value field (layer 2 sums y2, not
-    // the global y1). Group-by stats run per facet panel, the way ggplot2
+    // the global y1). Every stat runs per facet panel, the way ggplot2
     // computes every stat per PANEL: the facet field must survive the
-    // aggregation, or the panels collapse into one.
+    // aggregation, or the panels collapse into one "undefined" panel.
     const statAes = mergeAes(spec.aes, layer.aes ?? layer.geom.aes);
-    const result = statType === 'sum' || statType === 'count'
-      ? statPerPanel(data, spec.facet, part => statFn(part, statAes, layer.geom))
-      : statFn(data, statAes, layer.geom);
+    const range = statType === 'bin'
+      ? sharedBinRange(data, statAes, layer.geom, spec.facet)
+      : undefined;
+    const result = statPerPanel(data, spec.facet, part => statFn(part, statAes, layer.geom, range));
 
     // A stat that yields nothing leaves the scales with an empty field, whose
     // error blames the field ("no numeric values") instead of the real cause:
@@ -459,6 +460,38 @@ export function computeStat(
   }
 
   return { spec, data };
+}
+
+/**
+ * The range stat_bin spreads its breaks over when facet panels share the
+ * binned axis: the extent of every panel's rows, so all panels get the
+ * same bins — ggplot2's compute_bins() reads the scale's dimension, and a
+ * fixed scale spans all panels. A free binned axis (freeX, or freeY for a
+ * horizontal histogram) leaves each panel to its own range, as in ggplot2
+ * with `scales = "free_x"`. Undefined without facets: the data's own
+ * range is the same thing.
+ */
+function sharedBinRange(
+  data: DataPoint[],
+  aes: AesMapping,
+  geom: GeomConfig,
+  facet: PlotSpec['facet'],
+): [number, number] | undefined {
+  if (facetFields(facet).length === 0) return undefined;
+  const axis = statBinAxis(aes, geom);
+  if (!axis || (axis === 'x' ? facet?.freeX : facet?.freeY)) return undefined;
+  const field = aes[axis]!;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const d of data) {
+    const raw = d[field];
+    if (raw == null) continue;
+    const v = Number(raw);
+    if (!Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo <= hi ? [lo, hi] : undefined;
 }
 
 /**
@@ -557,15 +590,48 @@ function normalizeScaleType(chosen: ScaleType | undefined, inferred: ScaleType, 
   return chosen;
 }
 
+/** A position value as a number: dates by their time, the rest by Number(). */
+function positionNumber(v: unknown): number {
+  return v instanceof Date ? v.getTime() : Number(v);
+}
+
+/**
+ * Band padding for a category axis under an explicit `expand` — the same
+ * rule as on a continuous axis, with the categories at 1…n (ggplot2's
+ * discrete positions): 'halfStep' puts the band centres at (i + ½) of an
+ * even share of the width, 'none' centres the first and last band on the
+ * panel edges (a negative outer padding of half a band). A paddingOuter
+ * set in the spec wins; 'auto' leaves the default.
+ */
+export function expandBandOptions(cfg: AxisScaleConfig): BandScaleOptions {
+  const paddingInner = cfg.paddingInner;
+  const inner = paddingInner ?? 0.1;
+  let paddingOuter = cfg.paddingOuter;
+  if (paddingOuter === undefined && cfg.expand === 'halfStep') paddingOuter = inner / 2;
+  if (paddingOuter === undefined && cfg.expand === 'none') paddingOuter = -(1 - inner) / 2;
+  return { paddingInner, paddingOuter };
+}
+
+/** Is the expansion fixed (independent of the geoms' pixel padding)? */
+export function isFixedExpand(expand: AxisScaleConfig['expand']): expand is 'halfStep' | 'none' {
+  return expand === 'halfStep' || expand === 'none';
+}
+
 /**
  * Apply ggplot2-style expand padding and optional user limits.
  * Mutates the scale domain. Only continuous scales.
+ *
+ * `expand` 'none' or 'halfStep' replaces the default (5 % widened by the
+ * geoms' pixel padding, `extraPadPx`): the domain then depends on the data
+ * alone. 'halfStep' needs the axis `positions` to find the smallest gap.
  */
 export function applyExpandAndLimits(
   scale: GgpbiScale,
   scaleType: ScaleType,
   limits?: { min?: number; max?: number },
   extraPadPx: number = 0,
+  expand?: AxisScaleConfig['expand'],
+  positions?: readonly unknown[],
 ): void {
   if (scaleType === 'ordinal' || scaleType === 'category') return;
 
@@ -573,12 +639,33 @@ export function applyExpandAndLimits(
   if (!dom || dom.length < 2) return;
 
   const range = Number(dom[1]) - Number(dom[0]);
-  const expandAmount = range * EXPAND_MULT;
+  const expandAmount = isFixedExpand(expand) ? 0 : range * EXPAND_MULT;
 
   let newMin = Number(dom[0]) - expandAmount;
   let newMax = Number(dom[1]) + expandAmount;
 
-  if (extraPadPx > 0 && typeof (scale as any).range === 'function') {
+  // Expansion happens in the scale's transform space, like ggplot2's, so
+  // log and sqrt axes widen evenly on screen.
+  const fwd = scaleType === 'log' ? Math.log
+    : scaleType === 'sqrt' ? Math.sqrt
+    : (v: number) => v;
+  const inv = scaleType === 'log' ? Math.exp
+    : scaleType === 'sqrt' ? (t: number) => t * t
+    : (t: number) => t;
+
+  if (expand === 'halfStep' && positions) {
+    // Half the smallest gap between distinct positions (ggplot2's
+    // resolution()) on each side: a bar of full width would just fit.
+    const step = continuousBandPx(positions.map(v => fwd(positionNumber(v))), NaN);
+    if (Number.isFinite(step) && step > 0) {
+      const lo = inv(fwd(Number(dom[0])) - step / 2);
+      const hi = inv(fwd(Number(dom[1])) + step / 2);
+      if (Number.isFinite(lo)) newMin = lo;
+      if (Number.isFinite(hi)) newMax = hi;
+    }
+  }
+
+  if (!isFixedExpand(expand) && extraPadPx > 0 && typeof (scale as any).range === 'function') {
     try {
       const r = (scale as any).range() as [number, number];
       const rLen = Math.abs(Number(r[1]) - Number(r[0]));
@@ -590,13 +677,6 @@ export function applyExpandAndLimits(
       // domain occupies rLen − 2·pad pixels — computed in the scale's
       // transform space so log/sqrt axes pad correctly too.
       if (rLen > 2 * extraPadPx) {
-        const fwd = scaleType === 'log' ? Math.log
-          : scaleType === 'sqrt' ? Math.sqrt
-          : (v: number) => v;
-        const inv = scaleType === 'log' ? Math.exp
-          : scaleType === 'sqrt' ? (t: number) => t * t
-          : (t: number) => t;
-
         const t0 = fwd(Number(dom[0]));
         const t1 = fwd(Number(dom[1]));
         const tSpan = t1 - t0;
@@ -853,10 +933,12 @@ export function trainScales(
   // Band scale options
   const xBandOpts: BandScaleOptions | undefined =
     (xType === 'ordinal' || xType === 'category')
-      ? { paddingInner: xCfg.paddingInner, paddingOuter: xCfg.paddingOuter }
+      ? expandBandOptions(xCfg)
       : undefined;
 
-  if (xBandOpts && geomPad.x > 0) {
+  // A fixed x expansion ignores the geoms' room: the mapping depends on
+  // the data and the panel width only.
+  if (xBandOpts && geomPad.x > 0 && !isFixedExpand(xCfg.expand)) {
     const domainLen = new Set(data.map(d => String((d as any)[spec.aes.x!]))).size;
     const step = domainLen > 0 ? (innerWidth / domainLen) : innerWidth;
     const extraFrac = step > 0 ? Math.min(1, (geomPad.x / step)) : 0;
@@ -902,7 +984,8 @@ export function trainScales(
       (xScale as any).domain([xMin, xMax]);
     }
   }
-  applyExpandAndLimits(xScale, xType, xCfg, geomPad.x);
+  applyExpandAndLimits(xScale, xType, xCfg, geomPad.x, xCfg.expand,
+    isFixedExpand(xCfg.expand) ? data.map(d => d[spec.aes.x!]) : undefined);
 
   // Y scale: union domain across all y-fields
   const allYFields = new Set<string>();
@@ -1042,6 +1125,8 @@ export function estimateYTickLabelWidth(
   if (!yField || data.length === 0) return 0;
 
   const yCfg = parseScaleConfig(spec.scales?.y);
+  // element_blank(): no labels, no room.
+  if (yCfg.showLabels === false) return 0;
   const inferred = inferScaleType(data, yField);
   const yType = normalizeScaleType(yCfg.type, inferred, 'y', false);
 
@@ -1106,27 +1191,32 @@ export function computeLayout(
     // 40% of the chart width so extreme labels can't squeeze out the panel.
     // A blank title (" ", ggplot2's labs(y = NULL)) takes no room.
     const yTitle = !isBlankLabel(spec.yLabel);
+    // Blank tick labels (ggplot2 element_blank()) take no room at all:
+    // only the ticks stay, so the panel edge no longer depends on the
+    // label text — stacked charts line up.
+    const yText = parseScaleConfig(spec.scales?.y).showLabels !== false;
     const labelWidth = estimateYTickLabelWidth(spec, spec.data ?? [], theme);
     const titleRoom = yTitle ? theme.axisTitleSize + theme.axisTitleMargin : 0;
     const required = Math.ceil(
       theme.halfLine * 2                             // outer plot margin
       + titleRoom                                    // y-axis title strip
       + labelWidth
-      + theme.tickLength + AXIS_TICK_PADDING,
+      + theme.tickLength + (yText ? AXIS_TICK_PADDING : 0),
     );
     const cap = Math.floor(width * 0.4);
-    const floor = yTitle ? theme.margin.left : Math.round(theme.halfLine * 2);
+    const floor = yTitle && yText ? theme.margin.left : Math.round(theme.halfLine * 2);
     const side = Math.max(floor, Math.min(required, cap));
     yAxisRoom = Math.max(0, side - theme.halfLine * 2 - titleRoom);
 
     // Bottom: x tick labels and title, each only when it is drawn.
     const xTitle = !isBlankLabel(spec.xLabel);
     const xAxis = drawsBottomXAxis(spec);
-    const bottom = xTitle && xAxis
+    const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
+    const bottom = xTitle && xText
       ? theme.margin.bottom
       : Math.round(
         theme.halfLine * 2
-        + (xAxis ? theme.axisTextSize + theme.halfLine / 2 : 0)
+        + (xText ? theme.axisTextSize + theme.halfLine / 2 : xAxis ? theme.tickLength : 0)
         + (xTitle ? theme.axisTitleSize + theme.halfLine / 2 : 0),
       );
     // With the y axis on the right nothing on the left makes room for the
@@ -1167,6 +1257,9 @@ export function estimateXTickLabelWidth(spec: PlotSpec, theme: ResolvedTheme): n
   const data = spec.data ?? [];
   const xField = spec.aes.x;
   if (!xField || data.length === 0) return 0;
+  // Blank labels (showLabels: false) still count: the room this feeds sits
+  // left of the panel under a right-hand y axis, and a stack whose bottom
+  // chart alone shows x labels must keep one left edge.
   const xCfg = parseScaleConfig(spec.scales?.x);
   const type = normalizeScaleType(xCfg.type, inferScaleType(data, xField), 'x', false);
   let labels: string[] = [];

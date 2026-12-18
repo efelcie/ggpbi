@@ -5089,6 +5089,33 @@ function autoDateFormat(ticks2) {
   if (step < 300 * DAY) return "monthYear";
   return "year";
 }
+var DATE_RANK = {
+  dateTime: 0,
+  date: 1,
+  monthDay: 1,
+  monthYear: 2,
+  year: 3
+};
+function dataDateFormat(values) {
+  const times = new Set(values.map((d) => d.getTime()).filter(Number.isFinite));
+  const apart = (key) => new Set([...times].map((t2) => key(new Date(t2)))).size === times.size;
+  if (apart((d) => d.getFullYear())) return "year";
+  if (apart((d) => d.getFullYear() * 12 + d.getMonth())) return "monthYear";
+  if (apart((d) => (d.getFullYear() * 12 + d.getMonth()) * 31 + d.getDate())) return "monthDay";
+  return "dateTime";
+}
+function markDateFormatter(axis2, values, opts = {}) {
+  const data = values.length > 1 ? dataDateFormat(values) : axis2;
+  const resolved = DATE_RANK[data] < DATE_RANK[axis2] ? data : axis2;
+  const options2 = resolved === "monthDay" ? { year: "numeric", month: "short", day: "numeric" } : DATE_OPTIONS[resolved];
+  let df;
+  try {
+    df = new Intl.DateTimeFormat(opts.locale, options2);
+  } catch {
+    df = new Intl.DateTimeFormat(void 0, options2);
+  }
+  return (d) => df.format(d);
+}
 function formatDates(ticks2, format2 = "auto", opts = {}) {
   const resolved = format2 === "auto" ? autoDateFormat(ticks2) : format2;
   let df;
@@ -5294,6 +5321,13 @@ function bindData(data, aes) {
 
 // src/geoms/util.ts
 var GEOM_DEFAULT_COLOR = "#4682B4";
+var PLAIN_DATE = new Intl.DateTimeFormat(void 0, { year: "numeric", month: "short", day: "numeric" });
+function plainValueText(v) {
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? PLAIN_DATE.format(v) : String(v);
+  if (typeof v === "number") return v.toLocaleString();
+  return String(v);
+}
+var PLAIN_VALUE_TEXT = { x: plainValueText, y: plainValueText };
 var REFLINE_DEFAULT_COLOR = "#333333";
 function sortByX(points) {
   return [...points].sort((a, b) => {
@@ -5477,7 +5511,7 @@ function svgStrokeWidth(d, defaultStrokeWidth, defaultShape) {
       return 1.5;
   }
 }
-function pointsToScene(points, xScale, yScale, config, colorScale) {
+function pointsToScene(points, xScale, yScale, config, colorScale, valueText = PLAIN_VALUE_TEXT) {
   if (points.length === 0) return [];
   const filtered = filterNA(points, config.naRm, "geom_point");
   if (filtered.length === 0) return [];
@@ -5522,8 +5556,8 @@ function pointsToScene(points, xScale, yScale, config, colorScale) {
     const style = { fill: fill2, opacity };
     if (stroke != null) style.stroke = stroke;
     if (strokeWidth != null) style.strokeWidth = strokeWidth;
-    const xVal = typeof d.x === "number" ? d.x.toLocaleString() : String(d.x);
-    const yVal = typeof d.y === "number" ? d.y.toLocaleString() : String(d.y);
+    const xVal = valueText.x(d.x);
+    const yVal = valueText.y(d.y);
     nodes.push({
       type: "path",
       class: "ggpbi-point",
@@ -5688,12 +5722,12 @@ function computeBarStyle(d, config, colorScale) {
   }
   return style;
 }
-function barAriaLabel(d, isHorizontal) {
-  const xVal = typeof d.x === "number" ? d.x.toLocaleString() : String(d.x);
-  const yVal = typeof d.y === "number" ? d.y.toLocaleString() : String(d.y);
-  return isHorizontal ? `${yVal}: ${xVal}` : `${xVal}: ${yVal}`;
+function barAriaLabel(d, isHorizontal, position, valueText) {
+  const raw = isHorizontal ? d.x : d.y;
+  const value = position === "fill" && d._v0 != null && d._v1 != null ? Math.sign(Number(raw)) * Math.abs(d._v1 - d._v0) : raw;
+  return isHorizontal ? `${valueText.y(d.y)}: ${valueText.x(value)}` : `${valueText.x(d.x)}: ${valueText.y(value)}`;
 }
-function barsToScene(points, xScale, yScale, config, colorScale, innerWidth) {
+function barsToScene(points, xScale, yScale, config, colorScale, innerWidth, valueText = PLAIN_VALUE_TEXT) {
   const isHorizontal = config.orientation === "y";
   const barPoints = filterNA(
     points,
@@ -5745,7 +5779,7 @@ function barsToScene(points, xScale, yScale, config, colorScale, innerWidth) {
   for (const d of barPoints) {
     const style = computeBarStyle(d, config, colorScale);
     if (config.lastFill && isLast(d)) style.fill = config.lastFill;
-    const aria = { role: "listitem", tabindex: "0", label: barAriaLabel(d, isHorizontal) };
+    const aria = { role: "listitem", tabindex: "0", label: barAriaLabel(d, isHorizontal, position, valueText) };
     let x2, y2, width, height;
     if (position === "dodge" || position === "dodge2") {
       const catPos = barCatPos(d) + (d._dodgeIndex ?? 0) * (dodgeWidth + dodgePadding);
@@ -5940,6 +5974,7 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
   const angle = config.angle ?? 0;
   const fontFamily = config.fontFamily ?? "sans-serif";
   const configDy = config.dy ?? "0.35em";
+  const valueText = shared?.valueText ?? PLAIN_VALUE_TEXT;
   const xBandOffset = bandOffset(xScale);
   const yBandOffset = bandOffset(yScale);
   const hasExplicitLabel = textPoints.some((p) => Object.prototype.hasOwnProperty.call(p, "label"));
@@ -6049,8 +6084,8 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
     }
     const fill2 = d.color !== void 0 && colorScale ? colorScale(String(d.color)) : defaultColor;
     const style = { fill: fill2 };
-    const xVal = typeof d.x === "number" ? d.x.toLocaleString() : String(d.x);
-    const yVal = typeof d.y === "number" ? d.y.toLocaleString() : String(d.y);
+    const xVal = valueText.x(d.x);
+    const yVal = valueText.y(d.y);
     const node = {
       type: "text",
       class: "ggpbi-text",
@@ -6239,56 +6274,70 @@ var STAT_BIN_WIDTH = "__bin_width";
 var STAT_BIN_X = "__bin_x";
 var STAT_BIN_XMIN = "__bin_xmin";
 var STAT_BIN_XMAX = "__bin_xmax";
+function zeroRange(a, b) {
+  if (a === b) return true;
+  const m = Math.min(Math.abs(a), Math.abs(b));
+  if (m === 0) return false;
+  return Math.abs((a - b) / m) < 1e3 * Number.EPSILON;
+}
+function rMod(x2, y2) {
+  const r = x2 - Math.floor(x2 / y2) * y2;
+  return r - Math.floor(r / y2) * y2;
+}
+function seqBy(from, to, by) {
+  const del = to - from;
+  if (del === 0 && to === 0) return [to];
+  if (Math.abs(del) / Math.max(Math.abs(to), Math.abs(from)) < 100 * Number.EPSILON) {
+    return [from];
+  }
+  const n = Math.floor(del / by + 1e-10);
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push(Math.min(from + i * by, to));
+  return out;
+}
 function binBreaksBins(xMin, xMax, bins, center2, boundary) {
-  const range2 = xMax - xMin;
-  if (range2 === 0) {
-    return binBreaksWidth(xMin, xMax, 0.1, center2, boundary);
+  let width;
+  if (zeroRange(xMin, xMax)) {
+    width = 0.1;
+  } else if (bins === 1) {
+    width = xMax - xMin;
+    boundary = xMin;
+    center2 = void 0;
+  } else {
+    width = (xMax - xMin) / (bins - 1);
+    if (center2 == null) boundary = boundary ?? xMin - width / 2;
+    if (boundary != null && (rMod(xMin, width) === rMod(boundary, width) || rMod(xMax, width) === rMod(boundary, width))) {
+      width = (xMax - xMin) / bins;
+    }
   }
-  if (bins === 1) {
-    return binBreaksWidth(xMin, xMax, range2, center2, xMin);
-  }
-  const width = range2 / (bins - 1);
-  const effectiveBoundary = boundary ?? (center2 != null ? center2 - width / 2 : void 0);
-  return binBreaksWidth(xMin, xMax, width, center2, effectiveBoundary);
+  return binBreaksWidth(xMin, xMax, width, center2, boundary);
 }
 function binBreaksWidth(xMin, xMax, width, center2, boundary) {
   if (width <= 0) throw new Error("ggpbi: binwidth must be positive");
-  let bnd;
-  if (boundary != null && center2 != null) {
-    bnd = center2 - width / 2;
-  } else if (center2 != null) {
-    bnd = center2 - width / 2;
-  } else if (boundary != null) {
-    bnd = boundary;
-  } else {
-    bnd = 0;
-  }
+  const bnd = boundary ?? (center2 != null ? center2 - width / 2 : width / 2);
   const origin = bnd + Math.floor((xMin - bnd) / width) * width;
-  const nBins = Math.ceil((xMax - origin) / width) + 1;
-  if (nBins > 1e6) {
-    throw new Error(`ggpbi: stat_bin would produce ${nBins} bins \u2014 binwidth too small`);
+  const maxX = xMax + (1 - 1e-8) * width;
+  if ((maxX - origin) / width > 1e6) {
+    throw new Error("ggpbi: stat_bin would produce over 1,000,000 bins \u2014 binwidth too small");
   }
-  const breaks = [];
-  for (let i = 0; i <= nBins; i++) {
-    breaks.push(origin + i * width);
-  }
-  if (breaks.length === 1) {
-    breaks.push(breaks[0] + width);
-  }
+  const breaks = seqBy(origin, maxX, width);
+  if (breaks.length === 1) breaks.push(breaks[0] + width);
   return breaks;
 }
 function computeBinBreaks(xs, params) {
   if (xs.length === 0) return [];
-  const xMin = Math.min(...xs);
-  const xMax = Math.max(...xs);
+  const xMin = Math.min(...xs, ...params.range ? [params.range[0]] : []);
+  const xMax = Math.max(...xs, ...params.range ? [params.range[1]] : []);
   if (params.breaks && params.breaks.length > 0) {
     return [...params.breaks].sort((a, b) => a - b);
   }
+  const center2 = params.center;
+  const boundary = center2 != null ? void 0 : params.boundary;
   if (params.binwidth != null) {
-    return binBreaksWidth(xMin, xMax, params.binwidth, params.center, params.boundary);
+    return binBreaksWidth(xMin, xMax, params.binwidth, center2, boundary);
   }
   const nBins = params.bins ?? 30;
-  return binBreaksBins(xMin, xMax, nBins, params.center, params.boundary);
+  return binBreaksBins(xMin, xMax, nBins, center2, boundary);
 }
 function statBin(data, xField, params = {}, colorField, weightField) {
   const validRows = [];
@@ -6822,9 +6871,15 @@ var statCountFn = (data, aes, geomConfig) => {
     aesOverrides: { y: STAT_COUNT_FIELD }
   };
 };
-var statBinFn = (data, aes, geomConfig) => {
-  if (!aes.x) return { data };
-  const params = {};
+function statBinAxis(aes, geomConfig) {
+  const horizontal = geomConfig?.type === "histogram" && geomConfig.orientation === "y";
+  if (!aes.x && horizontal && aes.y) return "y";
+  return aes.x ? "x" : void 0;
+}
+var statBinFn = (data, aes, geomConfig, range2) => {
+  const axis2 = statBinAxis(aes, geomConfig);
+  if (!axis2) return { data };
+  const params = range2 ? { range: range2 } : {};
   if (geomConfig && geomConfig.type === "histogram") {
     const h = geomConfig;
     if (h.bins != null) params.bins = h.bins;
@@ -6836,8 +6891,8 @@ var statBinFn = (data, aes, geomConfig) => {
     if (h.pad != null) params.pad = h.pad;
     if (h.drop) params.drop = h.drop;
   }
-  const binned = statBin(data, aes.x, params, aes.color, aes.weight);
-  const yField = geomConfig?.type === "histogram" ? {
+  const binned = statBin(data, aes[axis2], params, aes.color, aes.weight);
+  const valueField = geomConfig?.type === "histogram" ? {
     count: STAT_BIN_COUNT,
     density: STAT_BIN_DENSITY,
     ncount: STAT_BIN_NCOUNT,
@@ -6845,7 +6900,7 @@ var statBinFn = (data, aes, geomConfig) => {
   }[geomConfig.yAxis ?? "count"] : STAT_BIN_COUNT;
   return {
     data: binned,
-    aesOverrides: { y: yField }
+    aesOverrides: axis2 === "y" ? { x: valueField } : { y: valueField }
   };
 };
 var statSmoothFn = (data, aes, geomConfig) => {
@@ -6955,7 +7010,7 @@ function notchPath(pos, q1y, q3y, medianY, notchUpperY, notchLowerY, notchWidthF
     "Z"
   ].join(" ");
 }
-function boxplotToScene(points, xScale, yScale, config, colorScale, innerWidth) {
+function boxplotToScene(points, xScale, yScale, config, colorScale, innerWidth, valueText = PLAIN_VALUE_TEXT) {
   if (points.length === 0) return [];
   const coef = config.boxCoef ?? 1.5;
   const notch = config.boxNotch ?? false;
@@ -7177,7 +7232,7 @@ function boxplotToScene(points, xScale, yScale, config, colorScale, innerWidth) 
       aria: {
         role: "listitem",
         tabindex: "0",
-        label: `${String(stat.x)}: median ${stat.median.toLocaleString()}, Q1 ${stat.q1.toLocaleString()}, Q3 ${stat.q3.toLocaleString()}, n=${stat.n}`
+        label: `${valueText.x(stat.x)}: median ${valueText.y(stat.median)}, Q1 ${valueText.y(stat.q1)}, Q3 ${valueText.y(stat.q3)}, n=${stat.n}`
       }
     });
   }
@@ -7213,18 +7268,17 @@ function computeHistStyle(d, config, colorScale) {
   }
   return style;
 }
-function histAriaLabel(d) {
+function histAriaLabel(d, valueText) {
   const datum2 = d.datum ?? {};
   const xmin = datum2[STAT_BIN_XMIN];
   const xmax = datum2[STAT_BIN_XMAX];
-  const count = typeof d.y === "number" ? d.y.toLocaleString() : String(d.y);
+  const count = valueText.y(d.y);
   if (xmin != null && xmax != null) {
-    return `${Number(xmin).toLocaleString()}\u2013${Number(xmax).toLocaleString()}: ${count}`;
+    return `${valueText.x(Number(xmin), true)}\u2013${valueText.x(Number(xmax), true)}: ${count}`;
   }
-  const xVal = typeof d.x === "number" ? d.x.toLocaleString() : String(d.x);
-  return `${xVal}: ${count}`;
+  return `${valueText.x(d.x)}: ${count}`;
 }
-function histogramToScene(points, xScale, yScale, config, colorScale, _innerWidth) {
+function histogramToScene(points, xScale, yScale, config, colorScale, _innerWidth, valueText = PLAIN_VALUE_TEXT) {
   const isHorizontal = config.orientation === "y";
   const histPoints = filterNA(
     points,
@@ -7246,7 +7300,7 @@ function histogramToScene(points, xScale, yScale, config, colorScale, _innerWidt
   const nodes = [];
   for (const d of histPoints) {
     const style = computeHistStyle(d, config, colorScale);
-    const aria = { role: "listitem", tabindex: "0", label: histAriaLabel(d) };
+    const aria = { role: "listitem", tabindex: "0", label: histAriaLabel(d, valueText) };
     const datum2 = d.datum ?? {};
     const binXmin = datum2[STAT_BIN_XMIN];
     const binXmax = datum2[STAT_BIN_XMAX];
@@ -7678,7 +7732,7 @@ function ablineToScene(_points, xScale, yScale, config) {
 }
 
 // src/geoms/segment.ts
-function segmentsToScene(points, xScale, yScale, config, colorScale) {
+function segmentsToScene(points, xScale, yScale, config, colorScale, valueText = PLAIN_VALUE_TEXT) {
   if (points.length === 0) return [];
   const defaultAlpha = config.alpha ?? 1;
   const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
@@ -7723,7 +7777,7 @@ function segmentsToScene(points, xScale, yScale, config, colorScale) {
       x2,
       y2,
       style,
-      aria: { role: "listitem", tabindex: "0", label: `${String(d.x)} \u2192 ${String(d.xend ?? d.x)}` },
+      aria: { role: "listitem", tabindex: "0", label: `${valueText.x(d.x)} \u2192 ${valueText.x(d.xend ?? d.x)}` },
       data: d
     };
     if (showArrow) {
@@ -7736,7 +7790,7 @@ function segmentsToScene(points, xScale, yScale, config, colorScale) {
 }
 
 // src/geoms/pointrange.ts
-function pointrangeToScene(points, xScale, yScale, config, colorScale) {
+function pointrangeToScene(points, xScale, yScale, config, colorScale, valueText = PLAIN_VALUE_TEXT) {
   if (points.length === 0) return [];
   const defaultAlpha = config.alpha ?? 1;
   const defaultColor = config.color ?? GEOM_DEFAULT_COLOR;
@@ -7794,8 +7848,8 @@ function pointrangeToScene(points, xScale, yScale, config, colorScale) {
       dotStyle.stroke = color2;
       dotStyle.strokeWidth = 1.5;
     }
-    const xVal = typeof d.x === "number" ? d.x.toLocaleString() : String(d.x);
-    const yVal = typeof d.y === "number" ? d.y.toLocaleString() : String(d.y);
+    const xVal = valueText.x(d.x);
+    const yVal = valueText.y(d.y);
     nodes.push({
       type: "path",
       class: "ggpbi-pointrange-dot",
@@ -7812,22 +7866,22 @@ function pointrangeToScene(points, xScale, yScale, config, colorScale) {
 
 // src/geoms/registry.ts
 var sceneBuilders = {
-  point: (pts, xs, ys, cfg, cs) => pointsToScene(pts, xs, ys, cfg, cs),
+  point: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointsToScene(pts, xs, ys, cfg, cs, shared?.valueText),
   line: (pts, xs, ys, cfg, cs) => linesToScene(pts, xs, ys, cfg, cs),
-  bar: (pts, xs, ys, cfg, cs, iw) => barsToScene(pts, xs, ys, cfg, cs, iw),
-  col: (pts, xs, ys, cfg, cs, iw) => barsToScene(pts, xs, ys, { ...cfg, type: "bar", stat: "identity" }, cs, iw),
+  bar: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText),
+  col: (pts, xs, ys, cfg, cs, iw, _ih, shared) => barsToScene(pts, xs, ys, { ...cfg, type: "bar", stat: "identity" }, cs, iw, shared?.valueText),
   area: (pts, xs, ys, cfg, cs) => areaToScene(pts, xs, ys, cfg, cs),
   text: (pts, xs, ys, cfg, cs, iw, ih, shared) => textToScene(pts, xs, ys, cfg, cs, iw, ih, shared),
-  boxplot: (pts, xs, ys, cfg, cs, iw) => boxplotToScene(pts, xs, ys, cfg, cs, iw),
-  histogram: (pts, xs, ys, cfg, cs, iw) => histogramToScene(pts, xs, ys, cfg, cs, iw),
+  boxplot: (pts, xs, ys, cfg, cs, iw, _ih, shared) => boxplotToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText),
+  histogram: (pts, xs, ys, cfg, cs, iw, _ih, shared) => histogramToScene(pts, xs, ys, cfg, cs, iw, shared?.valueText),
   smooth: (pts, xs, ys, cfg, cs) => smoothToScene(pts, xs, ys, cfg, cs),
   density: (pts, xs, ys, cfg, cs) => densityToScene(pts, xs, ys, cfg, cs),
   violin: (pts, xs, ys, cfg, cs, iw) => violinToScene(pts, xs, ys, cfg, cs, iw),
   hline: (pts, xs, ys, cfg, cs, iw) => hlineToScene(pts, xs, ys, cfg, cs, iw),
   vline: (pts, xs, ys, cfg, cs, iw, ih) => vlineToScene(pts, xs, ys, cfg, cs, iw, ih),
   abline: (pts, xs, ys, cfg) => ablineToScene(pts, xs, ys, cfg),
-  segment: (pts, xs, ys, cfg, cs) => segmentsToScene(pts, xs, ys, cfg, cs),
-  pointrange: (pts, xs, ys, cfg, cs) => pointrangeToScene(pts, xs, ys, cfg, cs)
+  segment: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => segmentsToScene(pts, xs, ys, cfg, cs, shared?.valueText),
+  pointrange: (pts, xs, ys, cfg, cs, _iw, _ih, shared) => pointrangeToScene(pts, xs, ys, cfg, cs, shared?.valueText)
 };
 
 // src/position.ts
@@ -8141,10 +8195,11 @@ function attachTooltip(selection2, _dataPoints, tooltip) {
   });
 }
 function attachPbiTooltip(selection2, tooltipService, aes) {
+  const extraFields = tooltipService.extraFields ?? [];
   selection2.on("mouseover", function(event, d) {
     const point2 = "datum" in d ? d.datum : d;
     const [x2, y2] = pointer_default(event, event.currentTarget.closest("svg"));
-    const dataItems = buildPbiTooltipItems(point2, aes);
+    const dataItems = buildPbiTooltipItems(point2, aes, extraFields);
     tooltipService.show({
       dataItems,
       coordinates: [x2, y2],
@@ -8154,7 +8209,7 @@ function attachPbiTooltip(selection2, tooltipService, aes) {
   }).on("mousemove", function(event, d) {
     const point2 = "datum" in d ? d.datum : d;
     const [x2, y2] = pointer_default(event, event.currentTarget.closest("svg"));
-    const dataItems = buildPbiTooltipItems(point2, aes);
+    const dataItems = buildPbiTooltipItems(point2, aes, extraFields);
     tooltipService.move({
       dataItems,
       coordinates: [x2, y2],
@@ -8165,12 +8220,10 @@ function attachPbiTooltip(selection2, tooltipService, aes) {
     tooltipService.hide({ isTouchEvent: false, immediately: false });
   });
 }
-function buildPbiTooltipItems(point2, aes) {
-  const fields = Object.keys(aes).filter(
-    (k) => aes[k] && point2[aes[k]] !== void 0
-  );
-  return fields.map((field) => {
-    const dataField = aes[field];
+function buildPbiTooltipItems(point2, aes, extraFields = []) {
+  const mapped = Object.keys(aes).map((k) => aes[k]).filter((f) => !!f);
+  const extra = extraFields.filter((f) => !mapped.includes(f));
+  return [...mapped, ...extra].filter((dataField) => point2[dataField] !== void 0).map((dataField) => {
     const value = point2[dataField];
     return {
       displayName: dataField,
@@ -9085,6 +9138,9 @@ function applyOverlapCheck(axisGroup, direction) {
   }
 }
 function formatLikeAxis(value, ticks2, labelFormat, fmt, peers = []) {
+  return likeAxis(ticks2, labelFormat, fmt, peers)(value);
+}
+function likeAxis(ticks2, labelFormat, fmt, peers = []) {
   const finite = [...new Set(ticks2.filter(Number.isFinite))].sort((a, b) => a - b);
   let p = 0;
   if (finite.length >= 2) {
@@ -9097,8 +9153,74 @@ function formatLikeAxis(value, ticks2, labelFormat, fmt, peers = []) {
     }
   }
   const round = (v) => p > 0 ? Math.round(v / p) * p : v;
-  const labels = formatBreaksAs([...finite, ...peers.map(round), round(value)], labelFormat, fmt);
-  return labels[labels.length - 1];
+  const alongside = [...finite, ...peers.map(round)];
+  const seen = /* @__PURE__ */ new Map();
+  return (value) => {
+    const rounded = round(value);
+    let text = seen.get(rounded);
+    if (text === void 0) {
+      const labels = formatBreaksAs([...alongside, rounded], labelFormat, fmt);
+      text = labels[labels.length - 1];
+      seen.set(rounded, text);
+    }
+    return text;
+  };
+}
+function markNumberText(ticks2, labelFormat, fmt) {
+  const rounded = likeAxis(ticks2, labelFormat, fmt);
+  const wholeTicks = ticks2.filter(Number.isInteger);
+  const pinned = fmt.decimals != null;
+  const seen = /* @__PURE__ */ new Map();
+  const alone = (value, alongside) => {
+    let text = seen.get(value);
+    if (text === void 0) {
+      const labels = formatBreaksAs([...alongside, value], labelFormat, fmt);
+      text = labels[labels.length - 1];
+      seen.set(value, text);
+    }
+    return text;
+  };
+  return (value, exact = false) => {
+    const v = exact ? Number(value.toPrecision(12)) : value;
+    if (!pinned && Number.isInteger(v)) return alone(v, wholeTicks);
+    return exact ? alone(v, [Math.trunc(v)]) : rounded(value);
+  };
+}
+function axisValueText(scale, ticks2, values, labelFormat, fmt) {
+  const isBand = typeof scale?.bandwidth === "function";
+  const dom = typeof scale?.domain === "function" ? scale.domain() : [];
+  const isTime = !isBand && dom.some((v) => v instanceof Date);
+  const numericTicks = ticks2.filter((t2) => typeof t2 === "number" && Number.isFinite(t2));
+  const numberText = numericTicks.length >= 2 ? markNumberText(numericTicks, labelFormat, fmt) : void 0;
+  let plainNumber;
+  let readDate;
+  const dateText = (d) => {
+    if (!Number.isFinite(d.getTime())) return String(d);
+    if (!readDate) {
+      const dateTicks = ticks2.filter((t2) => t2 instanceof Date);
+      const axisFormat = fmt.dateFormat && fmt.dateFormat !== "auto" ? fmt.dateFormat : dateTicks.length >= 2 ? autoDateFormat(dateTicks) : "monthDay";
+      const dates = values().filter((v) => v instanceof Date);
+      readDate = markDateFormatter(axisFormat, dates, fmt);
+    }
+    return readDate(d);
+  };
+  return (v, exact) => {
+    if (v instanceof Date) return dateText(v);
+    if (typeof v === "number" && Number.isFinite(v)) {
+      if (isTime) return dateText(new Date(v));
+      if (isBand) return String(v);
+      if (numberText) return numberText(v, exact);
+      if (!plainNumber) {
+        try {
+          plainNumber = new Intl.NumberFormat(fmt.locale);
+        } catch {
+          plainNumber = new Intl.NumberFormat();
+        }
+      }
+      return plainNumber.format(v);
+    }
+    return String(v);
+  };
 }
 function segmentHitsBox(ax, ay, bx, by, b) {
   let t02 = 0;
@@ -9316,19 +9438,41 @@ function renderPanel(ctx) {
   xAxisGroup.selectAll("text").style("font-size", `${theme2.axisTextSize}px`).style("fill", ctx.xLabelColor ?? theme2.axisTextColor);
   xAxisGroup.selectAll(".tick line").style("stroke", theme2.axisTickColor);
   xAxisGroup.select(".domain").style("display", "none");
+  if (ctx.xShowLabels === false) xAxisGroup.selectAll(".tick text").remove();
   const yAxisGroup = panelG.append("g").attr("class", "ggpbi-axis-y").attr("font-family", theme2.fontFamily).call(yAxis);
   if (yRight) yAxisGroup.attr("transform", `translate(${innerWidth},0)`);
   if (ctx.showYAxis === false) yAxisGroup.remove();
   yAxisGroup.selectAll("text").style("font-size", `${theme2.axisTextSize}px`).style("fill", ctx.yLabelColor ?? theme2.axisTextColor);
   yAxisGroup.selectAll(".tick line").style("stroke", theme2.axisTickColor);
   yAxisGroup.select(".domain").style("display", "none");
+  if (ctx.yShowLabels === false) yAxisGroup.selectAll(".tick text").remove();
   if (theme2.axisTextOverlap === "hide") {
     applyOverlapCheck(xAxisGroup, "x");
     applyOverlapCheck(yAxisGroup, "y");
   } else if (theme2.axisTextOverlap === "rotate") {
     xAxisGroup.selectAll("text").attr("transform", "rotate(-45)").style("text-anchor", "end").attr("dx", "-0.5em").attr("dy", "0.25em");
   }
-  const repelShared = { repelPlaced: [], repelAnchors: [] };
+  const valuesOf = (key) => () => layerData.flatMap((pts) => pts.map((p) => p[key]));
+  const repelShared = {
+    repelPlaced: [],
+    repelAnchors: [],
+    valueText: {
+      x: axisValueText(xScale, xTicks, valuesOf("x"), ctx.xLabelFormat, {
+        ...ctx.format,
+        dateFormat: ctx.xDateFormat,
+        unit: ctx.xLabelUnit,
+        unitSuffix: ctx.xUnitSuffix,
+        decimals: ctx.xLabelDecimals
+      }),
+      y: axisValueText(yScale, yTicks, valuesOf("y"), ctx.yLabelFormat, {
+        ...ctx.format,
+        dateFormat: ctx.yDateFormat,
+        unit: ctx.yLabelUnit,
+        unitSuffix: ctx.yUnitSuffix,
+        decimals: ctx.yLabelDecimals
+      })
+    }
+  };
   for (let li = 0; li < geoms.length; li++) {
     const geom = geoms[li];
     const layerBound = layerData[li] ?? [];
@@ -9629,6 +9773,15 @@ function scaleLine(axis2, cfg) {
     }
     if (key === "labels") {
       args.push(`labels = ${rString(String(value))}`);
+      continue;
+    }
+    if (key === "showLabels") {
+      if (value === false) args.push(conf.labels ? "show_labels = FALSE" : "labels = NULL");
+      continue;
+    }
+    if (key === "expand") {
+      if (value === "none") args.push("expand = c(0, 0)");
+      else if (value !== "auto") args.push(`expand = ${rString(String(value))}`);
       continue;
     }
     if (key === "dateLabels") {
@@ -38318,7 +38471,7 @@ var GEOM_OPTIONS = [
   "varwidth",
   "naRm"
 ];
-var SCALE_KEYS = ["type", "min", "max", "labels", "dateLabels", "dateBreaks", "dateLabelPosition", "labelUnit", "unitSuffix", "labelDecimals", "labelColor", "position"];
+var SCALE_KEYS = ["type", "min", "max", "labels", "dateLabels", "dateBreaks", "dateLabelPosition", "labelUnit", "unitSuffix", "labelDecimals", "labelColor", "showLabels", "position", "expand"];
 var FACET_KEYS = ["wrap", "row", "col", "ncol", "nrow", "freeX", "freeY", "heights", "strips", "rowAxes"];
 var THEME_KEYS = ["preset", "panelFill", "gridColor", "ink", "paper", "baseSize", "fontFamily", "gridX", "gridY", "gridMinor", "ticks"];
 var THEME_PRESETS = ["grey", "minimal", "dark"];
@@ -38465,6 +38618,8 @@ var R_NAMED_ARGS = [
   "unit_suffix",
   "label_decimals",
   "label_colour",
+  "show_labels",
+  "expand",
   "strip",
   "row_axes"
 ];
@@ -39221,7 +39376,8 @@ function computeStat(spec, data) {
     if (statType === "identity" || statType === "boxplot" || statType === "smooth") continue;
     const statFn = stats[statType];
     const statAes = mergeAes2(spec.aes, layer2.aes ?? layer2.geom.aes);
-    const result = statType === "sum" || statType === "count" ? statPerPanel(data, spec.facet, (part) => statFn(part, statAes, layer2.geom)) : statFn(data, statAes, layer2.geom);
+    const range2 = statType === "bin" ? sharedBinRange(data, statAes, layer2.geom, spec.facet) : void 0;
+    const result = statPerPanel(data, spec.facet, (part) => statFn(part, statAes, layer2.geom, range2));
     if (data.length > 0 && result.data.length === 0) {
       throw new Error(`ggpbi: stat "${statType}" needs at least 2 values per group`);
     }
@@ -39233,6 +39389,23 @@ function computeStat(spec, data) {
     };
   }
   return { spec, data };
+}
+function sharedBinRange(data, aes, geom, facet) {
+  if (facetFields(facet).length === 0) return void 0;
+  const axis2 = statBinAxis(aes, geom);
+  if (!axis2 || (axis2 === "x" ? facet?.freeX : facet?.freeY)) return void 0;
+  const field = aes[axis2];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const d of data) {
+    const raw = d[field];
+    if (raw == null) continue;
+    const v = Number(raw);
+    if (!Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo <= hi ? [lo, hi] : void 0;
 }
 function statPerPanel(data, facet, run) {
   const fields = facetFields(facet);
@@ -39290,21 +39463,44 @@ function normalizeScaleType(chosen, inferred, axis2, warn = true) {
   }
   return chosen;
 }
-function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0) {
+function positionNumber(v) {
+  return v instanceof Date ? v.getTime() : Number(v);
+}
+function expandBandOptions(cfg) {
+  const paddingInner = cfg.paddingInner;
+  const inner = paddingInner ?? 0.1;
+  let paddingOuter = cfg.paddingOuter;
+  if (paddingOuter === void 0 && cfg.expand === "halfStep") paddingOuter = inner / 2;
+  if (paddingOuter === void 0 && cfg.expand === "none") paddingOuter = -(1 - inner) / 2;
+  return { paddingInner, paddingOuter };
+}
+function isFixedExpand(expand) {
+  return expand === "halfStep" || expand === "none";
+}
+function applyExpandAndLimits(scale, scaleType, limits, extraPadPx = 0, expand, positions) {
   if (scaleType === "ordinal" || scaleType === "category") return;
   const dom = scale.domain();
   if (!dom || dom.length < 2) return;
   const range2 = Number(dom[1]) - Number(dom[0]);
-  const expandAmount = range2 * EXPAND_MULT;
+  const expandAmount = isFixedExpand(expand) ? 0 : range2 * EXPAND_MULT;
   let newMin = Number(dom[0]) - expandAmount;
   let newMax = Number(dom[1]) + expandAmount;
-  if (extraPadPx > 0 && typeof scale.range === "function") {
+  const fwd = scaleType === "log" ? Math.log : scaleType === "sqrt" ? Math.sqrt : (v) => v;
+  const inv = scaleType === "log" ? Math.exp : scaleType === "sqrt" ? (t2) => t2 * t2 : (t2) => t2;
+  if (expand === "halfStep" && positions) {
+    const step = continuousBandPx(positions.map((v) => fwd(positionNumber(v))), NaN);
+    if (Number.isFinite(step) && step > 0) {
+      const lo = inv(fwd(Number(dom[0])) - step / 2);
+      const hi = inv(fwd(Number(dom[1])) + step / 2);
+      if (Number.isFinite(lo)) newMin = lo;
+      if (Number.isFinite(hi)) newMax = hi;
+    }
+  }
+  if (!isFixedExpand(expand) && extraPadPx > 0 && typeof scale.range === "function") {
     try {
       const r = scale.range();
       const rLen = Math.abs(Number(r[1]) - Number(r[0]));
       if (rLen > 2 * extraPadPx) {
-        const fwd = scaleType === "log" ? Math.log : scaleType === "sqrt" ? Math.sqrt : (v) => v;
-        const inv = scaleType === "log" ? Math.exp : scaleType === "sqrt" ? (t2) => t2 * t2 : (t2) => t2;
         const t02 = fwd(Number(dom[0]));
         const t12 = fwd(Number(dom[1]));
         const tSpan = t12 - t02;
@@ -39466,8 +39662,8 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
   const yType = normalizeScaleType(yCfg.type, inferredY, "y");
   const geoms = spec.layers.map((l) => l.geom);
   const geomPad = computeGeomPadding(geoms, layerBindings, spec, xType, yType, innerWidth, innerHeight2);
-  const xBandOpts = xType === "ordinal" || xType === "category" ? { paddingInner: xCfg.paddingInner, paddingOuter: xCfg.paddingOuter } : void 0;
-  if (xBandOpts && geomPad.x > 0) {
+  const xBandOpts = xType === "ordinal" || xType === "category" ? expandBandOptions(xCfg) : void 0;
+  if (xBandOpts && geomPad.x > 0 && !isFixedExpand(xCfg.expand)) {
     const domainLen = new Set(data.map((d) => String(d[spec.aes.x]))).size;
     const step = domainLen > 0 ? innerWidth / domainLen : innerWidth;
     const extraFrac = step > 0 ? Math.min(1, geomPad.x / step) : 0;
@@ -39506,7 +39702,14 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
       xScale.domain([xMin, xMax]);
     }
   }
-  applyExpandAndLimits(xScale, xType, xCfg, geomPad.x);
+  applyExpandAndLimits(
+    xScale,
+    xType,
+    xCfg,
+    geomPad.x,
+    xCfg.expand,
+    isFixedExpand(xCfg.expand) ? data.map((d) => d[spec.aes.x]) : void 0
+  );
   const allYFields = /* @__PURE__ */ new Set();
   if (spec.aes.y) allYFields.add(spec.aes.y);
   for (const layer2 of spec.layers) {
@@ -39602,6 +39805,7 @@ function estimateYTickLabelWidth(spec, data, theme2) {
   const yField = spec.aes.y;
   if (!yField || data.length === 0) return 0;
   const yCfg = parseScaleConfig(spec.scales?.y);
+  if (yCfg.showLabels === false) return 0;
   const inferred = inferScaleType(data, yField);
   const yType = normalizeScaleType(yCfg.type, inferred, "y", false);
   let labels;
@@ -39650,19 +39854,21 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle) {
   const yRight = parseScaleConfig(spec.scales?.y).position === "right";
   if (!margin) {
     const yTitle = !isBlankLabel(spec.yLabel);
+    const yText = parseScaleConfig(spec.scales?.y).showLabels !== false;
     const labelWidth = estimateYTickLabelWidth(spec, spec.data ?? [], theme2);
     const titleRoom = yTitle ? theme2.axisTitleSize + theme2.axisTitleMargin : 0;
     const required = Math.ceil(
-      theme2.halfLine * 2 + titleRoom + labelWidth + theme2.tickLength + AXIS_TICK_PADDING
+      theme2.halfLine * 2 + titleRoom + labelWidth + theme2.tickLength + (yText ? AXIS_TICK_PADDING : 0)
     );
     const cap = Math.floor(width * 0.4);
-    const floor = yTitle ? theme2.margin.left : Math.round(theme2.halfLine * 2);
+    const floor = yTitle && yText ? theme2.margin.left : Math.round(theme2.halfLine * 2);
     const side = Math.max(floor, Math.min(required, cap));
     yAxisRoom = Math.max(0, side - theme2.halfLine * 2 - titleRoom);
     const xTitle = !isBlankLabel(spec.xLabel);
     const xAxis = drawsBottomXAxis(spec);
-    const bottom2 = xTitle && xAxis ? theme2.margin.bottom : Math.round(
-      theme2.halfLine * 2 + (xAxis ? theme2.axisTextSize + theme2.halfLine / 2 : 0) + (xTitle ? theme2.axisTitleSize + theme2.halfLine / 2 : 0)
+    const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
+    const bottom2 = xTitle && xText ? theme2.margin.bottom : Math.round(
+      theme2.halfLine * 2 + (xText ? theme2.axisTextSize + theme2.halfLine / 2 : xAxis ? theme2.tickLength : 0) + (xTitle ? theme2.axisTitleSize + theme2.halfLine / 2 : 0)
     );
     const left2 = yRight ? Math.max(Math.round(theme2.halfLine * 2), Math.ceil(estimateXTickLabelWidth(spec, theme2) / 2)) : side;
     baseMargin = yRight ? { ...theme2.margin, left: left2, right: side, bottom: bottom2 } : { ...theme2.margin, left: side, bottom: bottom2 };
@@ -40074,6 +40280,8 @@ function axisOptions(xCfg, yCfg) {
     yLabelDecimals: yCfg.labelDecimals,
     xLabelColor: xCfg.labelColor,
     yLabelColor: yCfg.labelColor,
+    xShowLabels: xCfg.showLabels,
+    yShowLabels: yCfg.showLabels,
     xDateBreaks: xCfg.dateBreaks,
     xDateLabelPosition: xCfg.dateLabelPosition,
     yDateBreaks: yCfg.dateBreaks
@@ -40093,7 +40301,7 @@ function renderFaceted(g, svg, built) {
   const yCfg = parseScaleConfig(spec.scales?.y);
   const { xType, yType } = scales;
   const geoms = spec.layers.map((l) => l.geom);
-  const xBandOpts = xType === "ordinal" || xType === "category" ? { paddingInner: xCfg.paddingInner, paddingOuter: xCfg.paddingOuter } : void 0;
+  const xBandOpts = xType === "ordinal" || xType === "category" ? expandBandOptions(xCfg) : void 0;
   const cells = [];
   for (let r = 0; r < nRows; r++) {
     for (let c = 0; c < nCols; c++) {
@@ -40133,7 +40341,15 @@ function renderFaceted(g, svg, built) {
     const ext = boundExtent(bindings, layerGeoms, axis2, false) ?? boundExtent(cells.flatMap((cell) => cell.layerData), cells.flatMap(() => geoms), axis2, false) ?? [0, 1];
     const domain = ext[0] === ext[1] ? [ext[0] - (Math.abs(ext[0]) || 1) * 0.5, ext[1] + (Math.abs(ext[1]) || 1) * 0.5] : ext;
     const scale = freshContinuous(type2).domain(domain).range(range2);
-    applyExpandAndLimits(scale, type2, cfg, padPx);
+    const expand = axis2 === "x" ? cfg.expand : void 0;
+    applyExpandAndLimits(
+      scale,
+      type2,
+      cfg,
+      padPx,
+      expand,
+      isFixedExpand(expand) ? bindings.flatMap((pts) => pts.map((p) => p.x)) : void 0
+    );
     const onZero = bindings.some((pts, i) => standsOnZero(layerGeoms[i], axis2) && pts.some((p) => !isMissingValue(p[axis2]) && Number.isFinite(Number(p[axis2]))));
     if (onZero && type2 !== "log") {
       const [d0, d1] = scale.domain();
@@ -40149,8 +40365,16 @@ function renderFaceted(g, svg, built) {
     if (hasHorizontalBars && isContinuous(xType)) {
       return trainValueScale("x", xType, facet.freeX ? [cell] : cells, range2, xCfg, built.geomPadPx.x);
     }
-    const scale = createScale(facet.freeX ? cell.rows : data, spec.aes.x, xType, range2, xBandOpts);
-    applyExpandAndLimits(scale, xType, xCfg, built.geomPadPx.x);
+    const rows = facet.freeX ? cell.rows : data;
+    const scale = createScale(rows, spec.aes.x, xType, range2, xBandOpts);
+    applyExpandAndLimits(
+      scale,
+      xType,
+      xCfg,
+      built.geomPadPx.x,
+      xCfg.expand,
+      isFixedExpand(xCfg.expand) ? rows.map((d) => d[spec.aes.x]) : void 0
+    );
     return scale;
   };
   const makeYScale = (cell, range2) => {
@@ -40162,6 +40386,7 @@ function renderFaceted(g, svg, built) {
     return scale;
   };
   const yLabelWidth = (cell) => {
+    if (yCfg.showLabels === false) return 0;
     const scale = makeYScale(cell, [100, 0]);
     let labels;
     if (typeof scale.bandwidth === "function") {
@@ -40188,6 +40413,7 @@ function renderFaceted(g, svg, built) {
     }
   }
   const tickRoom = theme2.tickLength + AXIS_TICK_PADDING;
+  const yTickRoom = yCfg.showLabels === false ? theme2.tickLength : tickRoom;
   const reservedLeft = built.layout.yAxisRoom ?? 0;
   const present = new Set(cells.map((cell) => `${cell.r},${cell.c}`));
   const stripH = Math.round(theme2.axisTextSize + 1.6 * theme2.halfLine);
@@ -40204,11 +40430,11 @@ function renderFaceted(g, svg, built) {
     yAxisSide: yRight ? "right" : "left",
     rowAxes,
     heights: facet.heights,
-    yAxisWidth: (c) => colLabelWidth[c] + tickRoom,
+    yAxisWidth: (c) => colLabelWidth[c] + yTickRoom,
     reservedLeft,
     metrics: {
       strip: stripH,
-      xAxis: Math.round(tickRoom + theme2.axisTextSize * 1.2),
+      xAxis: xCfg.showLabels === false ? Math.round(theme2.tickLength) : Math.round(tickRoom + theme2.axisTextSize * 1.2),
       spacing: theme2.halfLine,
       // Free x scales label both edges of every panel: leave room so the
       // last tick of one panel and the first of the next do not collide.
@@ -40399,8 +40625,22 @@ function buildValueKeys(values, roleMapping, numberedRoles, fieldMapping, useDis
   }
   return keys2;
 }
+function columnKey(source, fieldMapping, useDisplayNames) {
+  const fieldName3 = useDisplayNames ? source.displayName : source.queryName || source.displayName;
+  return fieldMapping[fieldName3] || fieldName3;
+}
+function seriesGroups(values) {
+  if (!values.source || values.length === 0) return null;
+  const groupMap = /* @__PURE__ */ new Map();
+  for (const valCol of values) {
+    const gn = valCol.source.groupName ?? null;
+    if (!groupMap.has(gn)) groupMap.set(gn, []);
+    groupMap.get(gn).push(valCol);
+  }
+  return Array.from(groupMap.entries()).map(([groupName, groupCols]) => ({ groupName, groupCols }));
+}
 function fromDataView(dataView, options2 = {}) {
-  const { fieldMapping = {}, roleMapping, useDisplayNames = true, createSelectionId } = options2;
+  const { fieldMapping = {}, roleMapping, useDisplayNames = true, createSelectionId, dropEmptySeriesCells = false } = options2;
   const numberedRoles = options2.numberedRoles ?? /* @__PURE__ */ new Set();
   if (!dataView.categorical) {
     throw new Error("ggpbi: DataView must have categorical data");
@@ -40416,29 +40656,21 @@ function fromDataView(dataView, options2 = {}) {
   if (rowCount === 0) {
     return [];
   }
-  const seriesSource = values.source;
-  const isGrouped = !!seriesSource && values.length > 0;
+  const seriesGroupList = seriesGroups(values);
   const rows = [];
-  if (isGrouped) {
-    const seriesFieldName = useDisplayNames ? seriesSource.displayName : seriesSource.queryName || seriesSource.displayName;
-    const mappedSeriesName = fieldMapping[seriesFieldName] || seriesFieldName;
-    const groupMap = /* @__PURE__ */ new Map();
-    for (const valCol of values) {
-      const gn = valCol.source.groupName ?? null;
-      if (!groupMap.has(gn)) groupMap.set(gn, []);
-      groupMap.get(gn).push(valCol);
-    }
-    const groups2 = Array.from(groupMap.entries()).map(([groupName, groupCols]) => ({
+  if (seriesGroupList) {
+    const mappedSeriesName = columnKey(values.source, fieldMapping, useDisplayNames);
+    const groups2 = seriesGroupList.map(({ groupName, groupCols }) => ({
       groupName,
       groupCols,
       groupKeys: buildValueKeys(groupCols, roleMapping, numberedRoles, fieldMapping, useDisplayNames)
     }));
     for (let i = 0; i < rowCount; i++) {
       for (const grp of groups2) {
+        if (dropEmptySeriesCells && grp.groupCols.every((c) => c.values[i] == null)) continue;
         const row = {};
         for (const cat of categories) {
-          const fieldName3 = useDisplayNames ? cat.source.displayName : cat.source.queryName || cat.source.displayName;
-          row[fieldMapping[fieldName3] || fieldName3] = cat.values[i];
+          row[columnKey(cat.source, fieldMapping, useDisplayNames)] = cat.values[i];
         }
         for (let gi = 0; gi < grp.groupCols.length; gi++) {
           row[grp.groupKeys[gi]] = grp.groupCols[gi].values[i];
@@ -40461,8 +40693,7 @@ function fromDataView(dataView, options2 = {}) {
     for (let i = 0; i < rowCount; i++) {
       const row = {};
       for (const cat of categories) {
-        const fieldName3 = useDisplayNames ? cat.source.displayName : cat.source.queryName || cat.source.displayName;
-        row[fieldMapping[fieldName3] || fieldName3] = cat.values[i];
+        row[columnKey(cat.source, fieldMapping, useDisplayNames)] = cat.values[i];
       }
       for (let vi = 0; vi < values.length; vi++) {
         row[valueKeys[vi]] = values[vi].values[i];
@@ -40884,9 +41115,30 @@ function mapScale(call, patch) {
       cfg.type = arg.value;
       continue;
     }
+    if (arg.name === "labels" && arg.value === null) {
+      cfg.showLabels = false;
+      continue;
+    }
     if (arg.name === "labels") {
       cfg.labels = arg.value;
       continue;
+    }
+    if (arg.name === "show_labels") {
+      cfg.showLabels = arg.value;
+      continue;
+    }
+    if (arg.name === "expand") {
+      const v = arg.value;
+      const zero3 = v === 0 || Array.isArray(v) && v.length > 0 && v.every((n) => n === 0);
+      if (zero3) {
+        cfg.expand = "none";
+        continue;
+      }
+      if (v === "auto" || v === "halfStep" || v === "none") {
+        cfg.expand = v;
+        continue;
+      }
+      throw new ParseError2('expand takes "auto", "halfStep", "none" or c(0, 0)', arg.line);
     }
     if (arg.name === "date_labels") {
       cfg.dateLabels = arg.value;
@@ -41148,6 +41400,7 @@ var THEME_OPTION_MAP = {
 };
 var LABEL_UNITS = /* @__PURE__ */ new Set(["none", "thousands", "millions", "billions"]);
 var UNIT_SUFFIXES = /* @__PURE__ */ new Set(["short", "shortSpace", "locale"]);
+var EXPANDS = /* @__PURE__ */ new Set(["auto", "halfStep", "none"]);
 var THEME_HOST_KEYS = /* @__PURE__ */ new Set(["colorPalette", "isHighContrast"]);
 function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
   const instances = [];
@@ -41219,6 +41472,8 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
     labelColor: "labelColor",
     dateBreaks: "dateBreaks",
     position: "position",
+    showLabels: "showLabels",
+    expand: "expand",
     dateLabelPosition: "dateLabelPosition",
     labelDecimals: "labelDecimals"
   };
@@ -41237,6 +41492,8 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
       else if (key === "labelDecimals" && typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
       else if (key === "dateLabelPosition" && axis2 === "x" && (value === "break" || value === "period")) properties.dateLabelPosition = value;
       else if (key === "position" && axis2 === "y" && (value === "left" || value === "right")) properties.position = value;
+      else if (key === "showLabels" && typeof value === "boolean") properties.showLabels = value;
+      else if (key === "expand" && axis2 === "x" && EXPANDS.has(value)) properties.expand = value;
       else residual = true;
     }
     const liveCfg = live.scales?.[axis2];
