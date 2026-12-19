@@ -215,6 +215,7 @@ export function specToCode(spec: PlotSpec, labels: CodeFieldLabels = {}): string
   else if (legendSettings) lines.push(`  .legend(${objectLiteral({ ...legendSettings })})`);
 
   if (spec.title) lines.push(`  .title(${q(spec.title)})`);
+  if (spec.caption) lines.push(`  .caption(${q(spec.caption)})`);
   if (typeof spec.subtitle === 'string' && spec.subtitle !== 'auto') {
     lines.push(`  .subtitle(${q(spec.subtitle)})`);
   }

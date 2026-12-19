@@ -453,6 +453,32 @@ export function roleDataKeys(
   return [...new Set(keys)];
 }
 
+/**
+ * Rows that only a Text-fields measure filled. A text measure (a title
+ * such as "Sales in EUR") has a value at every X, so Power BI returns rows
+ * for every X in the model — months long before and after the data — and
+ * the x scale spread over all of them. A row counts only when a measure a
+ * mark draws has a value there, as without the text measure. Without
+ * text columns, or without plotted measure columns, the rows stay as
+ * they are.
+ */
+export function dropTextOnlyRows<T extends Record<string, unknown>>(
+  data: T[],
+  dataView: DataView,
+  options: ConversionOptions = {},
+): T[] {
+  if (roleDataKeys(dataView, 'text', options).length === 0) return data;
+  const { fieldMapping = {}, roleMapping, useDisplayNames = true } = options;
+  const numberedRoles = options.numberedRoles ?? new Set<string>();
+  const values = splitWells(dataView.categorical?.values, roleMapping);
+  const cols = seriesGroups(values)?.[0].groupCols ?? Array.from(values);
+  const valueKeys = buildValueKeys(cols, roleMapping, numberedRoles, fieldMapping, useDisplayNames);
+  const plotted = [...new Set(cols.map((col, i) => (isPlottedValueColumn(col.source.roles as Record<string, boolean>) ? valueKeys[i] : undefined))
+    .filter((k): k is string => k !== undefined))];
+  if (plotted.length === 0) return data;
+  return data.filter(row => plotted.some(k => row[k] !== null && row[k] !== undefined));
+}
+
 /** The rows of a tooltip `show` or `move` call; other options pass through. */
 interface TooltipRows {
   dataItems?: Array<{ displayName: string; value?: unknown }>;
@@ -609,10 +635,10 @@ export function resolveSoloMeasureMode(opts: {
 
 /**
  * Value-column roles that no mark draws: the column only feeds the
- * tooltip, or only colours or hatches marks another field places (Fill,
- * Pattern).
+ * tooltip, only colours or hatches marks another field places (Fill,
+ * Pattern), or only fills `{Field}` in the title and labels (Text fields).
  */
-const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip', 'fill', 'pattern']);
+const UNPLOTTED_VALUE_ROLES: ReadonlySet<string> = new Set(['tooltip', 'fill', 'pattern', 'text']);
 
 /**
  * Does a value column feed a mark (X, Y, Size, Label), not just the tooltip?

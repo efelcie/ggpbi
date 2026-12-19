@@ -1,6 +1,9 @@
 import * as d3 from 'd3';
 import { ScaleType, DataPoint } from './types';
 
+/** Default gap between category bands, a share of the step (d3 paddingInner). A bar's width is a share of the band. */
+export const BAND_PADDING_INNER = 0.1;
+
 /** Union of all D3 scale types returned by createScale. */
 export type GgpbiScale =
   | d3.ScaleLinear<number, number>
@@ -95,7 +98,7 @@ export function createScale(
       const band = d3.scaleBand<string>()
         .domain(unique)
         .range(range)
-        .paddingInner(bandOptions?.paddingInner ?? 0.1)
+        .paddingInner(bandOptions?.paddingInner ?? BAND_PADDING_INNER)
         .paddingOuter(bandOptions?.paddingOuter ?? 0.5);
       // The domain is stringified, so lookups must be too — otherwise numeric
       // values (e.g. dose 0.5 with an explicit category scale) miss the band

@@ -11,10 +11,11 @@ import type { BoundPoint } from './bind-data';
 import type { GeomConfig } from './types';
 import { type ResolvedTheme, axisLabelPriority } from './theme';
 import { sceneBuilders } from './geoms';
-import { bandOffset, GEOM_DEFAULT_COLOR, markColour, TICK_LINE_HEIGHT } from './geoms/util';
+import { bandOffset, END_LABEL_GAP, GEOM_DEFAULT_COLOR, markColour, TICK_LINE_HEIGHT } from './geoms/util';
 import { renderLabelTemplate } from './geoms/text';
-import { CROSS_HIGHLIGHT_SHARE_CLASS, type PanelSharedState, type ValueText } from './scene-types';
+import { CROSS_HIGHLIGHT_SHARE_CLASS, type PanelSharedState, type SceneNode, type ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
+import { makeWay, obstaclesOf, type Obstacle } from './label-avoid';
 import { nudgeOffsetPx, layerNudge } from './position';
 import type { LabelFormat, PatternType } from './types';
 import { extendedBreaks, formatBreaksAs, minorBreaks } from './breaks';
@@ -82,6 +83,13 @@ function placePeriodLabels(
   fmt: FormatOptions & { dateFormat?: DateFormat; dateBreaks?: string },
   /** An axis at the top: labels above the ticks (d3's axisTop places them so). */
   top = false,
+  /** Set with `axisGroupLines`: a line between two neighbouring periods. */
+  groupLines?: ResolvedTheme,
+  /**
+   * Set (the axis text size) when a line of month names goes between the
+   * axis and the period labels: 'periodMonths' with room for every month.
+   */
+  monthRow?: number,
 ): void {
   const step = breakOffset(breaks, parseDateBreaks(fmt.dateBreaks));
   if (!step || breaks.length === 0) return;
@@ -97,22 +105,89 @@ function placePeriodLabels(
   const tickText = axisGroup.select<SVGTextElement>('.tick text');
   const y = tickText.empty() ? (top ? -9 : 9) : Number(tickText.attr('y'));
   axisGroup.selectAll('.tick text').remove();
+  // One line further from the axis when the month names take the first.
+  const rowShift = monthRow ? (top ? -1 : 1) * TICK_LINE_HEIGHT * monthRow : 0;
+  if (monthRow) {
+    let monthName: Intl.DateTimeFormat;
+    try { monthName = new Intl.DateTimeFormat(fmt.locale, { month: 'short' }); }
+    catch { monthName = new Intl.DateTimeFormat(undefined, { month: 'short' }); }
+    const byMonth = new Map<number, number[]>();
+    for (const v of xs) {
+      const m = +d3.timeMonth.floor(new Date(v));
+      const list = byMonth.get(m);
+      if (list) list.push(v); else byMonth.set(m, [v]);
+    }
+    for (const [m, inside] of byMonth) {
+      const monthStart = new Date(m);
+      axisGroup.append('text')
+        .attr('class', 'ggpbi-period-label ggpbi-period-month')
+        .attr('x', (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2)
+        .attr('y', y)
+        .attr('dy', top ? '0em' : '0.71em')
+        .attr('text-anchor', 'middle')
+        .attr('fill', 'currentColor')
+        .attr('data-period-start', m)
+        .attr('data-period-end', +d3.timeMonth.offset(monthStart, 1))
+        .text(monthName.format(monthStart));
+    }
+  }
 
-  starts.forEach((start, i) => {
+  // The periods that hold data, each with its first and last data point.
+  const periods = starts.map((start, i) => {
     const end = i + 1 < starts.length ? starts[i + 1] : step(start, 1);
     const inside = xs.filter(v => v >= +start && v < +end);
-    if (inside.length === 0) return;
-    const x = (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2;
+    return { start, end, label: labels[i], first: inside[0], last: inside[inside.length - 1] };
+  }).filter(p => p.first !== undefined);
+  // Halfway between two periods' neighbouring data points — the gap between
+  // December's and January's columns on a month axis.
+  const boundary = (a: { last: number }, b: { first: number }) =>
+    (xScale(new Date(a.last)) + xScale(new Date(b.first))) / 2;
+  const [rangeLo, rangeHi] = (xScale.range() as number[]).slice().sort((a, b) => a - b);
+
+  periods.forEach((period, i) => {
+    const { start, end } = period;
+    const inside = [period.first, period.last];
+    const previousLast = i > 0 ? periods[i - 1].last : undefined;
+    if (groupLines && previousLast !== undefined) {
+      const lineX = boundary(periods[i - 1], period);
+      const length = groupLines.tickLength + groupLines.axisTextPadding + (monthRow ? 2 : 1) * TICK_LINE_HEIGHT * groupLines.axisTextSize;
+      const rise = groupLineRise(groupLines);
+      axisGroup.append('line')
+        .attr('class', 'ggpbi-axis-group-line')
+        .attr('x1', lineX).attr('x2', lineX)
+        .attr('y1', top ? rise : -rise).attr('y2', top ? -length : length)
+        .style('stroke', groupLines.ink)
+        .style('stroke-width', `${Math.max(1, groupLines.baseLineSize)}px`);
+    }
+    let x = (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2;
+    let anchor = 'middle';
+    if (groupLines && periods.length > 1) {
+      // With group lines the year stands where it begins: just right of
+      // its line, as in IBCS Figure EX 1.1-2 ("2026" under January). The
+      // period before the first line has no line and no label. A label
+      // without room up to the next line or the end stays off. Width
+      // estimated from the text size (no DOM measuring).
+      if (i === 0) return;
+      const w = period.label.length * 0.6 * groupLines.axisTextSize;
+      x = boundary(periods[i - 1], period) + groupLines.axisTextPadding;
+      anchor = 'start';
+      const right = i + 1 < periods.length ? boundary(period, periods[i + 1]) : rangeHi;
+      if (right - x < w + 0.25 * groupLines.axisTextSize) return;
+    } else if (groupLines) {
+      // One period alone has no line: centred over its data, if it fits.
+      const half = (period.label.length * 0.6 / 2 + 0.25) * groupLines.axisTextSize;
+      if (x - rangeLo < half || rangeHi - x < half) return;
+    }
     axisGroup.append('text')
       .attr('class', 'ggpbi-period-label')
       .attr('x', x)
-      .attr('y', y)
+      .attr('y', y + rowShift)
       .attr('dy', top ? '0em' : '0.71em')
-      .attr('text-anchor', 'middle')
+      .attr('text-anchor', anchor)
       .attr('fill', 'currentColor')
       .attr('data-period-start', +start)
       .attr('data-period-end', +end)
-      .text(labels[i]);
+      .text(period.label);
   });
 }
 
@@ -122,6 +197,18 @@ let clipCounter = 0;
  * A layer's `position_nudge()` shift in pixels — one constant offset for
  * all its marks (see nudgeOffsetPx). Zero unless the layer nudges (layerNudge).
  */
+/** Pixel position of 0 on a continuous scale whose domain runs through it (not at an end), else undefined. */
+export function zeroInside(scale: any): number | undefined {
+  if (typeof scale?.bandwidth === 'function' || typeof scale?.domain !== 'function') return undefined;
+  const [a, b] = scale.domain() as unknown[];
+  if (typeof a !== 'number' || typeof b !== 'number') return undefined;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  if (!(lo < 0 && hi > 0)) return undefined;
+  const px = scale(0);
+  return Number.isFinite(px) ? px : undefined;
+}
+
 export function layerNudgePx(geom: GeomConfig, xScale: any, yScale: any): { x: number; y: number } {
   const nudge = layerNudge(geom);
   return { x: nudgeOffsetPx(xScale, nudge.x), y: nudgeOffsetPx(yScale, nudge.y) };
@@ -185,7 +272,9 @@ function applyOverlapCheck(
   if (nodes.length <= 1) return;
 
   const priority = axisLabelPriority(nodes.length);
-  const occupied: Array<[number, number]> = [];
+  // Each kept label's span along the axis and across it: labels on
+  // different lines (month names over year labels) do not collide.
+  const occupied: Array<[number, number, number, number]> = [];
 
   nodes.forEach(n => (n.style.display = ''));
 
@@ -200,21 +289,29 @@ function applyOverlapCheck(
     // origin, which would falsely mark all labels as overlapping. Keep them.
     if (rect.width === 0 && rect.height === 0) continue;
 
-    let lo: number, hi: number;
+    let lo: number, hi: number, cLo: number, cHi: number;
     if (direction === 'x') {
       lo = rect.left;
       hi = rect.right;
+      cLo = rect.top;
+      cHi = rect.bottom;
     } else {
       lo = rect.top;
       hi = rect.bottom;
+      cLo = rect.left;
+      cHi = rect.right;
     }
 
     const pad = 2;
-    const overlaps = occupied.some(([oLo, oHi]) => (lo - pad) < oHi && (hi + pad) > oLo);
+    const overlaps = occupied.some(([oLo, oHi, ocLo, ocHi]) =>
+      (lo - pad) < oHi && (hi + pad) > oLo
+      // Neighbouring lines' boxes touch by a hair; a real clash shares
+      // more than half a label's extent across the axis.
+      && Math.min(cHi, ocHi) - Math.max(cLo, ocLo) > Math.min(cHi - cLo, ocHi - ocLo) / 2);
     if (overlaps) {
       node.style.display = 'none';
     } else {
-      occupied.push([lo, hi]);
+      occupied.push([lo, hi, cLo, cHi]);
     }
   }
 }
@@ -419,10 +516,19 @@ function segmentHitsBox(ax: number, ay: number, bx: number, by: number, b: Box):
  * order follows the line: a rising line looks above first, a falling one
  * below, a steep drop finds the room beside it. When another line crosses
  * every spot at the end, the label slides left along its line. Labels stay
- * inside the panel (they may reach into the plot margin above it).
+ * inside the panel (they may reach into the plot margin above it) — except
+ * a line's name (`endLegend`) when the layout keeps room for it on the
+ * right: it stands there, level with its last point.
  */
 function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
-  const { panelG, xScale, yScale, theme, geoms, layerData, colorScale, innerHeight } = ctx;
+  const { panelG, xScale, yScale, theme, geoms, layerData, colorScale, innerHeight, endNames } = ctx;
+  // With room reserved right of the panel, a line's name stands there,
+  // beside its last point (IBCS UN 2.3), clear of every line.
+  const outside = (ctx.endRoom ?? 0) > 0;
+  const besideEnd: Array<{
+    g: d3.Selection<SVGGElement, unknown, null, undefined>;
+    x: number; y: number; name: string; text: string; color: string; weight: number;
+  }> = [];
   const xo = bandOffset(xScale);
   const yo = bandOffset(yScale);
   const fontSize = theme.axisTextSize;
@@ -472,7 +578,9 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
   let group: d3.Selection<SVGGElement, unknown, null, undefined> | undefined;
   geoms.forEach((geom, li) => {
     if (geom.type !== 'line' && geom.type !== 'area') return;
-    if (!geom.endPoint && !geom.endLabel) return;
+    // endLegend: the layer's name at its last point (IBCS UN 2.3).
+    const name = endNames?.[li];
+    if (!geom.endPoint && !geom.endLabel && !name) return;
 
     for (const [key, groupPts] of groupsOf(li)) {
       const sorted = [...groupPts].sort((a, b) => px(a) - px(b));
@@ -495,15 +603,98 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
           }
         }
       }
-      if (at !== 'yearEnds') targets.push({ i: sorted.length - 1, final: true });
+      if (at !== 'yearEnds' || name) targets.push({ i: sorted.length - 1, final: true });
+      // With 'yearEnds' the line's own end carries the name and nothing else.
+      const nameOnlyAtEnd = at === 'yearEnds';
 
       // The values of one line share one precision: 6.6M, 7.8M, 9.0M.
       const peers = targets.map(t => sorted[t.i].y).filter((v): v is number => typeof v === 'number');
       for (const { i, final } of targets) {
-        markPoint(group, geom, color, sorted[i], sorted[i - 1], final, peers);
+        const own = final ? name : undefined;
+        markPoint(group, geom, color, sorted[i], sorted[i - 1], final, peers, own, own !== undefined && nameOnlyAtEnd);
       }
     }
   });
+  drawBesideEnd();
+
+  /**
+   * The names right of the panel: each at the height of its last point,
+   * pushed apart where two ends lie closer than a line of text, and kept
+   * within the panel's height.
+   */
+  function drawBesideEnd(): void {
+    if (besideEnd.length === 0) return;
+    const step = fontSize * 1.15;
+    const items = [...besideEnd].sort((a, b) => a.y - b.y);
+    const ys = items.map(it => it.y);
+    for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + step);
+    const top = -theme.halfLine * 2 + fontSize / 2;
+    const bottom = innerHeight - fontSize / 2;
+    const over = ys[ys.length - 1] - bottom;
+    if (over > 0) for (let i = 0; i < ys.length; i++) ys[i] -= over;
+    for (let i = ys.length - 1; i >= 0; i--) {
+      const floor = i === 0 ? top : top + i * step;
+      ys[i] = Math.max(ys[i], floor);
+    }
+    items.forEach((it, i) => {
+      const label = it.g.append('text')
+        .attr('class', 'ggpbi-end-label ggpbi-end-label-outside')
+        .attr('x', it.x)
+        .attr('y', ys[i] + fontSize * 0.35)
+        .attr('text-anchor', 'start')
+        .attr('font-size', `${fontSize}px`)
+        .attr('font-weight', 400)
+        .attr('fill', it.color);
+      label.append('tspan').attr('class', 'ggpbi-end-name').text(it.text ? `${it.name} ` : it.name);
+      if (it.text) label.append('tspan').attr('class', 'ggpbi-end-value').attr('font-weight', it.weight).text(it.text);
+    });
+  }
+
+  /**
+   * The nearest empty place for a label of w x h around (x, y): rings a
+   * half line of text apart, each searched from straight above clockwise.
+   * Inside the panel (up to the outer plot margin above it), clear of the
+   * lines, the dots and the labels placed so far.
+   */
+  function nearestFree(x: number, y: number, w: number, h: number): (Box & { name: string }) | undefined {
+    const top = -theme.halfLine * 2;
+    // At least 2 px a ring and at most 80 rings: a tiny or broken font
+    // size never turns the search into an endless loop.
+    const step = Math.max(2, Number.isFinite(fontSize) ? fontSize * 0.5 : 0);
+    const reach = Math.min(Math.hypot(ctx.innerWidth, innerHeight), step * 80);
+    if (!Number.isFinite(reach)) return undefined;
+    for (let d = step; d <= reach; d += step) {
+      const n = Math.max(8, Math.round((2 * Math.PI * d) / step));
+      for (let k = 0; k < n; k++) {
+        const a = -Math.PI / 2 + (2 * Math.PI * k) / n;
+        const cx = x + d * Math.cos(a);
+        const cy = y + d * Math.sin(a);
+        const b = { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2, name: 'free' };
+        if (b.x0 < 0 || b.x1 > ctx.innerWidth || b.y0 < top || b.y1 > innerHeight) continue;
+        if (collisions(b) === 0) return b;
+      }
+    }
+    return undefined;
+  }
+
+  /** A thin leader from a point to its label placed away from it. */
+  function drawLeader(
+    g: d3.Selection<SVGGElement, unknown, null, undefined>,
+    x: number, y: number, b: Box, r: number,
+  ): void {
+    // The leader ends at the label's edge nearest to the point.
+    const ex = Math.max(b.x0, Math.min(x, b.x1));
+    const ey = Math.max(b.y0, Math.min(y, b.y1));
+    const len = Math.hypot(ex - x, ey - y);
+    if (len <= r + fontSize * 0.5) return;
+    const sx = x + ((ex - x) / len) * r;
+    const sy = y + ((ey - y) / len) * r;
+    g.append('line')
+      .attr('class', 'ggpbi-end-leader')
+      .attr('x1', sx).attr('y1', sy).attr('x2', ex).attr('y2', ey)
+      .attr('stroke', theme.axisTextColor ?? '#A6A6A6')
+      .attr('stroke-width', 0.5);
+  }
 
   /** Draw one end mark: the dot and/or the value label beside it. */
   function markPoint(
@@ -514,12 +705,16 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
     prev: BoundPoint | undefined,
     final: boolean,
     peers: number[],
+    /** endLegend: the layer's name, written before the value. */
+    name?: string,
+    /** The name alone: no dot, no value (the end of a 'yearEnds' line). */
+    nameOnly = false,
   ): void {
     const x = px(point);
     const y = py(point);
     const lineWidth = geom.size ?? 2;
     const r = Math.max(2.5, lineWidth * 1.4);
-    if (geom.endPoint) {
+    if (geom.endPoint && !nameOnly) {
       g.append('circle')
         .attr('class', 'ggpbi-end-point')
         .attr('cx', x).attr('cy', y).attr('r', r)
@@ -527,17 +722,30 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
       // A dot is an obstacle for the labels that follow.
       placed.push({ x0: x - r, x1: x + r, y0: y - r, y1: y + r });
     }
-    if (!geom.endLabel) return;
+    if (!geom.endLabel && !name) return;
 
-    const text = geom.labelTemplate
-      ? renderLabelTemplate(geom.labelTemplate, point, ctx.format)
-      : typeof point.y === 'number'
-        ? formatLikeAxis(point.y, numericTicks, ctx.yLabelFormat,
-          { ...ctx.format, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix, decimals: ctx.yLabelDecimals }, peers)
-        : String(point.y);
-    if (!text) return;
+    const text = nameOnly || !geom.endLabel ? ''
+      : geom.labelTemplate
+        ? renderLabelTemplate(geom.labelTemplate, point, ctx.format)
+        : typeof point.y === 'number'
+          ? formatLikeAxis(point.y, numericTicks, ctx.yLabelFormat,
+            { ...ctx.format, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix, decimals: ctx.yLabelDecimals }, peers)
+          : String(point.y);
+    if (!text && !name) return;
 
-    const w = text.length * fontSize * (geom.labelTemplate ? 0.58 : 0.62);
+    const valueW = geom.labelTemplate || !final ? 400 : 600;
+    if (outside && final && name) {
+      // The name right of the line end, the value at its point as
+      // everywhere else on the line.
+      const gap = (geom.endPoint && !nameOnly ? r : lineWidth / 2) + fontSize * END_LABEL_GAP;
+      besideEnd.push({ g, x: x + gap, y, name, text: '', color, weight: valueW });
+      if (!text) return;
+      name = undefined;
+    }
+
+    // The name reads in regular weight, like a legend key's text.
+    const nameW = name ? name.length * fontSize * 0.58 + (text ? fontSize * 0.3 : 0) : 0;
+    const w = nameW + text.length * fontSize * (geom.labelTemplate ? 0.58 : 0.62);
     const h = fontSize;
     const gap = (geom.endPoint ? r : lineWidth / 2) + fontSize * 0.35;
     // Centred over the point it stands a little higher, clear of the
@@ -550,6 +758,10 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
       beside: { x0: x - gap - w, x1: x - gap, y0: y - h / 2, y1: y + h / 2 },
       higher: { x0: x - w, x1: x, y0: y - gap - 2 * h, y1: y - gap - h },
       lower: { x0: x - w, x1: x, y0: y + gap + h, y1: y + gap + 2 * h },
+      // Starting at the point: for a point at the left edge, where the
+      // spots ending at it would run out of the panel.
+      aboveRight: { x0: x, x1: x + w, y0: y - gap - h, y1: y - gap },
+      belowRight: { x0: x, x1: x + w, y0: y + gap, y1: y + gap + h },
     };
     // Screen y grows downwards: dy < 0 means the line rises into the point.
     const dy = prev ? y - py(prev) : 0;
@@ -573,7 +785,14 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
         candidates.push({ x0: b.x0 - sft, x1: b.x1 - sft, y0: b.y0, y1: b.y1, name });
       }
     }
-    const inside = (b: Box) => b.x0 >= 0 && b.y0 >= -theme.halfLine * 2 && b.y1 <= innerHeight;
+    for (const name of ['aboveRight', 'belowRight']) candidates.push({ ...spots[name], name });
+    const top = -theme.halfLine * 2;
+    const inside = (b: Box) => b.x0 >= 0 && b.y0 >= top && b.y1 <= innerHeight;
+    const clampInto = (b: Box & { name: string }): Box & { name: string } => {
+      const dx = Math.max(0, -b.x0);
+      const dy = b.y0 < top ? top - b.y0 : b.y1 > innerHeight ? Math.max(top - b.y0, innerHeight - b.y1) : 0;
+      return { ...b, x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy };
+    };
     let best: (Box & { name: string }) | undefined;
     let bestScore = Infinity;
     for (const b of candidates) {
@@ -585,21 +804,35 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
         if (score === 0) break;
       }
     }
-    const b = best ?? candidates[0];
+    // No free spot beside the point: the label looks for the nearest empty
+    // place around it, ring by ring, and a thin leader ties it to its
+    // point. Only when the panel is full it takes the first spot, moved
+    // into the panel. A label never reaches up into the title or out of
+    // the panel on the left.
+    let free: (Box & { name: string }) | undefined;
+    if (!best || bestScore > 0) free = nearestFree(x, y, w, h);
+    const b = free ?? best ?? clampInto(candidates[0]);
     placed.push(b);
+    if (free) drawLeader(g, x, y, free, geom.endPoint ? r : lineWidth / 2);
 
-    const centred = b.name === 'centred';
-    g.append('text')
+    const centred = b.name === 'centred' || b.name === 'free';
+    const label = g.append('text')
       .attr('class', 'ggpbi-end-label')
       .attr('x', centred ? (b.x0 + b.x1) / 2 : b.x1)
       .attr('y', b.y1 - fontSize * 0.2)
       .attr('text-anchor', centred ? 'middle' : 'end')
       .attr('font-size', `${fontSize}px`)
-      // The chart's own end value reads as its number; a name or a
-      // year-end value for context stays quiet.
-      .attr('font-weight', geom.labelTemplate || !final ? 400 : 600)
-      .attr('fill', color)
-      .text(text);
+      .attr('fill', color);
+    // The chart's own end value reads as its number; a name or a
+    // year-end value for context stays quiet.
+    const valueWeight = valueW;
+    if (!name) {
+      label.attr('font-weight', valueWeight).text(text);
+      return;
+    }
+    label.attr('font-weight', 400);
+    label.append('tspan').attr('class', 'ggpbi-end-name').text(text ? `${name} ` : name);
+    if (text) label.append('tspan').attr('class', 'ggpbi-end-value').attr('font-weight', valueWeight).text(text);
   }
 }
 
@@ -629,6 +862,13 @@ export interface PanelInput {
   geoms: GeomConfig[];
   /** Pre-bound data per layer (same length as geoms). */
   layerData: BoundPoint[][];
+  /** Per layer, the name written at its line end (`endLegend`). */
+  endNames?: Array<string | undefined>;
+  /**
+   * Room right of the panel for those names (layout.endRoom): when set,
+   * a name stands right of its last point, outside the panel.
+   */
+  endRoom?: number;
   /** Clip-path suffix for unique IDs. */
   clipSuffix?: string;
   /** Tick label format for the x axis (continuous scales only). */
@@ -676,7 +916,9 @@ export interface PanelInput {
   /** Fixed spacing of time-axis breaks, ggplot2's date_breaks ("6 months"). */
   xDateBreaks?: string;
   /** 'period' centres time labels over the data between two breaks. */
-  xDateLabelPosition?: 'break' | 'period';
+  xDateLabelPosition?: 'break' | 'period' | 'periodMonths';
+  /** With 'periodMonths': the months have room, draw their names (periodMonthRow). */
+  xPeriodMonths?: boolean;
   yDateBreaks?: string;
 }
 
@@ -764,6 +1006,7 @@ export function renderPanel(ctx: PanelInput): void {
   const xTop = ctx.xPosition === 'top';
   const xAxis = (xTop ? d3.axisTop : d3.axisBottom)(xScale as d3.AxisScale<d3.AxisDomain>)
     .tickSize(theme.tickLength)
+    .tickPadding(theme.axisTextPadding)
     .tickSizeOuter(0);
   if (xBreaks) {
     xAxis.tickValues(xBreaks.ticks as any)
@@ -775,6 +1018,7 @@ export function renderPanel(ctx: PanelInput): void {
   const yRight = ctx.yPosition === 'right';
   const yAxis = (yRight ? d3.axisRight : d3.axisLeft)(yScale as d3.AxisScale<d3.AxisDomain>)
     .tickSize(theme.tickLength)
+    .tickPadding(theme.axisTextPadding)
     .tickSizeOuter(0);
   if (yBreaks) {
     yAxis.tickValues(yBreaks.ticks as any)
@@ -791,9 +1035,11 @@ export function renderPanel(ctx: PanelInput): void {
     .attr('transform', `translate(0,${xTop ? -xAxisOffset : innerHeight + xAxisOffset})`)
     .call(xAxis);
   if (ctx.showXAxis === false) xAxisGroup.remove();
-  else if (ctx.xDateLabelPosition === 'period' && xBreaks && xBreaks.ticks[0] instanceof Date) {
+  else if ((ctx.xDateLabelPosition === 'period' || ctx.xDateLabelPosition === 'periodMonths') && xBreaks && xBreaks.ticks[0] instanceof Date) {
     placePeriodLabels(xAxisGroup, xScale, xBreaks.ticks as Date[], ctx.layerData,
-      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks }, xTop);
+      { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks }, xTop,
+      theme.axisGroupLines ? theme : undefined,
+      ctx.xDateLabelPosition === 'periodMonths' && ctx.xPeriodMonths === true ? theme.axisTextSize : undefined);
   }
 
   // d3 stamps font-family="sans-serif" on every axis; the theme's family wins.
@@ -811,7 +1057,25 @@ export function renderPanel(ctx: PanelInput): void {
   } else {
     xAxisGroup.select('.domain').style('display', 'none');
   }
-  if (ctx.xShowLabels === false) xAxisGroup.selectAll('.tick text').remove();
+  // IBCS: the category axis is the zero line. With values on both sides
+  // of zero the line leaves the panel bottom for y = 0, and the tick
+  // labels go with it (theme axisLineAtZero; EX 1.1-2).
+  let zeroAxisY: number | undefined;
+  if (theme.axisLineX && theme.axisLineAtZero && !xTop && ctx.showXAxis !== false) {
+    const zeroY = zeroInside(yScale);
+    zeroAxisY = zeroY;
+    if (zeroY !== undefined) {
+      xAxisGroup.select('.domain').style('display', 'none');
+      panelG.append('line')
+        .attr('class', 'ggpbi-axis-x-zero')
+        .attr('x1', 0).attr('x2', innerWidth)
+        .attr('y1', zeroY).attr('y2', zeroY)
+        .style('stroke', theme.ink)
+        .style('stroke-width', `${Math.max(1, theme.baseLineSize * 2)}px`);
+    }
+  }
+  // Labels off: the period labels and their group lines go with the tick labels.
+  if (ctx.xShowLabels === false) xAxisGroup.selectAll('.tick text, .ggpbi-period-label, .ggpbi-axis-group-line').remove();
 
   const yAxisGroup = panelG.append('g')
     .attr('class', 'ggpbi-axis-y')
@@ -834,8 +1098,13 @@ export function renderPanel(ctx: PanelInput): void {
   }
   if (ctx.yShowLabels === false) yAxisGroup.selectAll('.tick text').remove();
 
+  // Group separators read the unbroken labels, so they come first.
+  if (theme.axisGroupLines && ctx.showXAxis !== false && ctx.xShowLabels !== false) {
+    drawGroupLines(xAxisGroup, xScale, theme, xTop);
+  }
   // A tick label with a line break ("Jan\n2026") draws as stacked lines.
   breakTickLines(xAxisGroup, xTop ? 'top' : 'bottom');
+  if (zeroAxisY !== undefined) labelsAtZero(xAxisGroup, zeroAxisY, ctx, theme);
   breakTickLines(yAxisGroup, 'side');
 
   // Label overlap handling (ggplot2 strategy)
@@ -875,6 +1144,13 @@ export function renderPanel(ctx: PanelInput): void {
       }),
     },
   };
+  // Every layer builds its scene first; outside labels then make way for
+  // the marks of the other layers (label-avoid.ts), and only then is
+  // anything drawn.
+  const built: Array<{
+    li: number; geom: GeomConfig; nudge: { x: number; y: number };
+    layerGroup: d3.Selection<SVGGElement, unknown, null, undefined>; nodes: SceneNode[];
+  }> = [];
   for (let li = 0; li < geoms.length; li++) {
     const geom = geoms[li];
     const layerBound = layerData[li] ?? [];
@@ -905,10 +1181,7 @@ export function renderPanel(ctx: PanelInput): void {
         }
       }
       const nodes = sceneBuilder(layerBound, xScale, yScale, geom, layerColorScale, innerWidth, innerHeight, repelShared);
-      renderSceneNodes(layerGroup, nodes);
-      // Bars that show their selection by colour carry it for Selection.
-      const selectedFill = (geom as { selectedFill?: string }).selectedFill;
-      if (selectedFill) layerGroup.selectAll('.ggpbi-bar').attr('data-selected-fill', selectedFill);
+      built.push({ li, geom, layerGroup, nodes, nudge });
     } catch (err) {
       console.warn(`ggpbi: layer ${li} (${geom.type}) failed to render, skipping.`, err);
       layerGroup.append('text')
@@ -920,6 +1193,18 @@ export function renderPanel(ctx: PanelInput): void {
         .attr('font-size', `${theme.axisTextSize}px`)
         .attr('opacity', 0.6)
         .text(`Layer "${geom.type}" failed`);
+    }
+  }
+
+  makeWayForOutsideLabels(built, innerWidth, innerHeight);
+  for (const { geom, layerGroup, nodes, li } of built) {
+    try {
+      renderSceneNodes(layerGroup, nodes);
+      // Bars that show their selection by colour carry it for Selection.
+      const selectedFill = (geom as { selectedFill?: string }).selectedFill;
+      if (selectedFill) layerGroup.selectAll('.ggpbi-bar').attr('data-selected-fill', selectedFill);
+    } catch (err) {
+      console.warn(`ggpbi: layer ${li} (${geom.type}) failed to render, skipping.`, err);
     }
   }
 
@@ -935,6 +1220,138 @@ export function renderPanel(ctx: PanelInput): void {
       .attr('stroke', theme.ink)
       .attr('stroke-width', theme.highContrastStrokeWidth);
   }
+}
+
+/**
+ * Outside value labels (vjust / hjust 'outside') move further out, away
+ * from their own column or bar, where another layer draws: a line, a
+ * point, a second series' bars or labels. Layers run in drawing order;
+ * a label that moved is an obstacle for the labels of later layers.
+ */
+function makeWayForOutsideLabels(
+  built: Array<{ li: number; geom: GeomConfig; nodes: SceneNode[]; nudge: { x: number; y: number } }>,
+  innerWidth: number,
+  innerHeight: number,
+): void {
+  const outsideLayers = built.filter(b => b.geom.type === 'text'
+    && ((b.geom as { vjust?: unknown }).vjust === 'outside' || (b.geom as { hjust?: unknown }).hjust === 'outside'));
+  if (outsideLayers.length === 0) return;
+  const bounds = { x0: -0.5, x1: innerWidth + 0.5, y0: -0.5, y1: innerHeight + 0.5 };
+  const obstaclesBy = new Map(built.map(b => [b.li, obstaclesOf(b.nodes, b.nudge)]));
+  for (const layer of outsideLayers) {
+    const others = built.filter(b => b.li !== layer.li).flatMap(b => obstaclesBy.get(b.li) ?? []);
+    const vertical = (layer.geom as { vjust?: unknown }).vjust === 'outside';
+    const placed: Obstacle[] = [];
+    for (const node of layer.nodes) {
+      if (node.type !== 'text' || !node.text) continue;
+      const d = (node.data ?? {}) as { x?: unknown; y?: unknown };
+      const v = vertical ? d.y : d.x;
+      const negative = typeof v === 'number' && v < 0;
+      const dir = vertical ? (negative ? 'down' : 'up') : (negative ? 'left' : 'right');
+      const box = makeWay(node, dir, [...others, ...placed], bounds, layer.nudge);
+      placed.push({ kind: 'box', box });
+    }
+    // Moved labels are what later layers see.
+    obstaclesBy.set(layer.li, obstaclesOf(layer.nodes, layer.nudge));
+  }
+}
+
+/**
+ * How far a group line reaches past the axis into the panel: as high as
+ * a label standing above the axis (IBCS Figure EX 1.1-2).
+ */
+function groupLineRise(theme: Pick<ResolvedTheme, 'axisTextPadding' | 'axisTextSize'>): number {
+  return theme.axisTextPadding + 0.71 * theme.axisTextSize;
+}
+
+/**
+ * A short line beside every tick label that starts a group — one with a
+ * second line ("Jan\n2026") — on a category axis: from the axis through
+ * both label lines, halfway between this band and the one before it. The
+ * first band needs none: nothing precedes it. This is the separator
+ * between two years on a month axis.
+ */
+function drawGroupLines(
+  axis: d3.Selection<SVGGElement, unknown, null, undefined>,
+  xScale: any,
+  theme: ResolvedTheme,
+  top: boolean,
+): void {
+  if (typeof xScale.bandwidth !== 'function' || typeof xScale.step !== 'function') return;
+  const domain = xScale.domain() as unknown[];
+  const gap = (xScale.step() - xScale.bandwidth()) / 2;
+  const lines = Math.max(2, ...domain.map(v => String(v).split('\n').length));
+  const length = theme.tickLength + theme.axisTextPadding + lines * TICK_LINE_HEIGHT * theme.axisTextSize;
+  domain.forEach((value, i) => {
+    if (i === 0 || !String(value).includes('\n')) return;
+    const x = (xScale(value) as number) - gap;
+    axis.append('line')
+      .attr('class', 'ggpbi-axis-group-line')
+      .attr('x1', x).attr('x2', x)
+      .attr('y1', top ? groupLineRise(theme) : -groupLineRise(theme)).attr('y2', top ? -length : length)
+      .style('stroke', theme.ink)
+      .style('stroke-width', `${Math.max(1, theme.baseLineSize)}px`);
+  });
+}
+
+/**
+ * The category labels at the zero line (IBCS EX 1.1-2): the x axis moves
+ * up to y = 0, and a category whose columns point down has its label
+ * above the axis, the same gap off it, so no label stands on a column.
+ */
+function labelsAtZero(
+  axis: d3.Selection<SVGGElement, unknown, null, undefined>,
+  zeroY: number,
+  ctx: PanelInput,
+  theme: PanelInput['theme'],
+): void {
+  axis.attr('transform', `translate(0,${zeroY})`);
+  const keyOf = (v: unknown) => (v instanceof Date ? `d${v.getTime()}` : String(v));
+  // The furthest a column reaches up and down at each category.
+  const reach = new Map<string, [number, number]>();
+  ctx.geoms.forEach((geom, li) => {
+    if (geom.type !== 'bar' && geom.type !== 'col') return;
+    for (const p of (ctx.layerData[li] ?? []) as Array<BoundPoint & { _v0?: number; _v1?: number }>) {
+      const k = keyOf(p.x);
+      const r = reach.get(k) ?? [0, 0];
+      for (const v of [p.y, p._v0, p._v1]) {
+        if (typeof v === 'number' && Number.isFinite(v)) { r[0] = Math.min(r[0], v); r[1] = Math.max(r[1], v); }
+      }
+      reach.set(k, r);
+    }
+  });
+  const fs = theme.axisTextSize;
+  const pad = theme.axisTextPadding;
+  const pointsDown = (r: [number, number] | undefined) => r !== undefined && r[0] < 0 && r[1] <= 0;
+  // Month names over period labels (periodMonths): one per month, the
+  // columns of that month decide; the year row stays below the axis.
+  axis.selectAll<SVGTextElement, unknown>('.ggpbi-period-month').each(function () {
+    const el = d3.select(this);
+    const start = Number(el.attr('data-period-start'));
+    const end = Number(el.attr('data-period-end'));
+    let r: [number, number] | undefined;
+    for (const [k, v] of reach) {
+      const t = Number(k.slice(1));
+      if (k[0] !== 'd' || !(t >= start && t < end)) continue;
+      r = r ? [Math.min(r[0], v[0]), Math.max(r[1], v[1])] : [...v];
+    }
+    if (!pointsDown(r)) return;
+    const lastBaseline = Number(el.attr('y') ?? 0) + 0.71 * fs;
+    el.classed('ggpbi-axis-label-above', true)
+      .attr('transform', `translate(0,${-(pad + lastBaseline)})`);
+  });
+  axis.selectAll<SVGGElement, unknown>('.tick').each(function (d) {
+    if (!pointsDown(reach.get(keyOf(d)))) return;
+    const text = d3.select(this).select<SVGTextElement>('text');
+    if (text.empty()) return;
+    const lines = Math.max(1, text.selectAll('tspan').size());
+    // Below the axis the first baseline sits at tick + gap + 0.71 em; the
+    // last line's baseline goes the gap above it.
+    const lastBaseline = theme.tickLength + pad + 0.71 * fs + (lines - 1) * TICK_LINE_HEIGHT * fs;
+    text.attr('class', 'ggpbi-axis-label-above')
+      .attr('transform', `translate(0,${-(pad + lastBaseline)})`);
+    d3.select(this).select('line').style('display', 'none');
+  });
 }
 
 /**

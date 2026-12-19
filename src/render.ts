@@ -32,8 +32,11 @@ import {
   AXIS_TICK_PADDING,
   isBlankLabel,
   titleLineHeight,
+  captionLineHeight,
   titleRuns,
+  measureRuns,
   type BuiltPlot,
+  periodMonthRow,
 } from './pipeline';
 
 export interface Margin {
@@ -452,7 +455,7 @@ function renderFaceted(
     // labels reach out by their own size, measured in this panel's scale.
     const expand = axis === 'x' ? cfg.expand : undefined;
     const [textLo, textHi] = textPadSides(layerGeoms, bindings, axis, type,
-      Math.abs(range[1] - range[0]), trained);
+      Math.abs(range[1] - range[0]), trained, theme.axisTextSize);
     const pads: [number, number] = [Math.max(padPx, textLo), Math.max(padPx, textHi)];
     applyExpandAndLimits(scale, type, cfg, pads, expand,
       isFixedExpand(expand) ? bindings.flatMap(pts => pts.map(p => p.x)) : undefined, onZero);
@@ -532,7 +535,7 @@ function renderFaceted(
       colLabelWidth[cell.c] = Math.max(colLabelWidth[cell.c], yLabelWidth(cell));
     }
   }
-  const tickRoom = theme.tickLength + AXIS_TICK_PADDING;
+  const tickRoom = theme.tickLength + theme.axisTextPadding;
   const yTickRoom = yCfg.showLabels === false ? theme.tickLength : tickRoom;
   // What the outer margin already holds for column 0's tick labels: all of
   // it except the plot margin and the y-axis title strip.
@@ -616,7 +619,7 @@ function renderFaceted(
       yScale: makeYScale(cell, [pos.height, 0]),
       theme, colorScale: scales.color, colorScaleBase: scales.colorBase, fillScale: scales.fill,
       patternScale: scales.pattern,
-      geoms, layerData: cell.layerData,
+      geoms, layerData: cell.layerData, endNames: built.endNames,
       clipSuffix: `facet-${pos.r}-${pos.c}`,
       xLabelFormat: xCfg.labels,
       yLabelFormat: yCfg.labels,
@@ -624,6 +627,7 @@ function renderFaceted(
       xDateFormat: xCfg.dateLabels,
       yDateFormat: yCfg.dateLabels,
       ...axisOptions(xCfg, yCfg),
+      xPeriodMonths: periodMonthRow(spec, theme),
       showXAxis: pos.showXAxis,
       showYAxis: pos.showYAxis,
       xAxisOffset: pos.xAxisOffset,
@@ -668,6 +672,31 @@ function renderLabelsAndLegend(
         .attr('text-anchor', 'start')
         .attr('font-size', `${theme.plotTitleSize}px`)
         .attr('fill', theme.ink);
+      // IBCS UN 2.2: of three lines (who / what / when) only the second names measures; one or two lines: the first
+      const whatLine = built.titleLines!.length >= 3 ? 1 : 0;
+      for (const run of theme.config.titleMeasuresBold && i === whatLine ? measureRuns(line) : titleRuns(line)) {
+        const span = text.append('tspan').text(run.text);
+        if (run.bold) span.attr('font-weight', 'bold');
+      }
+    });
+  }
+  // Footnote: its lines at the very bottom, left-aligned like the title
+  // (ggplot2 labs(caption =), IBCS UN 2.5), in the ink colour; **bold** runs.
+  if (built.captionLines && built.captionLines.length > 0) {
+    const lineHeight = captionLineHeight(theme);
+    const top = innerHeight + layout.margin.bottom - (layout.captionRoom ?? 0) + theme.halfLine;
+    const x = theme.config.titlePosition === 'plot'
+      ? -layout.margin.left + (layout.titleTop ?? theme.margin.top)
+      : 0;
+    const captionG = g.append('g').attr('class', 'ggpbi-caption');
+    built.captionLines.forEach((line, i) => {
+      const text = captionG.append('text')
+        .attr('class', 'ggpbi-caption-line')
+        .attr('x', x)
+        .attr('y', top + lineHeight * i + theme.plotCaptionSize)
+        .attr('text-anchor', 'start')
+        .attr('font-size', `${theme.plotCaptionSize}px`)
+        .attr('fill', theme.ink);
       for (const run of titleRuns(line)) {
         const span = text.append('tspan').text(run.text);
         if (run.bold) span.attr('font-weight', 'bold');
@@ -691,7 +720,7 @@ function renderLabelsAndLegend(
     // as it would sit below it (axis.title.x.top).
     const y = xTop
       ? -(xTopRoom + theme.halfLine * 2 - theme.axisTitleMargin - theme.axisTitleSize * 0.75)
-      : innerHeight + layout.margin.bottom - legendRoom.bottom - theme.axisTitleMargin;
+      : innerHeight + layout.margin.bottom - (layout.captionRoom ?? 0) - legendRoom.bottom - theme.axisTitleMargin;
     g.append('text')
       .attr('class', 'ggpbi-axis-label-x')
       .attr('x', innerWidth / 2)
@@ -705,7 +734,9 @@ function renderLabelsAndLegend(
   // A right-hand y axis (ggplot2 position = "right") puts its title on the
   // right, reading top to bottom like axis.title.y.right.
   const yRight = parseScaleConfig(spec.scales?.y).position === 'right';
-  const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - theme.halfLine * 2 : 0;
+  // The names at the line ends stand between the panel and the legend.
+  const endRoom = layout.endRoom ?? 0;
+  const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - endRoom - theme.halfLine * 2 : 0;
   if (spec.yLabel && !isBlankLabel(spec.yLabel)) {
     const title = g.append('text')
       .attr('class', 'ggpbi-axis-label-y')
@@ -725,6 +756,8 @@ function renderLabelsAndLegend(
     }
   }
 
+  // In the end room (no names there) the legend starts right at the panel.
+  const legendX = innerWidth + rightAxisRoom + (layout.legendInEndRoom ? 0 : endRoom);
   const showLegend = spec.showLegend !== false;
   // A legend from layer labels has an empty title: drawn without one.
   const legendTitle = legend.title ?? spec.aes.color;
@@ -737,17 +770,17 @@ function renderLabelsAndLegend(
     const grid = legendGridOf(spec);
     if (side === 'right') {
       // Past the right-hand axis when there is one.
-      const height = renderLegend(g, legend.entries, title, geoms, theme, innerWidth + rightAxisRoom, { aes, grid });
+      const height = renderLegend(g, legend.entries, title, geoms, theme, legendX, { aes, grid });
       // A Fill guide for another field than Color goes underneath, then
       // a Pattern guide for a field of its own.
       let offsetY = height;
       if (legend.fill && legend.fill.entries.length > 0) {
         const top = offsetY + theme.legendTextSize;
         offsetY = top + renderLegend(g, legend.fill.entries, legend.fill.title, geoms, theme,
-          innerWidth + rightAxisRoom, { aes: 'fill', grid, offsetY: top });
+          legendX, { aes: 'fill', grid, offsetY: top });
       }
       if (legend.pattern && legend.pattern.entries.length > 0) {
-        renderLegend(g, legend.pattern.entries, legend.pattern.title, geoms, theme, innerWidth + rightAxisRoom,
+        renderLegend(g, legend.pattern.entries, legend.pattern.title, geoms, theme, legendX,
           { aes: 'pattern', grid, offsetY: offsetY + theme.legendTextSize });
       }
     } else if (side === 'left') {
@@ -759,7 +792,7 @@ function renderLabelsAndLegend(
       // x title.
       const y = side === 'top'
         ? -layout.margin.top + (layout.titleRoom ?? 0) + theme.halfLine * 2
-        : innerHeight + layout.margin.bottom - legendRoom.bottom;
+        : innerHeight + layout.margin.bottom - (layout.captionRoom ?? 0) - legendRoom.bottom;
       renderLegend(g, legend.entries, title, geoms, theme, innerWidth,
         { aes, grid, direction: 'horizontal', at: { x: 0, y } });
     } else {
@@ -829,12 +862,15 @@ export function renderWithState(
       patternScale: built.scales.pattern,
       geoms: built.spec.layers.map(l => l.geom),
       layerData: built.layers.map(l => l.data),
+      endNames: built.endNames,
+      endRoom: built.layout.endRoom,
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,
       yLabelFormat: parseScaleConfig(built.spec.scales?.y).labels,
       format: built.spec.format,
       xDateFormat: parseScaleConfig(built.spec.scales?.x).dateLabels,
       yDateFormat: parseScaleConfig(built.spec.scales?.y).dateLabels,
       ...axisOptions(parseScaleConfig(built.spec.scales?.x), parseScaleConfig(built.spec.scales?.y)),
+      xPeriodMonths: periodMonthRow(built.spec, built.theme),
     });
   }
 

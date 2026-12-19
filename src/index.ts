@@ -155,6 +155,12 @@ class GGBIBuilder {
    */
   title(s: string): this { this._opts.title = s; return this; }
   /**
+   * Footnote at the bottom of the plot (ggplot2 `labs(caption =)`): `\n`
+   * breaks lines, long lines wrap, `**text**` is bold, `{Field}` takes the
+   * field's first value.
+   */
+  caption(s: string): this { this._opts.caption = s; return this; }
+  /**
    * Declare that the data is only part of the source (a host row cap).
    * The plot then says so above the panel whatever `subtitle` is set to.
    */
@@ -198,6 +204,7 @@ class GGBIBuilder {
     if (opts.ncol !== undefined) this._opts.legendNcol = opts.ncol;
     if (opts.byrow !== undefined) this._opts.legendByrow = opts.byrow;
     if (opts.reverse !== undefined) this._opts.legendReverse = opts.reverse;
+    if (opts.endNames !== undefined) this._opts.endLegendMode = opts.endNames;
     return this;
   }
   size(w: number, h: number): this { this._opts.width = w; this._opts.height = h; return this; }

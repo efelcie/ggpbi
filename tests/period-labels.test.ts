@@ -162,3 +162,84 @@ describe('breakOffset: the step between breaks, in calendar units', () => {
     expect(breakOffset([new Date(2024, 0, 1)])).toBeUndefined();
   });
 });
+
+/**
+ * 'periodMonths': the period labels with a line of short month names
+ * above them whenever every month has room — twelve months yes, thirty-six
+ * no — so one chart serves a one-year and a three-year range. Tapping a
+ * month name selects that month.
+ */
+describe('period labels with month names (periodMonths)', () => {
+  function drawMonths(n: number, opts: { manager?: ReturnType<typeof mockManager>; theme?: Record<string, unknown>; width?: number } = {}) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let b = ggpbi()
+      .data(rows.slice(rows.length - n) as any)
+      .aes({ x: 'month', y: 'v' })
+      .geom('bar')
+      .scale({ x: { dateLabels: 'year', dateBreaks: '1 year', dateLabelPosition: 'periodMonths' } })
+      .format({ locale: 'en-US' })
+      .theme(opts.theme ?? {})
+      .size(opts.width ?? 900, 300);
+    if (opts.manager) b = b.selection({ selectionManager: opts.manager as any });
+    return b.renderTo(container);
+  }
+  const monthsOf = (svg: SVGSVGElement) => Array.from(svg.querySelectorAll('.ggpbi-axis-x .ggpbi-period-month'));
+  const yearsOf = (svg: SVGSVGElement) => labelsOf(svg).filter(l => !l.classList.contains('ggpbi-period-month'));
+
+  it('names every month under its bar when twelve months have room', () => {
+    const svg = drawMonths(12);
+    const names = monthsOf(svg);
+    expect(names.map(l => l.textContent)).toEqual(['Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct']);
+    const bars = Array.from(svg.querySelectorAll('.ggpbi-bar')).map(barCentre);
+    names.forEach((l, i) => expect(Number(l.getAttribute('x'))).toBeCloseTo(bars[i], 0));
+  });
+
+  it('puts the years one line below the month names', () => {
+    const svg = drawMonths(12);
+    const year = yearsOf(svg).find(l => l.textContent === '2026')!;
+    const month = monthsOf(svg)[0];
+    expect(Number(year.getAttribute('y'))).toBeGreaterThan(Number(month.getAttribute('y')));
+  });
+
+  it('gives the panel up one text line for the month names', () => {
+    const panelHeight = (svg: SVGSVGElement) => Number(/,([\d.]+)\)/.exec(svg.querySelector('.ggpbi-axis-x')!.getAttribute('transform')!)![1]);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const plain = ggpbi().data(rows.slice(24) as any).aes({ x: 'month', y: 'v' }).geom('bar')
+      .scale({ x: { dateLabels: 'year', dateBreaks: '1 year', dateLabelPosition: 'period' } }).size(900, 300).renderTo(container);
+    expect(panelHeight(drawMonths(12))).toBeLessThan(panelHeight(plain));
+  });
+
+  it('keeps to the years alone when thirty-six months have no room', () => {
+    const svg = drawMonths(36, { width: 600 });
+    expect(monthsOf(svg).length).toBe(0);
+    expect(yearsOf(svg).map(l => l.textContent)).toEqual(['2023', '2024', '2025', '2026']);
+    // and takes no extra line: the same panel as 'period'
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const plain = ggpbi().data(rows as any).aes({ x: 'month', y: 'v' }).geom('bar')
+      .scale({ x: { dateLabels: 'year', dateBreaks: '1 year', dateLabelPosition: 'period' } }).size(600, 300).renderTo(container);
+    const h = (s: SVGSVGElement) => s.querySelector('.ggpbi-axis-x')!.getAttribute('transform');
+    expect(h(svg)).toBe(h(plain));
+  });
+
+  it('selects the month whose name is tapped', async () => {
+    const manager = mockManager();
+    const svg = drawMonths(12, { manager });
+    const jan = monthsOf(svg).find(l => l.textContent === 'Jan')!;
+    jan.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    expect(manager.state).toEqual(['sid-26']); // 31 January 2026
+  });
+
+  it('draws the group line past both lines of labels', () => {
+    const len = (svg: SVGSVGElement) => Number(svg.querySelector('.ggpbi-axis-group-line')!.getAttribute('y2'));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const plain = ggpbi().data(rows.slice(24) as any).aes({ x: 'month', y: 'v' }).geom('bar')
+      .scale({ x: { dateLabels: 'year', dateBreaks: '1 year', dateLabelPosition: 'period' } })
+      .theme({ axisGroupLines: true }).size(900, 300).renderTo(container);
+    expect(len(drawMonths(12, { theme: { axisGroupLines: true } }))).toBeGreaterThan(len(plain));
+  });
+});

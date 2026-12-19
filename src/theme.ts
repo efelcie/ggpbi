@@ -17,6 +17,14 @@ export interface ThemeConfig {
   /** Base font size in px (like ggplot2's base_size, default 11). */
   baseSize: number;
 
+  /**
+   * Room right of the panel for the names at the line ends (`endLegend`),
+   * in px. 0 or unset: as wide as the widest name. A fixed room lines up
+   * charts stacked above one another: set the same on every tier, those
+   * without names too, and their time axes end at the same place.
+   */
+  endRoom?: number;
+
   /** Axis label overlap handling: 'hide' (ggplot2 check.overlap) or 'rotate'. */
   axisTextOverlap: 'hide' | 'rotate' | 'none';
 
@@ -90,6 +98,30 @@ export interface ThemeConfig {
   axisTextColor?: string;
 
   /**
+   * Gap between the axis (or its tick marks) and the tick labels in px
+   * (ggplot2 `axis.text = element_text(margin =)`). Default 3.
+   */
+  axisTextPadding?: number;
+
+  /**
+   * A short line below the x axis before every tick label that carries a
+   * second line (`"Jan\n2026"`): the label starts a group, the line
+   * separates it from the group before — the year separator on a
+   * month axis. Category axes only. Default false.
+   */
+  axisGroupLines?: boolean;
+
+  /**
+   * The x axis line (`axisLineX`) on the zero line instead of the panel
+   * bottom when the y scale runs through zero: the business-chart category axis
+   * (EX 1.1-2), from which negative columns hang down. The tick labels
+   * go with it: below the zero line, and above it for a category whose
+   * columns point down (with periodMonths the month name moves, the
+   * year row stays). Default false; the Business charts preset sets it.
+   */
+  axisLineAtZero?: boolean;
+
+  /**
    * Plot title size in px (ggplot2 `plot.title = element_text(size =)`).
    * Default: 1.2 × `baseSize`, as `rel(1.2)` in theme_grey().
    */
@@ -101,6 +133,22 @@ export interface ThemeConfig {
    * plot's, past the y axis labels.
    */
   titlePosition?: 'panel' | 'plot';
+
+  /**
+   * IBCS UN 2.2 ("Measures are written in bold font; their units are
+   * written in regular font"): a title line without `**` marks gets its
+   * measure names bold — in every comma-separated part the text before
+   * " in ". The Business charts preset turns it on.
+   */
+  titleMeasuresBold?: boolean;
+
+  /**
+   * Room between the title and the panel, in title lines (ggplot2
+   * `plot.title = element_text(margin = margin(b =))`). Default 0: half
+   * a line of text. The Business charts preset keeps one line free, so that values
+   * at the top of the panel never crowd the title.
+   */
+  titleGap?: number;
 }
 
 /** Fully resolved theme with computed values. */
@@ -122,6 +170,9 @@ export interface ResolvedTheme {
   // Spacing
   tickLength: number;        // rel(0.5) * halfLine
   axisTextMargin: number;    // 0.8 * halfLine / 2
+  axisTextPadding: number;   // gap between axis / ticks and tick labels
+  axisGroupLines: boolean;   // separator before a two-line tick label
+  axisLineAtZero: boolean;   // x axis line on y = 0 (IBCS)
   axisTitleMargin: number;   // halfLine / 2
 
   // Margins (chart-level)
@@ -216,6 +267,9 @@ function mixColor(hex1: string, hex2: string, ratio: number): string {
   return `#${toHex(mix(r1, r2))}${toHex(mix(g1, g2))}${toHex(mix(b1, b2))}`;
 }
 
+/** d3's axis default: the gap between the tick line and its label. */
+export const DEFAULT_AXIS_TEXT_PADDING = 3;
+
 /** Resolve a ThemeConfig into computed pixel values. */
 export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
   const c: ThemeConfig = { ...DEFAULT_CONFIG, ...config };
@@ -247,6 +301,9 @@ export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
     // goes (ggplot2: axis.ticks = element_blank()).
     tickLength: c.ticks ? 0.5 * halfLine : 0,
     axisTextMargin: 0.8 * halfLine / 2,
+    axisTextPadding: Math.max(0, c.axisTextPadding ?? DEFAULT_AXIS_TEXT_PADDING),
+    axisGroupLines: c.axisGroupLines === true,
+    axisLineAtZero: c.axisLineAtZero === true,
     axisTitleMargin: halfLine / 2,
 
     margin,
@@ -348,6 +405,35 @@ export function themeMinimal(baseSize = 11): Partial<ThemeConfig> {
  * with geom_text, a zero line with geom_hline(yintercept = 0), the unit in
  * the axis title or labelUnit, colours with scale_fill_manual().
  */
+/** Height of the digits (cap height) of a font, in em: d3's 0.71 em, rounded. */
+export const DIGIT_HEIGHT_EM = 0.72;
+/**
+ * The value gap between a value and its column, and between the axis and
+ * its labels: half the height of the digits of the value font.
+ */
+export const VALUE_GAP_EM = DIGIT_HEIGHT_EM / 2;
+
+/**
+ * The vjust of a value label just outside its column: above the end of a
+ * positive column, below the end of a negative one.
+ *
+ * ggplot2 has no such distance: `vjust = 0` stands the text on its point
+ * (it touches the column), and the usual way out is `vjust = -0.5`, half
+ * the text height above it — about 0.35 em, with `1.5` the same below.
+ * IBCS 2.0 gives no number either, only the rule (UN 2.3: positive
+ * columns labelled above, negative below). Measured in its examples
+ * (Figures EX 1.1-2 and UN 2.3-6), the gap between the digits and the
+ * column end is about 0.3 em. ggpbi takes half the height of the digits
+ * (VALUE_GAP_EM), above and below alike, at ggpbi's 0.7 em per
+ * unit of vjust: the baseline 0.36 em above the column end, or the
+ * digits' top 0.36 em below it.
+ */
+export const LABEL_OUTSIDE_VJUST = {
+  ggplot2: { above: -0.5, below: 1.5 },
+  // Rounded to two places, as the ggplot2 view writes them: -0.51, 1.54.
+  business: { above: -Math.round(VALUE_GAP_EM / 0.7 * 100) / 100, below: Math.round((DIGIT_HEIGHT_EM + VALUE_GAP_EM) / 0.7 * 100) / 100 },
+} as const;
+
 export function themeBusiness(baseSize = 11): Partial<ThemeConfig> {
   // The default text-layer size is 12 px at base size 11.
   const textSize = Math.round(baseSize * 12 / 11 * 10) / 10;
@@ -357,6 +443,8 @@ export function themeBusiness(baseSize = 11): Partial<ThemeConfig> {
     axisTextColor: '#333333',
     titleSize: textSize,
     titlePosition: 'plot',
+    titleMeasuresBold: true,
+    titleGap: 1,
     panelFill: '#ffffff',
     gridColor: '#ffffff',
     ink: '#000000',
@@ -366,6 +454,13 @@ export function themeBusiness(baseSize = 11): Partial<ThemeConfig> {
     gridMinor: false,
     ticks: false,
     axisLineX: true,
+    // The category axis is the zero line (EX 1.1-2).
+    axisLineAtZero: true,
+    // A short line between the years of a month axis (UN 3.3).
+    axisGroupLines: true,
+    // The tick labels half the digit height of the value font off the
+    // axis, like the values off their columns (VALUE_GAP_EM).
+    axisTextPadding: Math.round(textSize * VALUE_GAP_EM * 100) / 100,
   };
 }
 

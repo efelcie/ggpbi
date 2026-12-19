@@ -402,6 +402,22 @@
             }
           }
         },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "projections"
+          ],
+          "properties": {
+            "projections": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/projection"
+              }
+            }
+          }
+        },
         "detail": {
           "type": "object",
           "additionalProperties": false,
@@ -2115,6 +2131,40 @@
                     }
                   }
                 },
+                "endLegend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -2274,6 +2324,7 @@
                                 "'left'",
                                 "'center'",
                                 "'right'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -2307,9 +2358,12 @@
                             "Value": {
                               "type": "string",
                               "enum": [
+                                "'above'",
                                 "'bottom'",
                                 "'middle'",
                                 "'top'",
+                                "'below'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -4020,6 +4074,40 @@
                     }
                   }
                 },
+                "endLegend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -4179,6 +4267,7 @@
                                 "'left'",
                                 "'center'",
                                 "'right'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -4212,9 +4301,12 @@
                             "Value": {
                               "type": "string",
                               "enum": [
+                                "'above'",
                                 "'bottom'",
                                 "'middle'",
                                 "'top'",
+                                "'below'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -5925,6 +6017,40 @@
                     }
                   }
                 },
+                "endLegend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -6084,6 +6210,7 @@
                                 "'left'",
                                 "'center'",
                                 "'right'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -6117,9 +6244,12 @@
                             "Value": {
                               "type": "string",
                               "enum": [
+                                "'above'",
                                 "'bottom'",
                                 "'middle'",
                                 "'top'",
+                                "'below'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -7830,6 +7960,40 @@
                     }
                   }
                 },
+                "endLegend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -7989,6 +8153,7 @@
                                 "'left'",
                                 "'center'",
                                 "'right'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -8022,9 +8187,12 @@
                             "Value": {
                               "type": "string",
                               "enum": [
+                                "'above'",
                                 "'bottom'",
                                 "'middle'",
                                 "'top'",
+                                "'below'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -9735,6 +9903,40 @@
                     }
                   }
                 },
+                "endLegend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -9894,6 +10096,7 @@
                                 "'left'",
                                 "'center'",
                                 "'right'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -9927,9 +10130,12 @@
                             "Value": {
                               "type": "string",
                               "enum": [
+                                "'above'",
                                 "'bottom'",
                                 "'middle'",
                                 "'top'",
+                                "'below'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -11640,6 +11846,40 @@
                     }
                   }
                 },
+                "endLegend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "filter": {
                   "type": "object",
                   "additionalProperties": false,
@@ -11799,6 +12039,7 @@
                                 "'left'",
                                 "'center'",
                                 "'right'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -11832,9 +12073,12 @@
                             "Value": {
                               "type": "string",
                               "enum": [
+                                "'above'",
                                 "'bottom'",
                                 "'middle'",
                                 "'top'",
+                                "'below'",
+                                "'outside'",
                                 "'inward'"
                               ]
                             }
@@ -12303,7 +12547,8 @@
                               "type": "string",
                               "enum": [
                                 "'break'",
-                                "'period'"
+                                "'period'",
+                                "'periodMonths'"
                               ]
                             }
                           }
@@ -13516,6 +13761,40 @@
                   }
                 },
                 "reverse": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "endNamesAlways": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
@@ -15493,6 +15772,37 @@
                     }
                   }
                 },
+                "endRoom": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "baseSize": {
                   "type": "object",
                   "additionalProperties": false,
@@ -15759,7 +16069,134 @@
                     }
                   }
                 },
+                "axisTextSize": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "axisTextPadding": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^-?[0-9]+(\\.[0-9]+)?[DL]?$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "axisGroupLines": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "title": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "pattern": "^'[\\s\\S]*'$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "caption": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
@@ -15860,6 +16297,40 @@
                   }
                 },
                 "warnAggregated": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "expr"
+                  ],
+                  "properties": {
+                    "expr": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Literal"
+                      ],
+                      "properties": {
+                        "Literal": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "Value"
+                          ],
+                          "properties": {
+                            "Value": {
+                              "type": "string",
+                              "enum": [
+                                "true",
+                                "false"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "emptyNotice": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [

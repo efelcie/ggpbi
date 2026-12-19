@@ -14,7 +14,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ggpbi, themeBusiness } from '../src/index';
-import { buildPlot, resolveTitleLines, titleRuns } from '../src/pipeline';
+import { buildPlot, resolveTitleLines, resolveCaptionLines, titleRuns, measureRuns } from '../src/pipeline';
 import { resolveTheme } from '../src/theme';
 import { specToR } from '../src/r-codegen';
 import { specToCode } from '../src/codegen';
@@ -113,6 +113,12 @@ describe('rendering', () => {
     expect(parseFloat(lines()[0].getAttribute('x')!)).toBeLessThan(0);
   });
 
+  it('themeBusiness: of three lines only the second (what) gets its measures bold, who and when stay regular', () => {
+    plot().title('Shop group, all stores\nOCR YTD in % by sector\n_Oct 2026 (YTD)').theme(themeBusiness()).renderTo(el);
+    const bold = lines().map(l => [...l.querySelectorAll('tspan')].filter(t => t.getAttribute('font-weight') === 'bold').map(t => t.textContent));
+    expect(bold).toEqual([[], ['OCR YTD'], []]);
+  });
+
   it('themeBusiness: title as large as the value labels, from the plot margin', () => {
     plot().title('**Sales** in mEUR').theme(themeBusiness()).renderTo(el);
     expect(lines()[0].getAttribute('font-size')).toBe('12px');
@@ -181,3 +187,44 @@ describe('code views', () => {
     expect(slice.value).toBe('');
   });
 });
+
+describe('measureRuns (IBCS UN 2.2: measures bold, units regular)', () => {
+  it('bolds the measure before " in " in every part', () => {
+    expect(measureRuns('Sales per month in EUR, AC and PY')).toEqual([
+      { text: 'Sales per month', bold: true }, { text: ' in EUR, AC and PY', bold: false }]);
+    expect(measureRuns('OCR in %, amounts in EUR')).toEqual([
+      { text: 'OCR', bold: true }, { text: ' in %, ', bold: false }, { text: 'amounts', bold: true }, { text: ' in EUR', bold: false }]);
+  });
+  it('keeps explicit ** marks', () => {
+    expect(measureRuns('**Rent** in % of sales')).toEqual([{ text: 'Rent', bold: true }, { text: ' in % of sales', bold: false }]);
+  });
+  it('a first part without a unit is a name for the measures: bold up to " by "', () => {
+    expect(measureRuns('Lease terms')).toEqual([{ text: 'Lease terms', bold: true }]);
+    expect(measureRuns('Key figures by property')).toEqual([{ text: 'Key figures', bold: true }, { text: ' by property', bold: false }]);
+  });
+});
+
+describe('caption (footnote, ggplot2 labs(caption =))', () => {
+  const caps = () => [...el.querySelectorAll('.ggpbi-caption-line')];
+
+  it('wraps a long line to the plot width and keeps short lines', () => {
+    const long = 'How OCR is calculated: charges divided by reported sales of a tenant in a property, only months with sales count';
+    const lines = resolveCaptionLines(`_ = YTD\n${long}`, [], 200, 9)!;
+    expect(lines[0]).toBe('_ = YTD');
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.slice(1).join(' ')).toBe(long);
+  });
+
+  it('draws the lines at the bottom, below the x axis title, and fills {Field}', () => {
+    plot().labels('Month').caption('_ = YTD\nPeriod {period}').renderTo(el);
+    expect(caps().map(l => l.textContent)).toEqual(['_ = YTD', 'Period 2026']);
+    const axisY = parseFloat(el.querySelector('.ggpbi-axis-label-x')!.getAttribute('y')!);
+    expect(parseFloat(caps()[0].getAttribute('y')!)).toBeGreaterThan(axisY);
+  });
+
+  it('draws nothing without a caption', () => {
+    plot().renderTo(el);
+    expect(caps()).toHaveLength(0);
+  });
+});
+

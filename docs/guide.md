@@ -292,6 +292,48 @@ back into labels and layer colours.
 
 **In Power BI:** Layer N → General → **Legend label**, on each layer.
 
+##### The legend at the line end
+
+IBCS puts the legend of a line chart at the line end (UN 2.3), where the
+eye already is. `endLegend: true` moves a layer's `legendLabel` there:
+the layer leaves the legend and its name stands at the line end. The
+name is the legend, not a data label: the values (`endLabel`) stay at
+their points as before, the last one bold, and the name stands apart
+from them. A reference line without `endLabel` just names itself. A label from the data (`{basis}`,
+below) resolves as it does in the legend; a blank one leaves the end as
+it was.
+
+```typescript
+ggpbi()
+  .data(economics)
+  .aes({ x: 'date', y: 'psavert' })
+  .layer({ geom: { type: 'line', color: '#A6A6A6', legendLabel: 'Median weeks unemployed', endLegend: true }, aes: { y: 'uempmed' } })
+  .layer({ geom: { type: 'line', color: '#404040', size: 2, legendLabel: 'Savings rate (%)', endLegend: true,
+    endPoint: true, endLabel: true }, aes: { y: 'psavert' } })
+  .renderTo(el);
+```
+
+The name stands right of the panel, level with the last point, and the
+panel gives up the room for it — so no line runs through the text. A
+name at the end only works while it is clear which line it names: when
+two ends lie closer than a line of text, every name of the chart goes
+into the legend instead (right of the panel, one key per line, shown
+even if the legend was off); the values stay at their points.
+`.legend({ endNames: 'always' })` keeps the names at the ends anyway,
+pushed apart. A faceted plot
+or a y axis on the right with numbers or a title has no room there: the name then takes the
+first free spot at its point inside the panel, like every end label.
+
+**In Power BI:** Layer N → General → **Legend label**, then Layer N →
+Line → **Legend at end** (the switch shows once the layer has a label).
+
+Charts stacked above one another (a line over its monthly bars) keep one
+time axis only while their panels are equally wide. `endRoom`
+(`.theme({ endRoom: 120 })` in JS) fixes the room on the right: set it on every tier, those without names
+too, and their months stay in line whatever the names are. A legend on
+the right of a chart without names (the keys of the bars, or the names
+that went to the legend) stands in that room instead of past it.
+
 ##### A legend label from the data
 
 A label can name a field in braces: `legendLabel: '{basis}'` takes the
@@ -1139,7 +1181,7 @@ text column with `UNICHAR(10)` in it does the same.
 | `nudgeX` / `nudgeY` | `position_nudge(x =, y =)` | 0 | With `position: 'nudge'`; on stacked text, a shift after stacking (`ggpp::position_stacknudge(x =, y =)`) |
 | `textAnchor` | `hjust` | `'middle'` | `'start'`, `'middle'`, `'end'` (the SVG spelling; `hjust` overrides it) |
 | `hjust` | `hjust` | — | Which point of the text sits on its position: `0` = its start (left-aligned), `0.5` = its centre, `1` = its end (right-aligned). `'inward'`: edge labels align toward the panel centre — text never protrudes past the sides. Overrides `textAnchor`. Power BI: **Horizontal justification** (Left, Center, Right, Inward) |
-| `vjust` | `vjust` | — | `0` = the text's bottom on its position (text above it), `0.5` = its middle, `1` = its top (text below it), `-0.5` = half its height above. `'inward'`: upper-half labels go below their point, lower-half above. Overrides `dy`. Power BI: **Vertical justification** (Bottom, Middle, Top, Inward) |
+| `vjust` | `vjust` | — | `0` = the text's bottom on its position (text above it), `0.5` = its middle, `1` = its top (text below it), `-0.5` = half its height above. `'inward'`: upper-half labels go below their point, lower-half above. Overrides `dy`. `'outside'`: above a value of 0 or more, below a negative one (IBCS). Power BI: **Vertical justification** (Above, Bottom, Middle, Top, Below, Outside, Inward; Above = `-0.5`, Below = `1.5`, under Theme preset Business charts `-0.51` / `1.54` — see *Values over columns*) |
 | `checkOverlap` | `check_overlap` | `false` | Hide labels that would overlap an earlier label; first in data order wins |
 | `repel` | ggrepel `geom_text_repel` | `false` | Labels find their own non-overlapping spots (greedy ring search around each point); displaced labels get a thin connector line. Supersedes `hjust`/`vjust`/`checkOverlap`. **When space runs out, labels that find no free spot are hidden** (like ggrepel's `max.overlaps` — a console warning reports the count); above 250 labels the search degrades to first-wins hiding. Power BI: **Repel labels** toggle in the layer's Position & Layout group |
 | `labelTemplate` | `aes(label = paste(...))` | — | Template for the label text, e.g. `'{label} {x:.1%}'` → `"Swift 8.5%"`. Placeholders `{label}`, `{x}`, `{y}` take the row's bound values; an optional [d3-format](https://d3js.org/d3-format) spec after the colon formats numbers (with [`bigMark`](#thousands-separator) set, `,` groups with it). Power BI: **Label template** input in the layer's Position & Layout group |
@@ -1168,8 +1210,33 @@ and end; the baseline moved by 0, 0.35 or 0.7 em). Any other number
 text by the rest times its width — and that width is an *estimate*
 (0.6 em per character; the scene is built without a DOM to measure in),
 so in-between values are close, not exact. `vjust` maps linearly
-(`-0.5` = 0.35 em above the default). `repel` places its labels itself
+(`-0.5` = 0.35 em above `vjust = 0`). `repel` places its labels itself
 and ignores both.
+
+**Values over columns.** ggplot2 keeps no distance between a label and
+its column: `vjust = 0` stands the digits on the column end, they touch
+it. Its usual way out is `vjust = -0.5`, half the text height above the
+end (0.35 em in ggpbi), and `vjust = 1.5` the same below a negative
+column. The Power BI pane offers these two as **Above, with a gap** and
+**Below, with a gap**. IBCS 2.0 names no number, only the place (UN 2.3:
+positive columns labelled above, negative below); its examples (Figures
+EX 1.1-2 and UN 2.3-6) keep about 0.3 em between digits and column.
+ggpbi takes half the height of the digits of the value font (0.36 em)
+as the value gap, between values and columns and between the axis and
+its labels. So under Theme preset **Business charts** the same two choices give
+`vjust = -0.51` and `1.54`, and the R code shows those numbers. Bottom stays `vjust = 0`
+under every preset.
+
+**Outside** (`vjust: 'outside'`, `hjust: 'outside'`, ggpbi) puts each
+label where IBCS UN 2.3 wants it: above a column of 0 or more and below
+a negative one, or right of a bar and left of a negative one, half the
+digit height off the end. It is the default of a text layer under the Power BI Theme
+preset Business charts. In ggplot2 it is a mapped vjust:
+`geom_text(aes(vjust = ifelse(value < 0, 1.54, -0.51)))`.
+
+```r
+geom_col() + geom_text(aes(label = value), vjust = -0.5)   # Above
+```
 
 **Right-aligned numbers in a column.** On a category axis a label sits
 at the centre of its band; `hjust = 1` plus `position_nudge(x = 0.4)`
@@ -1264,6 +1331,23 @@ panel. Rotated and repelled labels keep a fixed 2 em at both ends. On a
 category axis the bands' outer padding already holds centred labels;
 it grows only for labels that reach past the first or last band (series
 names beside the last column).
+
+`'outside'` labels get their room on the side their sign puts them:
+above the highest column, below the lowest negative one. A line's end
+values (`endLabel`, at the last point and at year ends) count too: the
+panel keeps room above a rising or level end and below a falling one,
+the spot the value tries first. Without it the value would dodge into
+the line. A limit (Min / Max, or the value axis from zero under the
+Business charts preset) still wins over this room at its end.
+
+`'outside'` labels make way for the other layers. Where another layer
+draws at a label's spot (a previous-year line, a marker, a second
+series' columns or values), the label moves further out, away from its
+column: up above a positive one, down below a negative one, right or
+left beside a bar. The scale keeps room past the other layer's mark for
+it. A label never moves into its own column; with no free room in the
+panel it stays where it was. `repel` is the tool for scatter plots,
+where labels may stand anywhere around their point.
 
 #### Signed numbers: `+13`, `−7`
 
@@ -1792,7 +1876,7 @@ Behaviour notes:
   its old behaviour so saved reports do not change — use the aesthetic, or
   a `blank` layer, to widen the axis. On a band (category) axis a number
   counts levels, as in ggplot2: level k sits at k, so `xintercept = 3.5`
-  draws between the third and the fourth category — the IBCS year
+  draws between the third and the fourth category — the year
   separator between December and January — and positions past the ends
   extrapolate (the panel clips them). `abline` on a category axis draws
   nothing.
@@ -2474,7 +2558,7 @@ Both together make a text table: see
 
 A category written with a line break draws over two lines, as in ggplot2
 (`"Jan\n2026"` in a factor level): the month on top, the year under it —
-the IBCS way to mark where a new year starts. The x axis grows by the
+the way to mark where a new year starts. The x axis grows by the
 extra line; a y axis centres the lines on the tick, a top axis stacks
 them upwards towards the panel.
 
@@ -2669,19 +2753,61 @@ theme_minimal() +
         plot.title = element_text(size = 11), plot.title.position = "plot")
 ```
 
-For recipes, limits and sources see [Business charts](business-charts.md).
-
 Tick labels and the title are as large and as dark as the value labels
 a `text` layer draws (12 px at base size 11; in R the size `geom_text()`
-draws by default), as in the IBCS chart examples; the title starts at
+draws by default), as in the chart examples of IBCS 2.0; the title starts at
 the plot's left edge.
+
+The preset also sets three theme elements of business charts: the x axis
+line lies on the zero line once values go below zero (`axisLineAtZero`,
+EX 1.1-2), a short line separates
+the years of a month axis (`axisGroupLines`, UN 3.3), and the tick
+labels keep the value gap off the axis (`axisTextPadding`): half the
+digit height of the value font, as the values keep off their columns.
+In Power BI that font is the first text layer's size (else the axis
+text, in which line end values are written); a report that sets Axis
+text gap keeps its own.
+
+With the axis on the zero line its labels go there too, as in Figure
+EX 1.1-2: the month names stand right under the zero line, and a month
+whose column points down has its name above the line, the same gap off
+it, so no name stands on a column. With month names over years
+(`periodMonths`) only the month moves; the year row and its separators
+stay below.
+
+For the whole picture (what the preset is for, recipes, limits and
+sources) see [Business charts](business-charts.md).
 
 The rest of a business chart uses the general pieces. Label the values
 with a `text` layer and drop the y labels with
-`.scale({ y: { showLabels: false } })`. Draw a zero line with
-`.geom('hline', { yintercept: 0 })`. Put the unit in the axis title or
+`.scale({ y: { showLabels: false } })`. Put the unit in the axis title or
 in `labelUnit`. See the
 [gallery sample](gallery.md#business-chart-theme-theme_business).
+
+#### Power BI: Theme preset Business charts sets the rules until the report does
+
+In Power BI, Theme → Preset **Business charts** applies the rules below by
+itself. Each holds until the report sets the property. A property
+counts as set when the report's `visual.json` carries it, whatever its
+value. A report that wants the plain behaviour back writes that value
+down, for example Vertical justification Middle.
+
+| Rule | IBCS 2.0 | Property that overrides it |
+|---|---|---|
+| Value labels above positive columns, below negative ones, half the digit height off the end; on bars right / left (`vjust` / `hjust` `'outside'`) | UN 2.3 | Layer → Vertical / Horizontal justification |
+| Stacked labels stay centred in their segments | UN 2.3 | — |
+| Columns and bars 2/3 of their category (`width` 0.74: a width is a share of the band, which is 0.9 of the category) | UN 3.1 | Layer → Width |
+| The value axis starts at zero (`limits = c(0, NA)`, or `c(NA, 0)` for negative values) | no truncated axes | Y Axis → Min / Max |
+| No numbers on the value axis, with or without values at the data | SI 3.1 | Y Axis → Show labels |
+| The legend in stacking order, top segment first | UN 2.3 | Legend → Reverse |
+| A line or area with a Legend label names itself at its end | UN 2.3 | Layer → Legend at end |
+| A space between thousands: 1 040 | examples | Theme → Thousands separator |
+| A date axis: month names over years, a line between two years, each year just right of its line | UN 3.3, EX 1.1-2 | X Axis → Date format, Date breaks or Label position (any one) |
+| Year separators and axis text gap, see above | UN 3.3 | Theme → Lines between label groups / Axis text gap |
+
+Columns are the values up the y axis with categories or dates on x;
+bars the other way round. A scatter (numbers on both axes) gets no
+value-axis rule.
 
 The axis lines are theme elements of their own (ggplot2 `axis.line.x` /
 `axis.line.y`), off by default as in `theme_grey()`:
@@ -2711,10 +2837,51 @@ Single text elements, ggplot2's `element_text()` settings:
 |-------|---------|---------|
 | `axisTextSize: 12` | `theme(axis.text = element_text(size =))` | `0.8 × baseSize` |
 | `axisTextColor: '#333333'` | `theme(axis.text = element_text(colour =))` | 30 % from ink to paper (grey30) |
+| `axisTextPadding: 8` | `theme(axis.text = element_text(margin =))` | `3` px between the axis and its tick labels |
+| `axisGroupLines: true` | — (ggplot2 has no such element) | `false` |
 | `titleSize: 12` | `theme(plot.title = element_text(size =))` | `1.2 × baseSize` |
 | `titlePosition: 'plot'` | `theme(plot.title.position = "plot")` | `'panel'` |
 
-The axis room grows with `axisTextSize`, so larger labels are not cut.
+The axis room grows with `axisTextSize` and `axisTextPadding`, so larger
+or lower labels are not cut.
+
+`axisGroupLines` draws a short line across the x axis before every tick
+label that carries a second line (`"Jan\n2026"`), halfway between its
+band and the one before: such a label starts a group, and the line
+separates it from the group before. On a month axis whose January names
+the year, that is the separator between two years — wherever the
+year end falls in the data, with no position to set. A time axis with
+`dateLabelPosition: 'period'` gets the line between two neighbouring
+periods instead, between December and January. The line reaches past
+the axis as high as a label above it, and runs down through the labels.
+As in IBCS Figure EX 1.1-2, each year then stands where it begins: just
+right of its line ("2026" under January). The period before the first
+line has no line, so it gets no label either. A period without room for
+its label up to the next line stays unlabelled and keeps its line. A
+single year has no line and keeps its label centred. `showLabels:
+false` on the x scale takes the period labels and their lines away with
+the tick labels.
+
+```typescript
+ggpbi()
+  .data(rolling)                 // invented: Jul … Dec, "Jan\n2026", Feb … Jun
+  .aes({ x: 'month', y: 'ac' })
+  .geom('col', { width: 0.6 })
+  .theme({ ...themeBusiness(), axisTextPadding: 8, axisGroupLines: true })
+  .renderTo(el);
+```
+
+Category axes, and time axes with period labels; the first label gets no
+line, nothing precedes it.
+
+**In Power BI:** Theme → **Axis text size** (0 = from the font size),
+**Axis text gap** and **Lines between label groups**.
+
+**Stacked visuals that take turns.** Two visuals on one spot, each fed
+by measures that are blank unless its slicer choice is active, show one
+chart at a time — but the idle one draws "No data to display", and that
+shows through. Theme → **Notice when no data**, off, keeps a visual
+without rows blank.
 
 ### Derived Values
 
@@ -2791,6 +2958,7 @@ reads as one report.
 | `labelColor` | `.scale({ x / y })` | `theme(axis.text.y = element_text(colour =))` | Label colour |
 | `dateBreaks: '6 months'` | `.scale({ x })` | `scale_x_date(date_breaks = "6 months")` | — (Power BI picks) |
 | `dateLabelPosition: 'period'` | `.scale({ x })` | — (labels at mid-period `breaks`) | Hierarchy axis, years centred |
+| `dateLabelPosition: 'periodMonths'` | `.scale({ x })` | — | Hierarchy axis, months above the years while every month has room |
 | `gridX`, `gridY` | `.theme()` | `panel.grid.major.x/y = element_blank()` | Gridlines on/off |
 | `gridMinor` | `.theme()` | `panel.grid.minor = element_blank()` | — (none) |
 | `ticks` | `.theme()` | `axis.ticks = element_blank()` | — (none) |

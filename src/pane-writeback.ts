@@ -23,6 +23,7 @@ import type { PlotSpec } from './types';
 import { FUNC, type CodePatch } from './code-parse';
 import { parseRowAxes } from './facet-layout';
 import { LAYER_COUNT } from './formatting-settings';
+import { LABEL_OUTSIDE_VJUST } from './theme';
 
 export interface PersistInstance {
   objectName: string;
@@ -93,13 +94,17 @@ const LAYER_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   orientation: { prop: 'orientation', map: (v) => (v === 'x' || v === 'y' ? v : undefined) },
   repel: { prop: 'repel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   // ggplot2's hjust / vjust numbers as the pane's words; values between
-  // (hjust = 0.2) have no pane slice.
-  hjust: { prop: 'hjust', map: (v) => (v === 'inward' ? v : v === 0 ? 'left' : v === 0.5 ? 'center' : v === 1 ? 'right' : undefined) },
-  vjust: { prop: 'vjust', map: (v) => (v === 'inward' ? v : v === 0 ? 'bottom' : v === 0.5 ? 'middle' : v === 1 ? 'top' : undefined) },
+  // (hjust = 0.2) have no pane slice. Above / Below take both their
+  // ggplot2 and their Business charts number (LABEL_OUTSIDE_VJUST).
+  hjust: { prop: 'hjust', map: (v) => (v === 'inward' || v === 'outside' ? v : v === 0 ? 'left' : v === 0.5 ? 'center' : v === 1 ? 'right' : undefined) },
+  vjust: { prop: 'vjust', map: (v) => (v === 'inward' || v === 'outside' ? v : v === 0 ? 'bottom' : v === 0.5 ? 'middle' : v === 1 ? 'top'
+    : v === LABEL_OUTSIDE_VJUST.ggplot2.above || v === LABEL_OUTSIDE_VJUST.business.above ? 'above'
+      : v === LABEL_OUTSIDE_VJUST.ggplot2.below || v === LABEL_OUTSIDE_VJUST.business.below ? 'below' : undefined) },
   labelTemplate: { prop: 'labelTemplate', map: (v) => (typeof v === 'string' ? v : undefined) },
   legendLabel: { prop: 'legendLabel', map: (v) => (typeof v === 'string' ? v : undefined) },
   endPoint: { prop: 'endPoint', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   endLabel: { prop: 'endLabel', map: (v) => (typeof v === 'boolean' ? v : undefined) },
+  endLegend: { prop: 'endLegend', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   endMarksAt: { prop: 'endMarksAt', map: (v) => (v === 'last' || v === 'yearEnds' || v === 'both' ? v : undefined) },
   lastFill: { prop: 'lastFill', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
   selectedFill: { prop: 'selectedFill', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
@@ -112,12 +117,16 @@ const THEME_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   ink: { prop: 'ink', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
   paper: { prop: 'paper', map: (v) => (typeof v === 'string' ? fill(v) : undefined) },
   baseSize: { prop: 'baseSize', map: (v) => (typeof v === 'number' ? v : undefined) },
+  endRoom: { prop: 'endRoom', map: (v) => (typeof v === 'number' ? v : undefined) },
   gridX: { prop: 'gridX', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   gridY: { prop: 'gridY', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   gridMinor: { prop: 'gridMinor', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   ticks: { prop: 'ticks', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   axisLineX: { prop: 'axisLineX', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   axisLineY: { prop: 'axisLineY', map: (v) => (typeof v === 'boolean' ? v : undefined) },
+  axisTextSize: { prop: 'axisTextSize', map: (v) => (typeof v === 'number' ? v : undefined) },
+  axisTextPadding: { prop: 'axisTextPadding', map: (v) => (typeof v === 'number' ? v : undefined) },
+  axisGroupLines: { prop: 'axisGroupLines', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   fontFamily: { prop: 'fontFamily', map: (v) => (typeof v === 'string' ? v : undefined) },
 };
 
@@ -266,7 +275,7 @@ export function computePaneWriteback(
       else if (key === 'labelColor' && typeof value === 'string') properties.labelColor = fill(value);
       else if (key === 'dateBreaks' && typeof value === 'string') properties.dateBreaks = value;
       else if (key === 'labelDecimals' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
-      else if (key === 'dateLabelPosition' && axis === 'x' && (value === 'break' || value === 'period')) properties.dateLabelPosition = value;
+      else if (key === 'dateLabelPosition' && axis === 'x' && (value === 'break' || value === 'period' || value === 'periodMonths')) properties.dateLabelPosition = value;
       else if (key === 'position' && axis === 'y' && (value === 'left' || value === 'right')) properties.position = value;
       else if (key === 'position' && axis === 'x' && (value === 'bottom' || value === 'top')) properties.position = value;
       else if (key === 'showLabels' && typeof value === 'boolean') properties.showLabels = value;
@@ -397,6 +406,11 @@ export function computePaneWriteback(
     add('theme', { title: patch.title ?? '' });
   }
 
+  // --- caption: free text in the theme card, like the title ---
+  if ((patch.caption ?? '') !== (live.caption ?? '')) {
+    add('theme', { caption: patch.caption ?? '' });
+  }
+
   // --- subtitle: the pane knows auto/always/off, not free text ---
   if (patch.subtitle !== undefined) {
     if (patch.subtitle === 'auto' || patch.subtitle === 'always') {
@@ -452,7 +466,7 @@ const CORNER_OF_JUSTIFICATION: Record<string, string> = {
 /** The Legend card's view of a spec's legend settings. */
 function legendCard(spec: PlotSpec): {
   show: boolean; position: string; justification: string; positionInside: string;
-  nrow: number; ncol: number; byrow: boolean; reverse: boolean;
+  nrow: number; ncol: number; byrow: boolean; reverse: boolean; endNamesAlways: boolean;
 } {
   const j = spec.legendJustification;
   const key = Array.isArray(j) ? j.join(',') : String(j ?? 'top right').toLowerCase().trim();
@@ -466,5 +480,6 @@ function legendCard(spec: PlotSpec): {
     ncol: spec.legendNcol ?? 0,
     byrow: spec.legendByrow === true,
     reverse: spec.legendReverse === true,
+    endNamesAlways: spec.endLegendMode === 'always',
   };
 }

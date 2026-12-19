@@ -172,13 +172,13 @@ describe('code views: hjust / vjust', () => {
 });
 
 describe('Format Pane: Horizontal / Vertical justification', () => {
-  it('every layer card offers left, center, right, inward and bottom, middle, top, inward', () => {
+  it('every layer card offers left, center, right, outside, inward and above, bottom, middle, top, below, outside, inward', () => {
     for (let i = 1; i <= 6; i++) {
       const props = capabilities.objects[`layer${i}`].properties;
       expect(props.hjust.type.enumeration.map((e: { value: string }) => e.value))
-        .toEqual(['left', 'center', 'right', 'inward']);
+        .toEqual(['left', 'center', 'right', 'outside', 'inward']);
       expect(props.vjust.type.enumeration.map((e: { value: string }) => e.value))
-        .toEqual(['bottom', 'middle', 'top', 'inward']);
+        .toEqual(['above', 'bottom', 'middle', 'top', 'below', 'outside', 'inward']);
     }
   });
 
@@ -215,7 +215,30 @@ describe('Format Pane: Horizontal / Vertical justification', () => {
       .toEqual(['start', 'end']);
   });
 
-  it('write-back: 0 / 0.5 / 1 / inward become the pane words; 0.2 stays an overlay', () => {
+  // A value label over a column: ggplot2 has no gap of its own (vjust = 0
+  // touches the column); Above is its usual vjust = -0.5, Below 1.5. The
+  // Business charts preset takes half the digit height: -0.51 / 1.54.
+  it('Above / Below: vjust -0.5 / 1.5, a gap of 0.35 em off the column end', () => {
+    const above = renderVisual(update({ vjust: 'above' })).container;
+    expect(Array.from(above.querySelectorAll('.ggpbi-text')).map(t => t.getAttribute('dy')))
+      .toEqual(['-0.35em', '-0.35em']);
+    const below = renderVisual(update({ vjust: 'below' })).container;
+    // Baseline 1.05 em below the point, the digits' top (0.7 em up) 0.35 em below it.
+    expect(below.querySelector('.ggpbi-text')!.getAttribute('dy')).toBe('1.05em');
+  });
+
+  it('Above / Below under the Business charts preset: vjust -0.51 / 1.54, a gap of half the digit height', () => {
+    const business = (vjust: string) => {
+      const u = update({ vjust });
+      return renderVisual({ ...u, objects: { ...u.objects, theme: { preset: 'business' } } }).container;
+    };
+    expect(business('above').querySelector('.ggpbi-text')!.getAttribute('dy')).toBe('-0.357em');
+    expect(business('below').querySelector('.ggpbi-text')!.getAttribute('dy')).toBe('1.078em');
+    // Bottom stays ggplot2's vjust = 0 under every preset: no gap.
+    expect(business('bottom').querySelector('.ggpbi-text')!.getAttribute('dy')).toBe('0em');
+  });
+
+  it('write-back: 0 / 0.5 / 1 / -0.5 / 1.5 / inward become the pane words; 0.2 stays an overlay', () => {
     const base: PlotSpec = {
       data: [{ c: 'AC', r: 'North', v: 1 }],
       aes: { x: 'c', y: 'r', label: 'v' },
@@ -233,6 +256,11 @@ describe('Format Pane: Horizontal / Vertical justification', () => {
     const inward = writeback("ggpbi().aes({ x: 'c', y: 'r', label: 'v' }).geom('text', { hjust: 'inward', vjust: 0.5 })");
     expect(inward.instances.find(i => i.objectName === 'layer1')?.properties)
       .toMatchObject({ hjust: 'inward', vjust: 'middle' });
+    for (const [vjust, word] of [[-0.5, 'above'], [-0.51, 'above'], [1.5, 'below'], [1.54, 'below']] as const) {
+      const outside = writeback(`ggpbi().aes({ x: 'c', y: 'r', label: 'v' }).geom('text', { vjust: ${vjust} })`);
+      expect(outside.instances.find(i => i.objectName === 'layer1')?.properties).toMatchObject({ vjust: word });
+      expect(outside.residual).toBe(false);
+    }
     const between = writeback("ggpbi().aes({ x: 'c', y: 'r', label: 'v' }).geom('text', { hjust: 0.2 })");
     expect(between.residual).toBe(true);
   });

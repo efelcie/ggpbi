@@ -50,6 +50,12 @@
       "description": "Additional tooltip fields"
     },
     {
+      "name": "text",
+      "kind": "Measure",
+      "displayName": "Text fields",
+      "description": "Text for {Field} in the title and in labels: not drawn and not in the tooltip. A measure here is read from the first row, so write it for the whole visual (e.g. CALCULATE(…, ALLSELECTED()))."
+    },
+    {
       "name": "detail",
       "kind": "Grouping",
       "displayName": "Detail",
@@ -196,6 +202,11 @@
               {
                 "bind": {
                   "to": "tooltip"
+                }
+              },
+              {
+                "bind": {
+                  "to": "text"
                 }
               }
             ]
@@ -799,6 +810,13 @@
             ]
           }
         },
+        "endLegend": {
+          "displayName": "Legend at end",
+          "description": "Line and area layers: write the Legend label at the last point instead of in the legend (IBCS: legends of line charts at the line end). With End label the last point reads name and value.",
+          "type": {
+            "bool": true
+          }
+        },
         "filter": {
           "displayName": "Filter rows",
           "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
@@ -846,7 +864,7 @@
         },
         "hjust": {
           "displayName": "Horizontal justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Outside = right of a positive bar, left of a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on bars under Theme preset Business charts), Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
               {
@@ -862,6 +880,10 @@
                 "displayName": "Right (hjust = 1)"
               },
               {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
+              },
+              {
                 "value": "inward",
                 "displayName": "Inward"
               }
@@ -870,9 +892,13 @@
         },
         "vjust": {
           "displayName": "Vertical justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Above = values over a column with a gap, vjust = -0.5 (Theme preset Business charts: -0.51, a gap of half the digit height). Bottom = 0 (the text stands on it, no gap), Middle = 0.5, Top = 1 (the text hangs from it), Below = 1.5 (IBCS: 1.54), under a negative column. Outside = above a positive column, below a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on columns under Theme preset Business charts). Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
+              {
+                "value": "above",
+                "displayName": "Above, with a gap"
+              },
               {
                 "value": "bottom",
                 "displayName": "Bottom (vjust = 0)"
@@ -884,6 +910,14 @@
               {
                 "value": "top",
                 "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "below",
+                "displayName": "Below, with a gap"
+              },
+              {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
               },
               {
                 "value": "inward",
@@ -1495,6 +1529,13 @@
             ]
           }
         },
+        "endLegend": {
+          "displayName": "Legend at end",
+          "description": "Line and area layers: write the Legend label at the last point instead of in the legend (IBCS: legends of line charts at the line end). With End label the last point reads name and value.",
+          "type": {
+            "bool": true
+          }
+        },
         "filter": {
           "displayName": "Filter rows",
           "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
@@ -1542,7 +1583,7 @@
         },
         "hjust": {
           "displayName": "Horizontal justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Outside = right of a positive bar, left of a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on bars under Theme preset Business charts), Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
               {
@@ -1558,6 +1599,10 @@
                 "displayName": "Right (hjust = 1)"
               },
               {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
+              },
+              {
                 "value": "inward",
                 "displayName": "Inward"
               }
@@ -1566,9 +1611,13 @@
         },
         "vjust": {
           "displayName": "Vertical justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Above = values over a column with a gap, vjust = -0.5 (Theme preset Business charts: -0.51, a gap of half the digit height). Bottom = 0 (the text stands on it, no gap), Middle = 0.5, Top = 1 (the text hangs from it), Below = 1.5 (IBCS: 1.54), under a negative column. Outside = above a positive column, below a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on columns under Theme preset Business charts). Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
+              {
+                "value": "above",
+                "displayName": "Above, with a gap"
+              },
               {
                 "value": "bottom",
                 "displayName": "Bottom (vjust = 0)"
@@ -1580,6 +1629,14 @@
               {
                 "value": "top",
                 "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "below",
+                "displayName": "Below, with a gap"
+              },
+              {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
               },
               {
                 "value": "inward",
@@ -2191,6 +2248,13 @@
             ]
           }
         },
+        "endLegend": {
+          "displayName": "Legend at end",
+          "description": "Line and area layers: write the Legend label at the last point instead of in the legend (IBCS: legends of line charts at the line end). With End label the last point reads name and value.",
+          "type": {
+            "bool": true
+          }
+        },
         "filter": {
           "displayName": "Filter rows",
           "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
@@ -2238,7 +2302,7 @@
         },
         "hjust": {
           "displayName": "Horizontal justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Outside = right of a positive bar, left of a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on bars under Theme preset Business charts), Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
               {
@@ -2254,6 +2318,10 @@
                 "displayName": "Right (hjust = 1)"
               },
               {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
+              },
+              {
                 "value": "inward",
                 "displayName": "Inward"
               }
@@ -2262,9 +2330,13 @@
         },
         "vjust": {
           "displayName": "Vertical justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Above = values over a column with a gap, vjust = -0.5 (Theme preset Business charts: -0.51, a gap of half the digit height). Bottom = 0 (the text stands on it, no gap), Middle = 0.5, Top = 1 (the text hangs from it), Below = 1.5 (IBCS: 1.54), under a negative column. Outside = above a positive column, below a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on columns under Theme preset Business charts). Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
+              {
+                "value": "above",
+                "displayName": "Above, with a gap"
+              },
               {
                 "value": "bottom",
                 "displayName": "Bottom (vjust = 0)"
@@ -2276,6 +2348,14 @@
               {
                 "value": "top",
                 "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "below",
+                "displayName": "Below, with a gap"
+              },
+              {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
               },
               {
                 "value": "inward",
@@ -2887,6 +2967,13 @@
             ]
           }
         },
+        "endLegend": {
+          "displayName": "Legend at end",
+          "description": "Line and area layers: write the Legend label at the last point instead of in the legend (IBCS: legends of line charts at the line end). With End label the last point reads name and value.",
+          "type": {
+            "bool": true
+          }
+        },
         "filter": {
           "displayName": "Filter rows",
           "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
@@ -2934,7 +3021,7 @@
         },
         "hjust": {
           "displayName": "Horizontal justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Outside = right of a positive bar, left of a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on bars under Theme preset Business charts), Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
               {
@@ -2950,6 +3037,10 @@
                 "displayName": "Right (hjust = 1)"
               },
               {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
+              },
+              {
                 "value": "inward",
                 "displayName": "Inward"
               }
@@ -2958,9 +3049,13 @@
         },
         "vjust": {
           "displayName": "Vertical justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Above = values over a column with a gap, vjust = -0.5 (Theme preset Business charts: -0.51, a gap of half the digit height). Bottom = 0 (the text stands on it, no gap), Middle = 0.5, Top = 1 (the text hangs from it), Below = 1.5 (IBCS: 1.54), under a negative column. Outside = above a positive column, below a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on columns under Theme preset Business charts). Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
+              {
+                "value": "above",
+                "displayName": "Above, with a gap"
+              },
               {
                 "value": "bottom",
                 "displayName": "Bottom (vjust = 0)"
@@ -2972,6 +3067,14 @@
               {
                 "value": "top",
                 "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "below",
+                "displayName": "Below, with a gap"
+              },
+              {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
               },
               {
                 "value": "inward",
@@ -3583,6 +3686,13 @@
             ]
           }
         },
+        "endLegend": {
+          "displayName": "Legend at end",
+          "description": "Line and area layers: write the Legend label at the last point instead of in the legend (IBCS: legends of line charts at the line end). With End label the last point reads name and value.",
+          "type": {
+            "bool": true
+          }
+        },
         "filter": {
           "displayName": "Filter rows",
           "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
@@ -3630,7 +3740,7 @@
         },
         "hjust": {
           "displayName": "Horizontal justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Outside = right of a positive bar, left of a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on bars under Theme preset Business charts), Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
               {
@@ -3646,6 +3756,10 @@
                 "displayName": "Right (hjust = 1)"
               },
               {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
+              },
+              {
                 "value": "inward",
                 "displayName": "Inward"
               }
@@ -3654,9 +3768,13 @@
         },
         "vjust": {
           "displayName": "Vertical justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Above = values over a column with a gap, vjust = -0.5 (Theme preset Business charts: -0.51, a gap of half the digit height). Bottom = 0 (the text stands on it, no gap), Middle = 0.5, Top = 1 (the text hangs from it), Below = 1.5 (IBCS: 1.54), under a negative column. Outside = above a positive column, below a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on columns under Theme preset Business charts). Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
+              {
+                "value": "above",
+                "displayName": "Above, with a gap"
+              },
               {
                 "value": "bottom",
                 "displayName": "Bottom (vjust = 0)"
@@ -3668,6 +3786,14 @@
               {
                 "value": "top",
                 "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "below",
+                "displayName": "Below, with a gap"
+              },
+              {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
               },
               {
                 "value": "inward",
@@ -4279,6 +4405,13 @@
             ]
           }
         },
+        "endLegend": {
+          "displayName": "Legend at end",
+          "description": "Line and area layers: write the Legend label at the last point instead of in the legend (IBCS: legends of line charts at the line end). With End label the last point reads name and value.",
+          "type": {
+            "bool": true
+          }
+        },
         "filter": {
           "displayName": "Filter rows",
           "description": "Restrict this layer to a subset of rows: Min / Max keep the row with the lowest / highest value on the continuous axis per category, Extremes keeps both (dumbbell ends).",
@@ -4326,7 +4459,7 @@
         },
         "hjust": {
           "displayName": "Horizontal justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(hjust =). Left = 0 (the text starts there), Center = 0.5, Right = 1 (the text ends there: right-aligned numbers, with a nudge into the column), Outside = right of a positive bar, left of a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on bars under Theme preset Business charts), Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
               {
@@ -4342,6 +4475,10 @@
                 "displayName": "Right (hjust = 1)"
               },
               {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
+              },
+              {
                 "value": "inward",
                 "displayName": "Inward"
               }
@@ -4350,9 +4487,13 @@
         },
         "vjust": {
           "displayName": "Vertical justification",
-          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Bottom = 0 (the text stands above it), Middle = 0.5, Top = 1 (the text hangs below it), Inward = \"inward\" (labels turn toward the panel centre).",
+          "description": "Text layers: which point of the label sits on its position, ggplot2 geom_text(vjust =). Above = values over a column with a gap, vjust = -0.5 (Theme preset Business charts: -0.51, a gap of half the digit height). Bottom = 0 (the text stands on it, no gap), Middle = 0.5, Top = 1 (the text hangs from it), Below = 1.5 (IBCS: 1.54), under a negative column. Outside = above a positive column, below a negative one, half the digit height off its end (IBCS UN 2.3; the default of a text layer on columns under Theme preset Business charts). Inward = \"inward\" (labels turn toward the panel centre).",
           "type": {
             "enumeration": [
+              {
+                "value": "above",
+                "displayName": "Above, with a gap"
+              },
               {
                 "value": "bottom",
                 "displayName": "Bottom (vjust = 0)"
@@ -4364,6 +4505,14 @@
               {
                 "value": "top",
                 "displayName": "Top (vjust = 1)"
+              },
+              {
+                "value": "below",
+                "displayName": "Below, with a gap"
+              },
+              {
+                "value": "outside",
+                "displayName": "Outside, with a gap"
               },
               {
                 "value": "inward",
@@ -4594,7 +4743,7 @@
         },
         "dateLabelPosition": {
           "displayName": "Date label position",
-          "description": "Where a time axis puts its labels. On the break: like ggplot2, 2025 under 1 January. Centred on the period: in the middle of the data between two breaks, the way a Power BI hierarchy axis centres its years; a partial first year gets its own label, and tapping a label selects all rows of that period.",
+          "description": "Where a time axis puts its labels. On the break: like ggplot2, 2025 under 1 January. Centred on the period: in the middle of the data between two breaks, the way a Power BI hierarchy axis centres its years; a partial first year gets its own label, and tapping a label selects all rows of that period. Months above: the same, with a line of short month names between the axis and the period labels whenever every month has room for its name; tapping a month name selects that month.",
           "type": {
             "enumeration": [
               {
@@ -4604,6 +4753,10 @@
               {
                 "value": "period",
                 "displayName": "Centred on the period"
+              },
+              {
+                "value": "periodMonths",
+                "displayName": "Centred on the period, months above"
               }
             ]
           }
@@ -5043,6 +5196,13 @@
           "type": {
             "bool": true
           }
+        },
+        "endNamesAlways": {
+          "displayName": "Line-end names always",
+          "description": "Names at the line ends (Name at line end) stay there even when two ends lie too close to tell apart. Off: the chart then shows them in the legend instead.",
+          "type": {
+            "bool": true
+          }
         }
       }
     },
@@ -5448,6 +5608,13 @@
             }
           }
         },
+        "endRoom": {
+          "displayName": "Line-end room",
+          "description": "Room right of the panel for the names at the line ends, in px. 0 = as wide as the widest name. The same on stacked charts keeps their time axes in line.",
+          "type": {
+            "numeric": true
+          }
+        },
         "baseSize": {
           "displayName": "Font size",
           "description": "Base font size in px (ggplot2 base_size); every text size, tick length and margin derives from it. Up to 72 — a page laid out at 3× device pixels needs about 3 × 11 to 3 × 14.",
@@ -5504,9 +5671,37 @@
             "bool": true
           }
         },
+        "axisTextSize": {
+          "displayName": "Axis text size",
+          "description": "Size of the tick labels in px (ggplot2 axis.text = element_text(size =)). 0 = 0.8 × the font size, or what the preset sets.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "axisTextPadding": {
+          "displayName": "Axis text gap",
+          "description": "Gap between the axis (or its tick marks) and the tick labels in px (ggplot2 axis.text = element_text(margin =)). Default 3; under Theme preset Business charts half the digit height of the value font.",
+          "type": {
+            "numeric": true
+          }
+        },
+        "axisGroupLines": {
+          "displayName": "Lines between label groups",
+          "description": "A short line below the x axis before every tick label with a second line (\"Jan\" over \"2026\"): the separator between two years on a month axis. Category axes.",
+          "type": {
+            "bool": true
+          }
+        },
         "title": {
           "displayName": "Title",
           "description": "Title at the top of the chart, ggplot2 labs(title =). A line break starts a new line, **text** is bold (ggtext element_markdown), {Field} takes the first value of a field in the Tooltips well; a line whose field is blank is left out.",
+          "type": {
+            "text": true
+          }
+        },
+        "caption": {
+          "displayName": "Footnote",
+          "description": "Footnote at the bottom of the chart, ggplot2 labs(caption =). A line break starts a new line, a long line wraps, **text** is bold, {Field} takes the first value of a field; a line whose field is blank is left out.",
           "type": {
             "text": true
           }
@@ -5541,6 +5736,13 @@
         "warnAggregated": {
           "displayName": "Warn about aggregated rows",
           "description": "Say so when a row-counting chart (histogram, count bars, boxplot, density, violin) runs on data where no field identifies a row — Power BI may have collapsed duplicates before the visual saw them.",
+          "type": {
+            "bool": true
+          }
+        },
+        "emptyNotice": {
+          "displayName": "Notice when no data",
+          "description": "Show \"No data to display\" when the filters leave no rows. Off = the visual stays blank — for visuals stacked on one spot that take turns, where the notice of the idle one would show through.",
           "type": {
             "bool": true
           }

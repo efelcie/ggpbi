@@ -1,9 +1,9 @@
 # Business charts
 
-A preset for management reports: white, without grid and ticks, the
-values written at the columns. It is based on **ISO 24896, Notation for
-business reporting**; the rules were taken from IBCS® 2.0 (see
-[Sources](#sources-and-wording)).
+A preset for management reports: actual, plan and forecast, variances,
+bridges and tables in one notation, so a reader learns it once. It is
+based on **ISO 24896, Notation for business reporting**; the rules were
+taken from IBCS® 2.0 (see [Sources](#sources-and-wording)).
 
 Before, the default theme:
 
@@ -30,10 +30,7 @@ In Power BI:
    measure in **Label**.
 2. Theme → **Preset** → *Business charts*.
 3. Layer 1 → type *Bar*. Layer 2 → on, type *Text*: it writes the values.
-4. Layer 2 → **Position** *Nudge*, **Nudge Y** about 4 % of the highest
-   value (5 for columns up to 125): the values stand above the columns.
-5. Y Axis → **Show labels** off: the values stand at the columns.
-6. Theme → **Title**: what is measured on the first line, the period and
+4. Theme → **Title**: what is measured on the first line, the period and
    scenario on the next, for example `**Sales** in k`, Enter,
    `Jan..Dec AC`.
 
@@ -50,7 +47,7 @@ ggpbi()
   .data(sales)
   .aes({ x: 'month', y: 'ac', label: 'ac' })
   .geom('col', { color: '#404040', alpha: 1, width: 0.6 })
-  .geom('text', { dy: '-0.5em' })
+  .geom('text', { vjust: 'outside' })
   .scale({ y: { showLabels: false } })
   .theme(themeBusiness())
   .title('**Sales** in k\nJan..Dec AC')
@@ -58,17 +55,24 @@ ggpbi()
   .renderTo(el);
 ```
 
+`themeBusiness()` sets the look only. The rules below that concern
+layers, scales and the legend are set by the preset in Power BI; in code
+you write them, as the example does.
+
 ## What the preset sets
 
-White panel, no grid, no ticks, black ink and a line along the x axis.
-Tick labels and title are as large as the value labels, and the title
-starts at the plot's left edge.
-Everything else you set yourself: value labels, colours, the y axis and
-the legend. The guide shows the [same look in ggplot2](guide.md#built-in-themes).
+**The look**, in Power BI and in code: white panel, no grid, no ticks,
+an x axis line that moves to the zero line once values go below zero,
+short lines between years, and one text size for tick labels, title and
+values.
 
-This is the first version of the preset. Later versions will set more of
-the rules by themselves, so a chart on this preset can change its look
-with an update.
+**The rules**, in Power BI: value labels outside their columns, columns
+two thirds of their category, a value axis from zero without numbers,
+the legend in stacking order, line names at the line end, a space
+between thousands, months over years on a date axis.
+
+Every rule holds until the report sets the property itself. The guide
+lists [each rule with the setting that overrides it](guide.md#power-bi-theme-preset-business-charts-sets-the-rules-until-the-report-does).
 
 ## Recipes
 
@@ -83,7 +87,6 @@ Power BI settings. The data is invented.
 | How one total becomes the next | [Variance waterfall with connectors](gallery.md#variance-waterfall-with-connectors-geom_step) | Crossbars from start to end, a step line between them |
 | A total and its parts | [Stacked columns with labels at the data](gallery.md#stacked-columns-with-labels-at-the-data) | Text layers in the segments, above and beside the columns |
 | Figures and variance bars in one table | [Table with a bar column](gallery.md#table-with-a-bar-column-facets-as-columns) | One facet per table column |
-| Line names instead of a legend | [Direct labels at the line ends](gallery.md#direct-labels-at-the-line-ends-instead-of-a-legend) | **End label** on each line, the name as its **Label template** |
 | Months across a year end | [Year separator and two-line months](gallery.md#year-separator-and-two-line-months) | A line between December and January, the year under January |
 | Two charts with the same unit | [Same scale across charts](gallery.md#same-scale-across-charts-the-big-unit-geom_blank) | A blank layer at the shared maximum |
 
@@ -94,7 +97,9 @@ Power BI settings. The data is invented.
   their scales.
 - **It does not check a report.** Wording, page layout and the choice of
   chart stay with the author.
-- **Not available yet:** difference markers and trend arrows.
+- **Not available yet:** triangles for a third scenario, an axis line in
+  the look of the reference scenario, categories as wide as their period,
+  difference markers and trend arrows, outlier markers.
 
 ## Sources and wording
 
