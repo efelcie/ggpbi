@@ -1,5 +1,34 @@
 # ggpbi Development Log
 
+## 2026-12-19 - v0.15.0
+
+- **Theme preset Business charts writes its values for reading**
+  (theme `groupedLabels`): 1 040 instead of 1040, the report language's
+  decimal mark, at most two decimals. A label template wins: `{label}`
+  keeps a number field that holds years at 2024. Under every preset a
+  label no longer shows binary noise (0.30000000000000004).
+- **Values stay at their column**: an outside label moves past a
+  neighbouring column by one line at most; a value that is still covered
+  is left out. Before, wide values floated far above low columns.
+- **Zero line of the Business charts preset**: with only negative values
+  the line is at zero with the names above it; bars have an upright line
+  at zero instead of one under the panel; with columns on both sides of
+  zero at one category the names go below the panel; a year that would
+  lie on a negative column goes below the panel.
+- **Stacked values stand in the middle of their segments** under Theme
+  preset Business charts, as documented, until the report sets the
+  position.
+- **Long text is no longer cut off**: titles wrap at spaces, category
+  names left of the panel wrap (then end in "…" with the full name as
+  tooltip), and the outer names under the panel move in.
+- **Axis labels no longer pile up after a page change**: Power BI can draw
+  a chart while its page is still hidden. The labels have no measurable
+  size then, and the axis kept them all; now it works with estimated
+  widths, so a static SVG export thins them out too.
+- **Demo page *Showcase: Line Names, Footnote & Text Fields***: line names
+  at the line end, title and footnote from text fields, and the thousands
+  separator in a Power BI report.
+
 ## 2026-12-19 - v0.14.0
 
 - **Theme preset Business charts: value axis without numbers, always** (Power BI):

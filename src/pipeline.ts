@@ -27,6 +27,9 @@ import { estimateLegendWidth, keyShapeOf, legendRowsHeight, legendGridOf, resolv
 import { GEOM_DEFAULT_COLOR } from './geoms/util';
 import { extendedBreaks, formatBreaksAs } from './breaks';
 import { formatDates } from './format';
+import { plainLabel, writeValueLabels } from './value-labels';
+import { columnReach, keepRoomAboveZero, namesBelowPanel, pointsDown } from './zero-axis';
+import { textWidthPx } from './text-width';
 import { describePlot, hasHiddenTransform, fieldLabelsFor, type LayerDescription } from './describe';
 import { shouldWarnAggregated, AGGREGATION_NOTE } from './row-identity';
 import { facetDims, parseRowAxes } from './facet-layout';
@@ -158,6 +161,8 @@ export interface BuiltPlot {
   subtitleText?: string;
   /** Title lines with `{Field}` filled in; undefined without a title. */
   titleLines?: string[];
+  /** The title as drawn: its lines wrapped to the plot, each as plain and bold runs. */
+  titleRuns?: TextRun[][];
   /** Footnote lines, `{Field}` filled in and wrapped to the plot width. */
   captionLines?: string[];
   /** Generated ggpbi code for the debug view; undefined when off. */
@@ -1310,7 +1315,7 @@ export function bandTextPaddingOuter(
 function textLabelOf(geom: TextGeomConfig, p: BoundPoint, fmt?: PlotSpec['format']): string {
   const pp = p as PositionedPoint;
   const raw = pp._stackAxis ? { ...p, [pp._stackAxis]: pp._value } : p;
-  return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw, fmt) : String(raw.label ?? raw.y ?? '');
+  return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw, fmt) : plainLabel(raw.label ?? raw.y);
 }
 
 /**
@@ -1479,6 +1484,27 @@ function widenDomain(scale: GgpbiScale, extent: [number, number] | undefined): v
 /**
  * Train scales from data and spec. Pure (creates new scale objects).
  */
+/**
+ * Category names above the zero line, over columns that all point down,
+ * need a line of text between the panel's top and zero.
+ */
+export function roomForNamesAbove(
+  yScale: GgpbiScale,
+  yType: ScaleType,
+  geoms: GeomConfig[],
+  layerBindings: BoundPoint[][],
+  spec: PlotSpec,
+  theme: ResolvedTheme,
+): void {
+  const xCfg = parseScaleConfig(spec.scales?.x);
+  if (yType !== 'linear' || !theme.axisLineX || !theme.axisLineAtZero) return;
+  if (xCfg.position === 'top' || xCfg.showLabels === false) return;
+  const reach = columnReach(geoms, layerBindings);
+  if (namesBelowPanel(reach) || ![...reach.values()].some(pointsDown)) return;
+  keepRoomAboveZero(yScale as never,
+    (xTickLabelLineCount(spec) * TICK_LINE_HEIGHT) * theme.axisTextSize + 2 * theme.axisTextPadding);
+}
+
 export function trainScales(
   spec: PlotSpec,
   data: DataPoint[],
@@ -1563,6 +1589,7 @@ export function trainScales(
     isFixedExpand(xCfg.expand) ? data.map(d => d[spec.aes.x!]) : undefined, onZero.x);
   applyExpandAndLimits(yScale, yType, yCfg, sides(yScale, 'y', yType, innerHeight, geomPad.y),
     undefined, undefined, onZero.y);
+  roomForNamesAbove(yScale, yType, geoms, layerBindings, spec, theme);
   // A category x axis keeps labels that reach past its outer bands (series
   // names beside the last column) inside, by widening its outer padding.
   if (xBandOpts && !isFixedExpand(xCfg.expand)) {
@@ -2156,6 +2183,51 @@ export function resolveTitleLines(
   return lines.length > 0 ? lines : undefined;
 }
 
+/** A piece of a title line in one weight. */
+export interface TextRun { text: string; bold: boolean }
+
+/**
+ * The title as drawn: every line as runs of plain and bold text, wrapped
+ * at spaces to `width` px, so nothing is cut off. With `measuresBold` the
+ * line that says what is measured writes its measures bold (IBCS UN 2.2):
+ * of three lines (who / what / when) the second, else the first.
+ */
+export function wrapTitle(lines: string[], width: number, fontSize: number, measuresBold = false): TextRun[][] {
+  const whatLine = lines.length >= 3 ? 1 : 0;
+  return lines.flatMap((line, i) =>
+    wrapRuns(measuresBold && i === whatLine ? measureRuns(line) : titleRuns(line), width, fontSize));
+}
+
+function wrapRuns(runs: TextRun[], width: number, fontSize: number): TextRun[][] {
+  const widthOf = (rs: TextRun[]) => rs.reduce((w, r) => w + textWidthPx(r.text, fontSize, r.bold), 0);
+  if (widthOf(runs) <= width) return [runs];
+  const out: TextRun[][] = [];
+  let cur: TextRun[] = [];
+  const trimEnd = (rs: TextRun[]): TextRun[] => {
+    const last = rs[rs.length - 1];
+    return (last ? [...rs.slice(0, -1), { ...last, text: last.text.trimEnd() }] : rs).filter(r => r.text !== '');
+  };
+  // Words keep the pieces of both weights they are made of ("**Sales**,").
+  const words: TextRun[][] = [[]];
+  for (const run of runs) {
+    for (const piece of run.text.split(/( +)/)) {
+      if (piece === '') continue;
+      words[words.length - 1].push({ text: piece, bold: run.bold });
+      if (piece.trim() === '') words.push([]);
+    }
+  }
+  for (const word of words) {
+    if (cur.length > 0 && widthOf([...cur, ...trimEnd(word)]) > width) { out.push(trimEnd(cur)); cur = []; }
+    for (const piece of word) {
+      const last = cur[cur.length - 1];
+      if (last && last.bold === piece.bold) last.text += piece.text;
+      else cur.push({ ...piece });
+    }
+  }
+  if (cur.length > 0) out.push(trimEnd(cur));
+  return out.filter(l => l.length > 0);
+}
+
 /**
  * A title line as runs of plain and bold text: `**Sales** in mEUR`, the
  * markdown ggtext's `element_markdown()` reads. An unclosed `**` stays as
@@ -2508,9 +2580,21 @@ export function buildPlot(
     Math.max(40, (spec.width ?? 600) - captionMargin.left - captionMargin.right), theme.plotCaptionSize, spec.dataFieldNames);
   const endNames = layerEndNames(spec, statData);
   const fixedEndRoom = (theme.config.endRoom ?? 0) > 0;
-  const layout = computeLayout(spec, theme, legend.width, externalMargin, !!subtitleText, legend.height,
-    titleLines?.length ?? 0, captionLines?.length ?? 0, endLegendRoom(spec, endNames, theme),
+  const layoutFor = (titleLineCount: number): PlotLayout => computeLayout(
+    spec, theme, legend.width, externalMargin, !!subtitleText, legend.height,
+    titleLineCount, captionLines?.length ?? 0, endLegendRoom(spec, endNames, theme),
     fixedEndRoom && !endNames.some(Boolean));
+  // The title wraps to the room right of where it starts; only then is
+  // its height known.
+  let layout = layoutFor(titleLines?.length ?? 0);
+  let titleRunLines: TextRun[][] | undefined;
+  if (titleLines) {
+    const plotWidth = spec.width ?? 600;
+    const start = theme.config.titlePosition === 'plot' ? (layout.titleTop ?? 0) : layout.margin.left;
+    titleRunLines = wrapTitle(titleLines, Math.max(40, plotWidth - start - captionMargin.right),
+      theme.plotTitleSize, theme.config.titleMeasuresBold === true);
+    if (titleRunLines.length !== titleLines.length) layout = layoutFor(titleRunLines.length);
+  }
 
   // 6. Bind data to aesthetics per layer
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);
@@ -2524,7 +2608,12 @@ export function buildPlot(
 
   // 8.5 gghighlight: unhighlighted marks draw first (underneath) and, in
   // row mode, carry a synthetic colour key the wrapped scale maps to grey.
-  const finalBindings = applyHighlightToBindings(positionedBindings, spec);
+  const highlighted = applyHighlightToBindings(positionedBindings, spec);
+
+  // 8.6 Numbers at the marks written for reading (theme groupedLabels).
+  const finalBindings = theme.groupedLabels
+    ? writeValueLabels([highlighted], spec.layers.map(l => l.geom), spec.format)[0]
+    : highlighted;
 
   // 9. Train scales (also computes geom padding internally)
   const scales = trainScales(
@@ -2579,6 +2668,7 @@ export function buildPlot(
     layers: builtLayers,
     subtitleText,
     titleLines,
+    titleRuns: titleRunLines,
     captionLines,
     codeText,
     scales,

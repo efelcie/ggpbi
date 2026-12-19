@@ -15,7 +15,10 @@ import { bandOffset, END_LABEL_GAP, GEOM_DEFAULT_COLOR, markColour, TICK_LINE_HE
 import { renderLabelTemplate } from './geoms/text';
 import { CROSS_HIGHLIGHT_SHARE_CLASS, type PanelSharedState, type SceneNode, type ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
-import { makeWay, obstaclesOf, type Obstacle } from './label-avoid';
+import { placeOutsideLabels, obstaclesOf } from './label-avoid';
+import { categoryKey, columnReach, namesBelowPanel, pointsDown, type Reach } from './zero-axis';
+import { textWidthPx } from './text-width';
+import { labelBoxes } from './label-box';
 import { nudgeOffsetPx, layerNudge } from './position';
 import type { LabelFormat, PatternType } from './types';
 import { extendedBreaks, formatBreaksAs, minorBreaks } from './breaks';
@@ -204,7 +207,8 @@ export function zeroInside(scale: any): number | undefined {
   if (typeof a !== 'number' || typeof b !== 'number') return undefined;
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
-  if (!(lo < 0 && hi > 0)) return undefined;
+  // Zero at the top edge counts: columns that all point down hang from it.
+  if (!(lo < 0 && hi >= 0)) return undefined;
   const px = scale(0);
   return Number.isFinite(px) ? px : undefined;
 }
@@ -265,11 +269,13 @@ function ggBreaks(
 /** Hide overlapping axis labels using priority-based visibility. */
 function applyOverlapCheck(
   axisGroup: d3.Selection<SVGGElement, unknown, null, undefined>,
-  direction: 'x' | 'y'
+  direction: 'x' | 'y',
+  fontSize: number,
 ): void {
   const texts = axisGroup.selectAll<SVGTextElement, unknown>('text');
   const nodes = texts.nodes();
-  if (nodes.length <= 1) return;
+  const axis = axisGroup.node();
+  if (nodes.length <= 1 || !axis) return;
 
   const priority = axisLabelPriority(nodes.length);
   // Each kept label's span along the axis and across it: labels on
@@ -277,17 +283,14 @@ function applyOverlapCheck(
   const occupied: Array<[number, number, number, number]> = [];
 
   nodes.forEach(n => (n.style.display = ''));
+  const boxes = labelBoxes(nodes, axis, fontSize);
 
   for (const idx of priority) {
     const node = nodes[idx];
     if (!node) continue;
 
-    if (typeof (node as any).getBoundingClientRect !== 'function') continue;
-    const rect = (node as any as SVGGraphicsElement).getBoundingClientRect();
-
-    // No layout information (SSR/jsdom render): every rect is 0×0 at the
-    // origin, which would falsely mark all labels as overlapping. Keep them.
-    if (rect.width === 0 && rect.height === 0) continue;
+    const rect = boxes[idx];
+    if (!rect) continue;
 
     let lo: number, hi: number, cLo: number, cHi: number;
     if (direction === 'x') {
@@ -869,6 +872,10 @@ export interface PanelInput {
    * a name stands right of its last point, outside the panel.
    */
   endRoom?: number;
+  /** Width left of the panel for the y tick labels; longer category names wrap. */
+  yLabelRoom?: number;
+  /** Left and right edge the x tick labels must stay within, from the panel's left. */
+  xLabelBounds?: [number, number];
   /** Clip-path suffix for unique IDs. */
   clipSuffix?: string;
   /** Tick label format for the x axis (continuous scales only). */
@@ -1074,6 +1081,20 @@ export function renderPanel(ctx: PanelInput): void {
         .style('stroke-width', `${Math.max(1, theme.baseLineSize * 2)}px`);
     }
   }
+  // Bars (categories down y, values along x): the category axis is the
+  // upright line at zero, so the line under the panel goes.
+  if (theme.axisLineX && theme.axisLineAtZero) {
+    const zeroX = barsZeroX(ctx);
+    if (zeroX !== undefined) {
+      xAxisGroup.select('.domain').style('display', 'none');
+      panelG.append('line')
+        .attr('class', 'ggpbi-axis-y-zero')
+        .attr('x1', zeroX).attr('x2', zeroX)
+        .attr('y1', 0).attr('y2', innerHeight)
+        .style('stroke', theme.ink)
+        .style('stroke-width', `${Math.max(1, theme.baseLineSize * 2)}px`);
+    }
+  }
   // Labels off: the period labels and their group lines go with the tick labels.
   if (ctx.xShowLabels === false) xAxisGroup.selectAll('.tick text, .ggpbi-period-label, .ggpbi-axis-group-line').remove();
 
@@ -1102,15 +1123,18 @@ export function renderPanel(ctx: PanelInput): void {
   if (theme.axisGroupLines && ctx.showXAxis !== false && ctx.xShowLabels !== false) {
     drawGroupLines(xAxisGroup, xScale, theme, xTop);
   }
+  fitCategoryNames(yAxisGroup, ctx, theme);
   // A tick label with a line break ("Jan\n2026") draws as stacked lines.
   breakTickLines(xAxisGroup, xTop ? 'top' : 'bottom');
   if (zeroAxisY !== undefined) labelsAtZero(xAxisGroup, zeroAxisY, ctx, theme);
   breakTickLines(yAxisGroup, 'side');
 
+  if (isBandX && theme.axisTextOverlap !== 'rotate') keepNamesInside(xAxisGroup, ctx, theme);
+
   // Label overlap handling (ggplot2 strategy)
   if (theme.axisTextOverlap === 'hide') {
-    applyOverlapCheck(xAxisGroup, 'x');
-    applyOverlapCheck(yAxisGroup, 'y');
+    applyOverlapCheck(xAxisGroup, 'x', theme.axisTextSize);
+    applyOverlapCheck(yAxisGroup, 'y', theme.axisTextSize);
   } else if (theme.axisTextOverlap === 'rotate') {
     // Rotated labels run away from the panel: down-left under it, up-right
     // above a top axis.
@@ -1241,16 +1265,7 @@ function makeWayForOutsideLabels(
   for (const layer of outsideLayers) {
     const others = built.filter(b => b.li !== layer.li).flatMap(b => obstaclesBy.get(b.li) ?? []);
     const vertical = (layer.geom as { vjust?: unknown }).vjust === 'outside';
-    const placed: Obstacle[] = [];
-    for (const node of layer.nodes) {
-      if (node.type !== 'text' || !node.text) continue;
-      const d = (node.data ?? {}) as { x?: unknown; y?: unknown };
-      const v = vertical ? d.y : d.x;
-      const negative = typeof v === 'number' && v < 0;
-      const dir = vertical ? (negative ? 'down' : 'up') : (negative ? 'left' : 'right');
-      const box = makeWay(node, dir, [...others, ...placed], bounds, layer.nudge);
-      placed.push({ kind: 'box', box });
-    }
+    layer.nodes = placeOutsideLabels(layer.nodes, vertical, others, bounds, layer.nudge);
     // Moved labels are what later layers see.
     obstaclesBy.set(layer.li, obstaclesOf(layer.nodes, layer.nudge));
   }
@@ -1305,31 +1320,21 @@ function labelsAtZero(
   ctx: PanelInput,
   theme: PanelInput['theme'],
 ): void {
+  const reach = columnReach(ctx.geoms, ctx.layerData);
+  // Columns on both sides of zero at one category: no free spot at the
+  // line, the names stay below the panel.
+  if (namesBelowPanel(reach)) return;
   axis.attr('transform', `translate(0,${zeroY})`);
-  const keyOf = (v: unknown) => (v instanceof Date ? `d${v.getTime()}` : String(v));
-  // The furthest a column reaches up and down at each category.
-  const reach = new Map<string, [number, number]>();
-  ctx.geoms.forEach((geom, li) => {
-    if (geom.type !== 'bar' && geom.type !== 'col') return;
-    for (const p of (ctx.layerData[li] ?? []) as Array<BoundPoint & { _v0?: number; _v1?: number }>) {
-      const k = keyOf(p.x);
-      const r = reach.get(k) ?? [0, 0];
-      for (const v of [p.y, p._v0, p._v1]) {
-        if (typeof v === 'number' && Number.isFinite(v)) { r[0] = Math.min(r[0], v); r[1] = Math.max(r[1], v); }
-      }
-      reach.set(k, r);
-    }
-  });
   const fs = theme.axisTextSize;
   const pad = theme.axisTextPadding;
-  const pointsDown = (r: [number, number] | undefined) => r !== undefined && r[0] < 0 && r[1] <= 0;
+  yearsBelowPanel(axis, zeroY, reach, ctx, fs);
   // Month names over period labels (periodMonths): one per month, the
   // columns of that month decide; the year row stays below the axis.
   axis.selectAll<SVGTextElement, unknown>('.ggpbi-period-month').each(function () {
     const el = d3.select(this);
     const start = Number(el.attr('data-period-start'));
     const end = Number(el.attr('data-period-end'));
-    let r: [number, number] | undefined;
+    let r: Reach | undefined;
     for (const [k, v] of reach) {
       const t = Number(k.slice(1));
       if (k[0] !== 'd' || !(t >= start && t < end)) continue;
@@ -1341,7 +1346,7 @@ function labelsAtZero(
       .attr('transform', `translate(0,${-(pad + lastBaseline)})`);
   });
   axis.selectAll<SVGGElement, unknown>('.tick').each(function (d) {
-    if (!pointsDown(reach.get(keyOf(d)))) return;
+    if (!pointsDown(reach.get(categoryKey(d)))) return;
     const text = d3.select(this).select<SVGTextElement>('text');
     if (text.empty()) return;
     const lines = Math.max(1, text.selectAll('tspan').size());
@@ -1366,6 +1371,7 @@ function breakTickLines(axis: d3.Selection<SVGGElement, unknown, null, undefined
     if (!text.includes('\n')) return;
     const lines = text.split('\n');
     const el = d3.select(this);
+    if (el.attr('data-level') === null) el.attr('data-level', text);
     const x = el.attr('x') ?? '0';
     const first = side === 'bottom' ? 0.71
       : side === 'top' ? -(lines.length - 1) * TICK_LINE_HEIGHT
@@ -1377,5 +1383,117 @@ function breakTickLines(axis: d3.Selection<SVGGElement, unknown, null, undefined
         .attr('dy', `${i === 0 ? first : TICK_LINE_HEIGHT}em`)
         .text(line);
     });
+  });
+}
+
+/**
+ * Years at the zero line would lie on a column that points down: then the
+ * year row goes below the panel, and the lines between the years with it.
+ */
+function yearsBelowPanel(
+  axis: d3.Selection<SVGGElement, unknown, null, undefined>,
+  zeroY: number,
+  reach: Map<string, Reach>,
+  ctx: PanelInput,
+  fontSize: number,
+): void {
+  const years = axis.selectAll<SVGTextElement, unknown>('.ggpbi-period-label:not(.ggpbi-period-month)');
+  const at = [...reach]
+    .filter(([k]) => k[0] === 'd')
+    .map(([k, r]) => ({ px: Number(ctx.xScale(new Date(Number(k.slice(1))))), down: r[0] < 0 }))
+    .filter(c => Number.isFinite(c.px))
+    .sort((a, b) => a.px - b.px);
+  let step = Infinity;
+  for (let i = 1; i < at.length; i++) if (at[i].px > at[i - 1].px) step = Math.min(step, at[i].px - at[i - 1].px);
+  const half = Number.isFinite(step) ? step / 2 : 0;
+  const covered = years.nodes().some(el => {
+    const w = textWidthPx(el.textContent ?? '', fontSize);
+    const x = Number(el.getAttribute('x'));
+    const x0 = el.getAttribute('text-anchor') === 'start' ? x : x - w / 2;
+    return at.some(c => c.down && c.px + half > x0 && c.px - half < x0 + w);
+  });
+  if (!covered) return;
+  // The month names stay at the line, so the years take the first row.
+  const month = axis.select<SVGTextElement>('.ggpbi-period-month');
+  const firstRow = month.empty() ? undefined : Number(month.attr('y'));
+  years.each(function () {
+    const shift = ctx.innerHeight - zeroY - (firstRow === undefined ? 0 : Number(this.getAttribute('y')) - firstRow);
+    d3.select(this).attr('transform', `translate(0,${shift})`);
+  });
+  axis.selectAll('.ggpbi-axis-group-line').attr('y2', ctx.innerHeight - zeroY + TICK_LINE_HEIGHT * fontSize);
+}
+
+/** Where bars (values along x) have their zero line; undefined without bars or zero. */
+function barsZeroX(ctx: PanelInput): number | undefined {
+  if (typeof ctx.yScale?.bandwidth !== 'function' || typeof ctx.xScale?.bandwidth === 'function') return undefined;
+  const hasBars = ctx.geoms.some((g, i) => (g.type === 'bar' || g.type === 'col') && (ctx.layerData[i]?.length ?? 0) > 0);
+  if (!hasBars) return undefined;
+  const [a, b] = ctx.xScale.domain() as unknown[];
+  if (typeof a !== 'number' || typeof b !== 'number' || Math.min(a, b) > 0 || Math.max(a, b) < 0) return undefined;
+  const px = ctx.xScale(0);
+  return Number.isFinite(px) ? px : undefined;
+}
+
+/**
+ * Category names wider than the room left of the panel wrap at spaces, as
+ * many lines as their band holds; what still does not fit ends in "…", with
+ * the full name as tooltip. `data-level` keeps the name for clicks.
+ */
+function fitCategoryNames(
+  axis: d3.Selection<SVGGElement, unknown, null, undefined>,
+  ctx: PanelInput,
+  theme: ResolvedTheme,
+): void {
+  const room = ctx.yLabelRoom;
+  if (room === undefined || !(room > 0) || typeof ctx.yScale?.bandwidth !== 'function') return;
+  const fs = theme.axisTextSize;
+  const maxLines = Math.max(1, Math.floor(Number(ctx.yScale.step?.() ?? ctx.yScale.bandwidth()) / (TICK_LINE_HEIGHT * fs)));
+  const fits = (t: string) => textWidthPx(t, fs) <= room;
+  axis.selectAll<SVGGElement, unknown>('.tick').each(function () {
+    const text = d3.select(this).select<SVGTextElement>('text');
+    const name = text.empty() ? '' : text.text();
+    if (name.split('\n').every(fits)) return;
+    const lines: string[] = [];
+    for (const part of name.split('\n')) {
+      let cur = '';
+      for (const word of part.split(/ +/)) {
+        const next = cur ? `${cur} ${word}` : word;
+        if (cur && !fits(next)) { lines.push(cur); cur = word; } else cur = next;
+      }
+      lines.push(cur);
+    }
+    const shown = lines.length > maxLines
+      ? [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(' ')]
+      : lines;
+    const cut = shown.map(line => {
+      if (fits(line)) return line;
+      let n = line.length;
+      while (n > 1 && !fits(`${line.slice(0, n)}…`)) n--;
+      return `${line.slice(0, n).trimEnd()}…`;
+    });
+    text.text(cut.join('\n')).attr('data-level', name);
+    if (cut.some((l, i) => l !== shown[i])) d3.select(this).append('title').text(name);
+  });
+}
+
+/** The outer category names under the panel move in where they would leave the chart. */
+function keepNamesInside(
+  axis: d3.Selection<SVGGElement, unknown, null, undefined>,
+  ctx: PanelInput,
+  theme: ResolvedTheme,
+): void {
+  const bounds = ctx.xLabelBounds;
+  if (!bounds) return;
+  axis.selectAll<SVGGElement, unknown>('.tick').each(function (d) {
+    const text = d3.select(this).select<SVGTextElement>('text');
+    if (text.empty()) return;
+    const spans = text.selectAll<SVGTSpanElement, unknown>('tspan');
+    const lines = spans.empty() ? [text.text()] : spans.nodes().map(n => n.textContent ?? '');
+    const half = Math.max(...lines.map(l => textWidthPx(l, theme.axisTextSize))) / 2;
+    const px = Number(ctx.xScale(d)) + bandOffset(ctx.xScale);
+    // 2 px of air: the width is an estimate.
+    const dx = Math.max(0, bounds[0] + 2 - (px - half)) - Math.max(0, px + half - (bounds[1] - 2));
+    if (!Number.isFinite(dx) || dx === 0 || 2 * half > bounds[1] - bounds[0]) return;
+    if (spans.empty()) text.attr('dx', dx); else spans.attr('dx', dx);
   });
 }

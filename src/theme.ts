@@ -122,6 +122,15 @@ export interface ThemeConfig {
   axisLineAtZero?: boolean;
 
   /**
+   * Numbers in text layers without a `labelTemplate` written for reading:
+   * thousands grouped (`.format({ bigMark })`, else the locale's mark), the
+   * locale's decimal mark, at most two decimals, the same number for the
+   * whole layer (`scales::label_comma()`). Default false, as ggplot2's
+   * `geom_text()`; the Business charts preset sets it.
+   */
+  groupedLabels?: boolean;
+
+  /**
    * Plot title size in px (ggplot2 `plot.title = element_text(size =)`).
    * Default: 1.2 × `baseSize`, as `rel(1.2)` in theme_grey().
    */
@@ -173,6 +182,7 @@ export interface ResolvedTheme {
   axisTextPadding: number;   // gap between axis / ticks and tick labels
   axisGroupLines: boolean;   // separator before a two-line tick label
   axisLineAtZero: boolean;   // x axis line on y = 0 (IBCS)
+  groupedLabels: boolean;    // numbers in text layers grouped
   axisTitleMargin: number;   // halfLine / 2
 
   // Margins (chart-level)
@@ -304,6 +314,7 @@ export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
     axisTextPadding: Math.max(0, c.axisTextPadding ?? DEFAULT_AXIS_TEXT_PADDING),
     axisGroupLines: c.axisGroupLines === true,
     axisLineAtZero: c.axisLineAtZero === true,
+    groupedLabels: c.groupedLabels === true,
     axisTitleMargin: halfLine / 2,
 
     margin,
@@ -456,6 +467,8 @@ export function themeBusiness(baseSize = 11): Partial<ThemeConfig> {
     axisLineX: true,
     // The category axis is the zero line (EX 1.1-2).
     axisLineAtZero: true,
+    // 1 040, not 1040 or 1039.9999999999998 (SI 5.2).
+    groupedLabels: true,
     // A short line between the years of a month axis (UN 3.3).
     axisGroupLines: true,
     // The tick labels half the digit height of the value font off the

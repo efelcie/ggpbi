@@ -64,9 +64,11 @@ you write them, as the example does.
 **The look**, in Power BI and in code: white panel, no grid, no ticks,
 an x axis line that moves to the zero line once values go below zero,
 short lines between years, and one text size for tick labels, title and
-values.
+values. On bars the line stands upright at zero. Values are written as
+1 040 or 12.5, not 1040 or 12.499999999.
 
-**The rules**, in Power BI: value labels outside their columns, columns
+**The rules**, in Power BI: value labels outside their columns and in the
+middle of stacked segments, columns
 two thirds of their category, a value axis from zero without numbers,
 the legend in stacking order, line names at the line end, a space
 between thousands, months over years on a date axis.

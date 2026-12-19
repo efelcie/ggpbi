@@ -8,8 +8,13 @@
  * direction, away from its column, until it is clear. It never moves
  * into its own column and never out of the panel: with no free spot it
  * stays where it was.
+ *
+ * A neighbour is different: past a taller column next door the value would
+ * stand over the wrong place. It moves by one line at most; a value that
+ * is still covered then is left out, like ggplot2's `check_overlap`.
  */
 import type { SceneNode, TextNode } from './scene-types';
+import { textWidthPx } from './text-width';
 
 export interface Box { x0: number; x1: number; y0: number; y1: number }
 export type Obstacle =
@@ -25,10 +30,12 @@ const emOf = (dy: string | undefined): number => {
 };
 
 /** The box a text node covers, estimated as the text layer does. */
-export function textBox(node: TextNode, offset = { x: 0, y: 0 }): Box {
+export function textBox(node: TextNode, offset = { x: 0, y: 0 }, tight = false): Box {
   const fs = node.fontSize ?? 12;
   const lines = String(node.text ?? '').split('\n');
-  const w = Math.max(...lines.map(l => l.length)) * fs * GLYPH_EM;
+  const w = tight
+    ? Math.max(...lines.map(l => textWidthPx(l, fs)))
+    : Math.max(...lines.map(l => l.length)) * fs * GLYPH_EM;
   const ax = node.x + (node.dx ?? 0) + offset.x;
   const x0 = node.textAnchor === 'start' ? ax : node.textAnchor === 'end' ? ax - w : ax - w / 2;
   const baseline = node.y + emOf(node.dy) * fs + offset.y;
@@ -132,11 +139,13 @@ export function makeWay(
   obstacles: readonly Obstacle[],
   bounds: Box,
   offset = { x: 0, y: 0 },
+  /** The furthest it may move, in px, and its box by glyph widths. */
+  within?: number,
 ): Box {
-  const box = textBox(node, offset);
+  const box = textBox(node, offset, within !== undefined);
   if (!hits(box, obstacles)) return box;
   const [sx, sy] = dir === 'up' ? [0, -1] : dir === 'down' ? [0, 1] : dir === 'left' ? [-1, 0] : [1, 0];
-  const limit = Math.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+  const limit = within ?? Math.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
   for (let k = 1; k <= limit; k++) {
     const b = { x0: box.x0 + sx * k, x1: box.x1 + sx * k, y0: box.y0 + sy * k, y1: box.y1 + sy * k };
     if (b.x0 < bounds.x0 || b.x1 > bounds.x1 || b.y0 < bounds.y0 || b.y1 > bounds.y1) break;
@@ -147,4 +156,51 @@ export function makeWay(
     }
   }
   return box;
+}
+
+/** Does the mark stand at the label's own position (its column, a line through it)? */
+function isOwn(o: Obstacle, at: number, vertical: boolean): boolean {
+  const [a, b] = o.kind === 'box'
+    ? (vertical ? [o.box.x0, o.box.x1] : [o.box.y0, o.box.y1])
+    : (vertical ? [o.x1, o.x2] : [o.y1, o.y2]);
+  return Math.min(a, b) <= at && at <= Math.max(a, b);
+}
+
+/**
+ * Places the outside labels of one layer: clear of the marks at their own
+ * position as far as it takes, clear of neighbours and of each other by one
+ * line at most. Returns the nodes to draw, without the labels that found no
+ * free spot.
+ */
+export function placeOutsideLabels(
+  nodes: SceneNode[],
+  /** Above / below columns; false: beside bars. */
+  vertical: boolean,
+  others: readonly Obstacle[],
+  bounds: Box,
+  offset = { x: 0, y: 0 },
+): SceneNode[] {
+  const placed: Obstacle[] = [];
+  let left = 0;
+  const kept = nodes.filter(node => {
+    if (node.type !== 'text' || !node.text) return true;
+    const d = (node.data ?? {}) as { x?: unknown; y?: unknown };
+    const v = vertical ? d.y : d.x;
+    const negative = typeof v === 'number' && v < 0;
+    const dir = vertical ? (negative ? 'down' : 'up') : (negative ? 'left' : 'right');
+    const at = vertical ? node.x + offset.x : node.y + offset.y;
+    const own = others.filter(o => isOwn(o, at, vertical));
+    const near: Obstacle[] = [...others.filter(o => !own.includes(o)), ...placed];
+    makeWay(node, dir, own, bounds, offset);
+    // Moving on past a neighbour must not run into an own mark again.
+    if (hits(textBox(node, offset, true), near)) {
+      makeWay(node, dir, [...own, ...near], bounds, offset, node.fontSize ?? 12);
+    }
+    const box = textBox(node, offset, true);
+    if (hits(box, near)) { left++; return false; }
+    placed.push({ kind: 'box', box });
+    return true;
+  });
+  if (left > 0) console.warn(`ggpbi: ${left} value labels left out (no room beside their neighbours). Enlarge the visual or shorten the numbers.`);
+  return kept;
 }
