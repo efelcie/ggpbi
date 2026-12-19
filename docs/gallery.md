@@ -17,12 +17,13 @@ twelve invented months, `salesScenarios`, the same months by scenario
 (actual, plan, forecast), `bridge`, an invented profit bridge, `units`,
 two invented business units, and `regions`, five invented regions (with
 `regionTable`, the same figures as a long table with a bar column), and
-`revenueMix`, invented revenue by year and product line, for the
+`revenueMix`, invented revenue by year and product line, and
+`rolling`, an invented rolling year across a year end, for the
 business-chart samples):
 
 ```js
 import { ggpbi, themeDark, themeMinimal, themeBusiness } from 'ggpbi';
-import { mtcars, iris, toothGrowth, economics, sales, bridge, salesScenarios, units, regions, regionTable, revenueMix } from './gallery/data';
+import { mtcars, iris, toothGrowth, economics, sales, bridge, salesScenarios, units, regions, regionTable, revenueMix, rolling } from './gallery/data';
 ```
 
 See the [guide](guide.md) for the full API.
@@ -46,6 +47,7 @@ See the [guide](guide.md) for the full API.
 - [Grouped bars (position dodge)](#grouped-bars-position-dodge)
 - [Variance coloured by sign (scale_fill_manual)](#variance-coloured-by-sign-scalefillmanual)
 - [Waterfall from ymin/ymax (geom_crossbar)](#waterfall-from-yminymax-geomcrossbar)
+- [Variance waterfall with connectors (geom_step)](#variance-waterfall-with-connectors-geomstep)
 - [Same scale across charts: the big unit (geom_blank)](#same-scale-across-charts-the-big-unit-geomblank)
 - [Same scale across charts: the small unit (geom_blank)](#same-scale-across-charts-the-small-unit-geomblank)
 - [Horizontal bar chart (coord_flip)](#horizontal-bar-chart-coordflip)
@@ -66,6 +68,7 @@ See the [guide](guide.md) for the full API.
 - [The same columns in the default theme](#the-same-columns-in-the-default-theme)
 - [Business-chart theme (theme_business)](#business-chart-theme-themebusiness)
 - [Actual, plan and forecast (scale_pattern_manual)](#actual-plan-and-forecast-scalepatternmanual)
+- [Year separator and two-line months](#year-separator-and-two-line-months)
 - [Text labels](#text-labels)
 - [Repelled labels (ggrepel)](#repelled-labels-ggrepel)
 - [Highlighting (gghighlight)](#highlighting-gghighlight)
@@ -558,6 +561,49 @@ ggpbi()
 
 > A waterfall without a waterfall geom: each bar floats from `ymin` to `ymax` — the running total before and after its step — as a crossbar without a middle line (`fatten = 0`) or outline (`size = 0`). The cumulation lives in the data (`start`, `end` — in R `end = cumsum(delta)`, `start = lag(end, default = 0)`, the totals on zero); the colours come from a fill field and `scale_fill_manual()`. In Power BI: step in X, start and end as two measures in Y, layer type Crossbar, Size 0; kind in Fill and Fill scale → Values. `bridge` is invented data.
 
+## Variance waterfall with connectors (geom_step)
+
+**ggplot2**
+
+```r
+ggplot(bridge, aes(reorder(step, order), end, ymin = start, ymax = end, fill = kind)) +
+  geom_step(aes(group = 1), colour = "grey20", linewidth = 0.5) +
+  geom_crossbar(width = 0.6, fatten = 0, linewidth = 0) +
+  geom_text(aes(y = top, label = label), vjust = -0.5) +
+  scale_fill_manual(values = c(total = "#404040", up = "#8CB400", down = "#E0301E")) +
+  labs(x = NULL, y = NULL, title = "**Profit** in k<br>PY..AC") +
+  theme_minimal() +
+  theme(legend.position = "none", panel.grid = element_blank(), axis.ticks = element_blank(),
+        axis.line.x = element_line(colour = "black"), axis.text.y = element_blank(),
+        axis.text = element_text(size = 11, colour = "grey20"),
+        plot.title = ggtext::element_markdown(size = 11), plot.title.position = "plot")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(bridge)
+  .aes({ x: 'step', y: 'end', ymin: 'start', ymax: 'end', fill: 'kind' })
+  .geom('line', { step: 'hv', color: '#333333', size: 0.5 })
+  .geom('crossbar', { width: 0.6, fatten: 0, size: 0 })
+  .layer({ geom: { type: 'text', dy: '-0.5em' }, aes: { y: 'top', label: 'label' } })
+  .scale({
+    y: { showLabels: false },
+    fill: { values: { total: '#404040', up: '#8CB400', down: '#E0301E' } },
+  })
+  .theme(themeBusiness())
+  .title('**Profit** in k\nPY..AC')
+  .labels(' ', ' ')
+  .legend(false)
+  .size(640, 340)
+  .renderTo(el);
+```
+
+![Variance waterfall with connectors (geom_step)](gallery/bridge-connectors.svg)
+
+> The waterfall above in the business-chart look, with the thin connectors that carry each bar's end over to the next. They are a line drawn as steps (`geom_step()`, in ggpbi the line option `step: 'hv'`) through the bar ends, drawn before the bars: it runs across from one bar's end to the middle of the next bar and then up or down — inside that bar, which hides it. Every change is labelled with its sign above its bar (`label` and `top` are fields of the data — in R `sprintf("%+d", delta)` and `pmax(start, end)`). In R, `aes(group = 1)` keeps one step line across the coloured bars. In Power BI: step in X; top, start and end in Y (in that order); kind in Fill, label in Label. Layer 1 Line with Y field 3 and Line & Arrow → **Steps** *Across, then up/down*; Layer 2 Crossbar, Size 0; Layer 3 Text with Y field 1; Theme → Preset *Business charts*. `bridge` is invented data.
+
 ## Same scale across charts: the big unit (geom_blank)
 
 **ggplot2**
@@ -693,10 +739,12 @@ revenueMix |>
             hjust = 0, colour = "#333333") +
   scale_fill_manual(values = c(Hardware = "#404040", Services = "#666666", Licences = "#8C8C8C")) +
   scale_x_discrete(expand = expansion(add = c(0.6, 1.4))) +
-  labs(x = NULL, y = NULL) +
+  labs(x = NULL, y = NULL, title = "**Revenue** in k<br>FY22..FY26 AC") +
   theme_minimal() +
   theme(panel.grid = element_blank(), axis.ticks = element_blank(),
         axis.line.x = element_line(colour = "black"), axis.text.y = element_blank(),
+        axis.text = element_text(size = 11, colour = "grey20"),
+        plot.title = ggtext::element_markdown(size = 11), plot.title.position = "plot",
         legend.position = "none")
 ```
 
@@ -718,15 +766,16 @@ ggpbi()
     fill: { values: { Hardware: '#404040', Services: '#666666', Licences: '#8C8C8C' } },
   })
   .theme(themeBusiness())
+  .title('**Revenue** in k\nFY22..FY26 AC')
   .legend(false)
   .labels(' ', ' ')
-  .size(560, 340)
+  .size(560, 370)
   .renderTo(el);
 ```
 
 ![Stacked columns with labels at the data](gallery/stacked-labels.svg)
 
-> IBCS puts labels at the data, not in a legend box (SI 3.1, UN 2.3): the value in each segment, the total above each column, the series names beside the last column. Three text layers over one stacked column layer. `position_stack(vjust = 0.5)` stacks the labels exactly like the bars and puts each in the middle of its segment — in ggpbi `position: 'stack'` with `stackVjust: 0.5`, a parameter of the position, apart from the text's own `vjust`. The totals stand at a pre-summed `total` field on one row per year, lifted by `position_nudge(y = 2)` (ggpbi has no per-layer `stat_summary()` yet). The series names are the last year's rows, stacked the same way, left-aligned and moved right of the column after stacking: ggplot2 has no position that stacks and then nudges, the ggpp package's `position_stacknudge(vjust = 0.5, x = 0.35)` does — in ggpbi `nudgeX` on the stacked text layer. ggpbi widens the category axis so the names stay in the panel (the R code spells that out with `expand`). The greys (IBCS UN 3.2: the bottom segment dark, the upper ones lighter) come from `scale_fill_manual()` and are dark enough for white values. In ggplot2 the first factor level stacks on top, hence `levels = rev(…)`; ggpbi stacks in data order, the first series at the bottom. In Power BI: period in X, series in Fill and in Label, three measures in Y — the value, `Stats[Mix total]` (the year's total on its top row, blank elsewhere) and `Stats[Mix last]` (the value in the last year, blank elsewhere); Layer 1 Bar (Width 0.6); Layer 2 Text with Y field 1 (Position Stacked, Place in segment 0.5, Label template `{y}`, colour white); Layer 3 Text with Y field 2 (Vertical justification Bottom, Position Nudge, Nudge Y 2, Label template `{y}`); Layer 4 Text with Y field 3 (Position Stacked, Place in segment 0.5, Nudge X 0.35, Horizontal justification Left; the pane offers layers 1 to 3, so set `layer4` with `enabled: true` in the report file, see the [ggpbir reference](ggpbir-reference.md), and its card appears) — a row whose measure is blank draws no label but still stacks; Fill scale values `Hardware = #404040, Services = #666666, Licences = #8C8C8C`; legend off; Y axis labels off; Theme preset Business charts. `revenueMix` is invented data.
+> IBCS puts labels at the data, not in a legend box (SI 3.1, UN 2.3): the value in each segment, the total above each column, the series names beside the last column. Three text layers over one stacked column layer. `position_stack(vjust = 0.5)` stacks the labels exactly like the bars and puts each in the middle of its segment — in ggpbi `position: 'stack'` with `stackVjust: 0.5`, a parameter of the position, apart from the text's own `vjust`. The totals stand at a pre-summed `total` field on one row per year, lifted by `position_nudge(y = 2)` (ggpbi has no per-layer `stat_summary()` yet). The series names are the last year's rows, stacked the same way, left-aligned and moved right of the column after stacking: ggplot2 has no position that stacks and then nudges, the ggpp package's `position_stacknudge(vjust = 0.5, x = 0.35)` does — in ggpbi `nudgeX` on the stacked text layer. ggpbi widens the category axis so the names stay in the panel (the R code spells that out with `expand`). The greys (IBCS UN 3.2: the bottom segment dark, the upper ones lighter) come from `scale_fill_manual()` and are dark enough for white values. In ggplot2 the first factor level stacks on top, hence `levels = rev(…)`; ggpbi stacks in data order, the first series at the bottom. The title is the business-chart title (`.title()`, `labs(title =)` with ggtext markdown): the measure in bold, unit and scenario in regular type. In Power BI: period in X, series in Fill and in Label, three measures in Y — the value, `Stats[Mix total]` (the year's total on its top row, blank elsewhere) and `Stats[Mix last]` (the value in the last year, blank elsewhere); Layer 1 Bar (Width 0.6); Layer 2 Text with Y field 1 (Position Stacked, Place in segment 0.5, Label template `{y}`, colour white); Layer 3 Text with Y field 2 (Vertical justification Bottom, Position Nudge, Nudge Y 2, Label template `{y}`); Layer 4 Text with Y field 3 (Position Stacked, Place in segment 0.5, Nudge X 0.35, Horizontal justification Left; the pane offers layers 1 to 3, so set `layer4` with `enabled: true` in the report file, see the [ggpbir reference](ggpbir-reference.md), and its card appears) — a row whose measure is blank draws no label but still stacks; Fill scale values `Hardware = #404040, Services = #666666, Licences = #8C8C8C`; legend off; Y axis labels off; Theme preset Business charts; Theme → Title `**Revenue** in k`, Enter, `FY22..FY26 AC`. `revenueMix` is invented data.
 
 ## Text table (cross of two discrete scales)
 
@@ -1155,10 +1204,12 @@ ggpbi()
 ggplot(sales, aes(reorder(month, monthNo), ac, label = ac)) +
   geom_col(fill = "#404040", width = 0.6) +
   geom_text(vjust = -0.5) +
+  labs(x = NULL, y = NULL, title = "**Sales** in k<br>Jan..Dec AC") +
   theme_minimal() +
   theme(panel.grid = element_blank(), axis.ticks = element_blank(),
-        axis.line.x = element_line(colour = "black"), axis.text.y = element_blank()) +
-  labs(x = NULL, y = NULL)
+        axis.line.x = element_line(colour = "black"), axis.text.y = element_blank(),
+        axis.text = element_text(size = 11, colour = "grey20"),
+        plot.title = ggtext::element_markdown(size = 11), plot.title.position = "plot")
 ```
 
 **ggpbi**
@@ -1171,14 +1222,15 @@ ggpbi()
   .geom('text', { dy: '-0.5em' })
   .scale({ y: { showLabels: false } })
   .theme(themeBusiness())
+  .title('**Sales** in k\nJan..Dec AC')
   .labels(' ', ' ')
-  .size(640, 320)
+  .size(640, 340)
   .renderTo(el);
 ```
 
 ![Business-chart theme (theme_business)](gallery/theme-business.svg)
 
-> The Business-chart look from ordinary theme elements: white panel, no grid, no ticks, black ink and a solid category axis line (`axis.line.x`). Values are labelled at the bars, so the y axis drops its labels (`axis.text.y = element_blank()`, a scale setting in ggpbi). ggplot2 has no `theme_business()`; the R code spells it out. In Power BI: Theme → Preset *Business charts*, or the style preset of the same name. `sales` is invented data.
+> The Business-chart look from ordinary theme elements: white panel, no grid, no ticks, black ink and a solid category axis line (`axis.line.x`). Values are labelled at the bars, so the y axis drops its labels (`axis.text.y = element_blank()`, a scale setting in ggpbi). Month names and title are as large and as dark as the value labels (`axis.text`, `plot.title` — in R the size `geom_text()` draws by default), and the title starts at the plot's left edge (`plot.title.position = "plot"`). The title is the business-chart title: the measure in bold, the unit and the scenario in regular type, one line each — `**Sales** in k`, a line break, `Jan..Dec AC`; in R the markdown needs ggtext's `element_markdown()` and writes the break as `<br>`. ggplot2 has no `theme_business()`; the R code spells it out. In Power BI: Theme → Preset *Business charts*, or the style preset of the same name; the title goes into Theme → **Title** (Enter for a new line). `sales` is invented data.
 
 ## Actual, plan and forecast (scale_pattern_manual)
 
@@ -1221,6 +1273,44 @@ ggpbi()
 ![Actual, plan and forecast (scale_pattern_manual)](gallery/scenario-pattern.svg)
 
 > Business-chart notation (IBCS) from general pieces: actual solid, plan outlined, forecast hatched. The scenario column drives both `fill` (a manual scale: dark grey for AC, white for PL and FC) and `pattern` (a manual pattern scale: stripes for FC; levels without a value stay plain); a 1 px outline on both layers draws the white bars. One field in Fill and Pattern gives one legend whose keys show the pattern. Plan sits behind, nudged left (`width` + `position_nudge()`); each layer draws the rows where its own value is present. In Power BI: month in X, `pl` and `acfc` (Sum) in Y, scenario in Fill **and** Pattern, two Bar layers with Width 0.55, Position Nudge −0.08 / 0.08 and Stroke width 1; Fill scale → Values `AC = #404040, PL = #FFFFFF, FC = #FFFFFF`, Pattern scale → Values `FC = stripe`; Theme preset *Business charts*. In R the stripes come from ggpattern, whose `pattern_spacing` counts in fractions of the panel, not px. `salesScenarios` is invented data.
+
+## Year separator and two-line months
+
+**ggplot2**
+
+```r
+ggplot(rolling, aes(reorder(month, monthNo), ac, label = ac)) +
+  geom_col(fill = "#404040", width = 0.6) +
+  geom_text(vjust = -0.5) +
+  geom_vline(xintercept = 6.5, colour = "grey20") +
+  labs(x = NULL, y = NULL, title = "**Orders** in k<br>Jul 2025..Jun 2026 AC") +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), axis.ticks = element_blank(),
+        axis.line.x = element_line(colour = "black"), axis.text.y = element_blank(),
+        axis.text = element_text(size = 11, colour = "grey20"),
+        plot.title = ggtext::element_markdown(size = 11), plot.title.position = "plot")
+```
+
+**ggpbi**
+
+```js
+ggpbi()
+  .data(rolling)
+  .aes({ x: 'month', y: 'ac', label: 'ac' })
+  .geom('col', { color: '#404040', alpha: 1, width: 0.6 })
+  .geom('text', { dy: '-0.5em' })
+  .geom('vline', { xintercept: 6.5, color: '#333333' })
+  .scale({ y: { showLabels: false } })
+  .theme(themeBusiness())
+  .title('**Orders** in k\nJul 2025..Jun 2026 AC')
+  .labels(' ', ' ')
+  .size(640, 340)
+  .renderTo(el);
+```
+
+![Year separator and two-line months](gallery/year-separator.svg)
+
+> Where a new year starts, IBCS draws a thin line between the months and writes the year under January. Both are plain ggplot2: on a category axis a number counts levels, so `xintercept = 6.5` falls between the sixth month (Dec) and the seventh (Jan); and a level written with a line break, `"Jan\n2026"`, draws over two lines — the axis makes room for the second. In Power BI: month in X (sorted by monthNo), the measure in Y and Label, Theme → Preset *Business charts*; Reference Lines → **Vertical line(s) at** `6.5`, Line type *Solid*, a dark colour. The two-line month is a column with a line break, e.g. `FORMAT([Date], "MMM") & IF(MONTH([Date]) = 1, UNICHAR(10) & YEAR([Date]))`. `rolling` is invented data.
 
 ## Text labels
 

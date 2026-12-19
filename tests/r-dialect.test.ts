@@ -152,10 +152,10 @@ describe('parseR fails loudly, with a line number', () => {
     }
   });
 
-  it('on labs() beyond the subtitle', () => {
-    const parsed = parseR('ggplot(df, aes(wt, mpg)) + geom_point() + labs(title = "No")');
+  it('on labs() beyond title and subtitle', () => {
+    const parsed = parseR('ggplot(df, aes(wt, mpg)) + geom_point() + labs(x = "No")');
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.error).toContain('labs(title');
+    if (!parsed.ok) expect(parsed.error).toContain('labs(x');
   });
 
   it('on per-layer aes', () => {

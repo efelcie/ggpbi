@@ -64,11 +64,11 @@ describe('scene builders: lines from the rows', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('band axis: a level sits in the middle of its band, a number draws nothing', () => {
+  it('band axis: a level sits in the middle of its band, a number counts levels', () => {
     const band = d3.scaleBand<string>().domain(['a', 'b']).range([0, 100]);
-    const pts = bindData([{ t: 'b' }, { t: 3 }], { xintercept: 't' });
+    const pts = bindData([{ t: 'b' }, { t: 1.5 }], { xintercept: 't' });
     const nodes = vlineToScene(pts, band, yLinear, { type: 'vline' }, undefined, 80, 60);
-    expect(nodes.map(n => n.x1)).toEqual([75]);
+    expect(nodes.map(n => n.x1)).toEqual([75, 50]);
   });
 });
 

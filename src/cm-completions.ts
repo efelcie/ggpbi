@@ -147,6 +147,7 @@ function ggpbiCompletionsWith(context: CompletionContext, fields: string[]): Com
 
 const R_FUNCTIONS = [
   ...Object.values(GEOM_TO_R),
+  'geom_step',
   'scale_x_log10', 'scale_y_log10', 'scale_x_continuous', 'scale_y_continuous', 'scale_x_discrete', 'scale_y_discrete',
   'scale_fill_manual', 'scale_colour_manual', 'scale_pattern_manual',
   'geom_col_pattern', 'geom_bar_pattern', 'geom_crossbar_pattern',

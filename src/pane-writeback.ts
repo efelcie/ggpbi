@@ -75,6 +75,7 @@ const LAYER_OPTION_MAP: Record<string, { prop: string; map: (v: unknown) => unkn
   jitterHeight: { prop: 'jitterHeight', map: (v) => (typeof v === 'number' ? v : undefined) },
   lineend: { prop: 'lineEnd', map: (v) => (['butt', 'round', 'square'].includes(v as string) ? v : undefined) },
   linejoin: { prop: 'lineJoin', map: (v) => (['round', 'miter', 'bevel'].includes(v as string) ? v : undefined) },
+  step: { prop: 'step', map: (v) => (['hv', 'vh', 'mid'].includes(v as string) ? v : undefined) },
   arrowShow: { prop: 'arrowShow', map: (v) => (typeof v === 'boolean' ? v : undefined) },
   arrowEnds: { prop: 'arrowEnds', map: (v) => (['last', 'first', 'both'].includes(v as string) ? v : undefined) },
   arrowType: { prop: 'arrowType', map: (v) => (['open', 'closed'].includes(v as string) ? v : undefined) },
@@ -389,6 +390,11 @@ export function computePaneWriteback(
     }
   } else if (patch.highlight === undefined && live.highlight) {
     add('highlight', { enabled: false });
+  }
+
+  // --- title: free text in the theme card; removing it clears the card ---
+  if ((patch.title ?? '') !== (live.title ?? '')) {
+    add('theme', { title: patch.title ?? '' });
   }
 
   // --- subtitle: the pane knows auto/always/off, not free text ---

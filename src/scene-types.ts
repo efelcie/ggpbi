@@ -164,7 +164,13 @@ export interface TextNode extends BaseNode {
   textAnchor?: string;
   /** Horizontal shift in px along the text direction (SVG `dx`). */
   dx?: number;
+  /** Shift of the (first) line, in em. */
   dy?: string;
+  /**
+   * Set when the text has line breaks: one tspan per line, the next
+   * `lineHeight` em below the last.
+   */
+  lineHeight?: number;
   fontSize?: number;
   fontFamily?: string;
   transform?: string;
@@ -197,6 +203,8 @@ export interface PanelSharedState {
   patternScale?: (level: string) => PatternType;
   /** Default stripe colour, the theme's ink. */
   patternInk?: string;
+  /** Locale and group mark for label templates (`{y:,}`). */
+  format?: { locale?: string; bigMark?: string };
 }
 
 /** One axis's value as a mark's accessible name reads it. */

@@ -11,7 +11,7 @@ import type { BoundPoint } from './bind-data';
 import type { GeomConfig } from './types';
 import { type ResolvedTheme, axisLabelPriority } from './theme';
 import { sceneBuilders } from './geoms';
-import { bandOffset, GEOM_DEFAULT_COLOR, markColour } from './geoms/util';
+import { bandOffset, GEOM_DEFAULT_COLOR, markColour, TICK_LINE_HEIGHT } from './geoms/util';
 import { renderLabelTemplate } from './geoms/text';
 import { CROSS_HIGHLIGHT_SHARE_CLASS, type PanelSharedState, type ValueText } from './scene-types';
 import { renderSceneNodes } from './scene-renderer';
@@ -530,7 +530,7 @@ function drawEndMarks(ctx: PanelInput, yTicks: Array<number | Date>): void {
     if (!geom.endLabel) return;
 
     const text = geom.labelTemplate
-      ? renderLabelTemplate(geom.labelTemplate, point)
+      ? renderLabelTemplate(geom.labelTemplate, point, ctx.format)
       : typeof point.y === 'number'
         ? formatLikeAxis(point.y, numericTicks, ctx.yLabelFormat,
           { ...ctx.format, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix, decimals: ctx.yLabelDecimals }, peers)
@@ -834,6 +834,10 @@ export function renderPanel(ctx: PanelInput): void {
   }
   if (ctx.yShowLabels === false) yAxisGroup.selectAll('.tick text').remove();
 
+  // A tick label with a line break ("Jan\n2026") draws as stacked lines.
+  breakTickLines(xAxisGroup, xTop ? 'top' : 'bottom');
+  breakTickLines(yAxisGroup, 'side');
+
   // Label overlap handling (ggplot2 strategy)
   if (theme.axisTextOverlap === 'hide') {
     applyOverlapCheck(xAxisGroup, 'x');
@@ -859,6 +863,7 @@ export function renderPanel(ctx: PanelInput): void {
     fillScale: ctx.fillScale,
     patternScale: ctx.patternScale,
     patternInk: theme.ink,
+    format: ctx.format,
     valueText: {
       x: axisValueText(xScale, xTicks, valuesOf('x'), ctx.xLabelFormat, {
         ...ctx.format, dateFormat: ctx.xDateFormat, unit: ctx.xLabelUnit, unitSuffix: ctx.xUnitSuffix,
@@ -930,4 +935,30 @@ export function renderPanel(ctx: PanelInput): void {
       .attr('stroke', theme.ink)
       .attr('stroke-width', theme.highContrastStrokeWidth);
   }
+}
+
+/**
+ * Tick labels written over several lines ("Jan\n2026", the month with the
+ * year under it): one tspan per line. A bottom axis reads downwards from
+ * the tick, a top axis grows upwards towards it, a y axis centres the
+ * block on its tick.
+ */
+function breakTickLines(axis: d3.Selection<SVGGElement, unknown, null, undefined>, side: 'bottom' | 'top' | 'side'): void {
+  axis.selectAll<SVGTextElement, unknown>('.tick text').each(function () {
+    const text = this.textContent ?? '';
+    if (!text.includes('\n')) return;
+    const lines = text.split('\n');
+    const el = d3.select(this);
+    const x = el.attr('x') ?? '0';
+    const first = side === 'bottom' ? 0.71
+      : side === 'top' ? -(lines.length - 1) * TICK_LINE_HEIGHT
+      : 0.32 - ((lines.length - 1) * TICK_LINE_HEIGHT) / 2;
+    el.text(null).attr('dy', null);
+    lines.forEach((line, i) => {
+      el.append('tspan')
+        .attr('x', x)
+        .attr('dy', `${i === 0 ? first : TICK_LINE_HEIGHT}em`)
+        .text(line);
+    });
+  });
 }

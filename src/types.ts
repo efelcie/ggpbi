@@ -431,6 +431,13 @@ export interface PointGeomConfig extends BaseGeomConfig {
 /** Line-specific options. */
 export interface LineGeomConfig extends BaseGeomConfig {
   type: 'line';
+  /**
+   * Draw the line as steps, ggplot2 `geom_step(direction =)`: 'hv' goes
+   * across first, then up or down (ggplot2's default); 'vh' up or down
+   * first; 'mid' changes level halfway between two points. Unset: a
+   * straight line from point to point.
+   */
+  step?: 'hv' | 'vh' | 'mid';
   /** Show arrowhead on line end. Default: false. */
   arrowShow?: boolean;
   /** Arrowhead angle in degrees. Default: 30. */
@@ -1038,6 +1045,14 @@ export interface PlotOptions {
    */
   subtitle?: string | 'auto' | 'always';
   /**
+   * Title at the top of the plot (ggplot2 `labs(title =)`), left-aligned.
+   * A line break starts a new line; `**text**` is bold (ggtext
+   * `element_markdown()`), so a business-chart title reads
+   * `**Sales** in mEUR\nAug 2025..Mar 2026`. `{Field}` takes the field's
+   * first value, a line whose field is blank is left out. Default: none.
+   */
+  title?: string;
+  /**
    * The host handed over fewer rows than the source holds (Power BI's data
    * reduction). Set this and the plot says so above the panel — regardless
    * of the `subtitle` setting, because a chart drawn from part of the data
@@ -1065,7 +1080,16 @@ export interface PlotOptions {
    * host (`host.locale`), so a German report reads "1.234,5" and "Mär"
    * instead of the JavaScript defaults.
    */
-  format?: { locale?: string; currency?: string };
+  format?: {
+    locale?: string;
+    currency?: string;
+    /**
+     * Group mark for numbers with groups (axis labels 'thousands',
+     * 'currency', …; templates `{y:,}`), scales' `big.mark`:
+     * `'\u202F'` writes "1 040", `''` none. Unset: the locale's.
+     */
+    bigMark?: string;
+  };
   /**
    * Debug view: overlay the ggpbi code that would produce this chart.
    * An overlay rather than a layout element — inspecting a chart must not

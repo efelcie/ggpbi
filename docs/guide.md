@@ -165,6 +165,43 @@ keys. This matters most for the automatic aggregation: a value column
 dropped into Y without summarization renders as a sum, and the subtitle
 says so.
 
+### `.title(text)`
+
+The title at the top of the plot (ggplot2 `labs(title =)`), left-aligned
+with the panel. Business charts (IBCS UN 2.2) write it in lines: what is
+measured in bold, then the unit, then the period and scenarios.
+
+```typescript
+.title('**Sales** in mEUR\nAug 2025..Mar 2026')   // two lines, "Sales" bold
+.title('Europe\n**Cash** in mUSD\n2025 AC and PY')  // three lines
+.title('**Sales** in mEUR\n{Period}')              // second line from a field
+```
+
+- **`\n`** starts a new line.
+- **`**text**`** is bold — the markdown ggtext's `element_markdown()`
+  reads. In R: `labs(title = "**Sales** in mEUR<br>Aug 2025..Mar 2026") +
+  theme(plot.title = ggtext::element_markdown())`; a title without `**`
+  is plain `labs(title = "…\n…")`.
+- **`{Field}`** takes the field's first value, as a layer's
+  [legend label](#legend-from-layer-labels) does — a period text from a
+  measure. A line whose field is blank is left out.
+- **Size and place** come from the theme: `titleSize` (default
+  1.2 × `baseSize`) and `titlePosition` — `'panel'` (default) starts at
+  the panel, `'plot'` at the plot's left edge, ggplot2
+  `plot.title.position`. `themeBusiness()` sets the title as large as the
+  value labels and from the plot's edge.
+
+The title sits above everything else, a top legend and the subtitle
+included. See it in the gallery:
+[Business-chart theme](gallery.md#business-chart-theme-theme_business).
+
+**Power BI:** Format Pane → *Theme* → **Title**, a text box: Enter
+starts a new line, `**…**` is bold, `{Field}` reads a field from the
+**Tooltips** well — `{Period label}` with a measure such as
+`Period label = FORMAT(MIN('Date'[Date]), "mmm yyyy") & ".." & FORMAT(MAX('Date'[Date]), "mmm yyyy")`.
+Power BI's own visual title (General → Title) is a separate, plain line
+above the visual; switch it off when you use this one.
+
 ### `.labels(xLabel?, yLabel?)`
 
 Set axis titles:
@@ -705,6 +742,7 @@ All parameters match ggplot2 `geom_line()`:
 | `lineend` | `lineend` | `'butt'` | Line cap: `'butt'`, `'round'`, `'square'` |
 | `linejoin` | `linejoin` | `'round'` | Line join: `'round'`, `'miter'`, `'bevel'` |
 | `linemitre` | `linemitre` | 10 | Mitre limit (only for `linejoin='miter'`) |
+| `step` | `geom_step(direction =)` | — | Draw as steps: `'hv'` across then up/down, `'vh'` up/down then across, `'mid'` halfway — see [Steps](#steps-geom_step) |
 | `naRm` | `na.rm` | `false` | Silently remove NA values (no gaps) |
 | `arrowShow` | `arrow` | `false` | Show arrowhead |
 | `arrowAngle` | `arrow(angle=)` | 30 | Arrowhead angle (5–90°) |
@@ -747,6 +785,41 @@ All parameters match ggplot2 `geom_line()`:
 // Silently remove NA values (continuous line)
 .geom('line', { naRm: true })
 ```
+
+#### Steps (geom_step)
+
+ggplot2's `geom_step()` is a line drawn as steps; in ggpbi it is the
+line's `step` option, and the R code view writes `geom_step()` for it
+(and reads it back):
+
+| `step` | ggplot2 | From one point to the next |
+|--------|---------|----------------------------|
+| `'hv'` | `geom_step()` (default `direction = "hv"`) | across, then up or down |
+| `'vh'` | `geom_step(direction = "vh")` | up or down, then across |
+| `'mid'` | `geom_step(direction = "mid")` | across to halfway, up or down, across |
+
+```typescript
+// A price that holds until it changes
+.geom('line', { step: 'hv' })
+
+// Waterfall connectors: steps through the bar ends, drawn under the bars
+ggpbi().data(bridge)
+  .aes({ x: 'step', y: 'end', ymin: 'start', ymax: 'end', fill: 'kind' })
+  .geom('line', { step: 'hv', color: '#333333', size: 0.5 })
+  .geom('crossbar', { width: 0.6, fatten: 0, size: 0 })
+  .renderTo(el);
+```
+
+Through the ends of a waterfall's bars, the steps are the connectors IBCS
+draws between them: each runs across from one bar's end to the middle of
+the next bar, then up or down inside that bar, which is drawn over it
+and hides that part — see the
+[gallery](gallery.md#variance-waterfall-with-connectors-geom_step).
+In R the line needs `aes(group = 1)` when a discrete fill would split it.
+
+**In Power BI:** Layer → Line & Arrow → **Steps**: *Across, then up/down*
+(`hv`), *Up/down, then across* (`vh`), *Halfway* (`mid`); *None* draws
+the straight line. Line layers only.
 
 ### `bar` — Bar Chart
 
@@ -1051,6 +1124,11 @@ If no `aes.label` is set, the y value is displayed as text.
 When `aes.label` is set, blank or null labels are skipped. This makes selective
 annotation easy: fill the label field only for the points that should be named.
 
+A label with a line break draws over several lines, as in ggplot2
+(`"Jan\n2026"`): `vjust` places the whole block — `0` puts its last line
+on the position, `1` its first, the default its middle. In Power BI a
+text column with `UNICHAR(10)` in it does the same.
+
 | Option | ggplot2 | Default | Description |
 |--------|---------|---------|-------------|
 | `size` | `size` | 12 | Font size in px |
@@ -1064,7 +1142,7 @@ annotation easy: fill the label field only for the points that should be named.
 | `vjust` | `vjust` | — | `0` = the text's bottom on its position (text above it), `0.5` = its middle, `1` = its top (text below it), `-0.5` = half its height above. `'inward'`: upper-half labels go below their point, lower-half above. Overrides `dy`. Power BI: **Vertical justification** (Bottom, Middle, Top, Inward) |
 | `checkOverlap` | `check_overlap` | `false` | Hide labels that would overlap an earlier label; first in data order wins |
 | `repel` | ggrepel `geom_text_repel` | `false` | Labels find their own non-overlapping spots (greedy ring search around each point); displaced labels get a thin connector line. Supersedes `hjust`/`vjust`/`checkOverlap`. **When space runs out, labels that find no free spot are hidden** (like ggrepel's `max.overlaps` — a console warning reports the count); above 250 labels the search degrades to first-wins hiding. Power BI: **Repel labels** toggle in the layer's Position & Layout group |
-| `labelTemplate` | `aes(label = paste(...))` | — | Template for the label text, e.g. `'{label} {x:.1%}'` → `"Swift 8.5%"`. Placeholders `{label}`, `{x}`, `{y}` take the row's bound values; an optional [d3-format](https://d3js.org/d3-format) spec after the colon formats numbers. Power BI: **Label template** input in the layer's Position & Layout group |
+| `labelTemplate` | `aes(label = paste(...))` | — | Template for the label text, e.g. `'{label} {x:.1%}'` → `"Swift 8.5%"`. Placeholders `{label}`, `{x}`, `{y}` take the row's bound values; an optional [d3-format](https://d3js.org/d3-format) spec after the colon formats numbers (with [`bigMark`](#thousands-separator) set, `,` groups with it). Power BI: **Label template** input in the layer's Position & Layout group |
 | `angle` | `angle` | 0 | Rotation in degrees |
 | `fontFamily` | `family` | `'sans-serif'` | Font family |
 | `naRm` | `na.rm` | `false` | Silently remove NA values |
@@ -1651,6 +1729,10 @@ ggpbi()
 // Vertical line — Date values work on time axes
 .geom('vline', { xintercept: new Date('2024-01-01') })
 
+// A year separator on a category axis: a number counts levels, so 3.5
+// falls between the 3rd and the 4th month (ggplot2 geom_vline(xintercept = 3.5))
+.geom('vline', { xintercept: 3.5 })
+
 // From the data: each region's own target, one line per facet
 ggpbi()
   .data(data)                        // rows: region, month, revenue, target
@@ -1675,7 +1757,7 @@ spelling the code view writes.
 | Option | ggplot2 | Default | Description |
 |--------|---------|---------|-------------|
 | `yintercept` | `yintercept` | — | `hline` only: fixed y position(s) — number or array |
-| `xintercept` | `xintercept` | — | `vline` only: fixed x position(s) — number, Date, or array |
+| `xintercept` | `xintercept` | — | `vline` only: fixed x position(s) — number, Date, or array; on a category axis a number counts levels (`3.5` between the 3rd and 4th) |
 | `aes: { yintercept }` | `aes(yintercept =)` | — | `hline` only: the field holding the y position, one line per row |
 | `aes: { xintercept }` | `aes(xintercept =)` | — | `vline` only: the field holding the x position, one line per row |
 | `slope` | `slope` | `1` | `abline` only: slope of the line |
@@ -1695,9 +1777,10 @@ Behaviour notes:
   0 are one line, not ten stacked ones. The field **trains the position
   scale**, as in ggplot2 (`xintercept` is one of its x aesthetics): a
   target above every bar widens the axis to show it, per panel with free
-  scales. On a category axis a number cannot be placed and draws nothing
-  (ggplot2 would put `1` on the first level); a text value that is one of
-  the axis levels sits in the middle of its band. The colour stays the
+  scales. On a category axis a text value that is one of the axis levels
+  sits in the middle of its band, and a number counts levels as in
+  ggplot2: `1` is the middle of the first band, `3.5` the gap between the
+  third and the fourth. The colour stays the
   layer's — the plot's `color` field does not apply (ggplot2's reference
   lines do not inherit the plot's aesthetics), and there is no per-row
   colour.
@@ -1707,9 +1790,12 @@ Behaviour notes:
   outside the data range is clipped by the panel. ggplot2 does train on
   them (`geom_hline(yintercept = 50)` widens the axis to 50); ggpbi keeps
   its old behaviour so saved reports do not change — use the aesthetic, or
-  a `blank` layer, to widen the axis. On a band (category) axis a
-  continuous intercept cannot be placed, so `hline` on a categorical y /
-  `vline` on a categorical x / `abline` on either draw nothing.
+  a `blank` layer, to widen the axis. On a band (category) axis a number
+  counts levels, as in ggplot2: level k sits at k, so `xintercept = 3.5`
+  draws between the third and the fourth category — the IBCS year
+  separator between December and January — and positions past the ends
+  extrapolate (the panel clips them). `abline` on a category axis draws
+  nothing.
 - Reference lines are not selectable and show no tooltip.
 
 **Power BI — a line from a field:** layer type **Vertical line** draws at
@@ -1737,7 +1823,10 @@ values, so "show the average" needs no DAX measure:
 | Vertical line(s) at | `median` | one line at the median of the X values |
 
 Unparsable entries are skipped rather than failing the render; colour,
-line type and width apply to all reference lines.
+line type and width apply to all reference lines. On a category X axis a
+number counts categories: **Vertical line(s) at** `3.5` separates the
+third from the fourth month — a year separator (set Line type *Solid*
+and a dark colour for the business-chart look).
 
 ### `segment` — Line Segments (geom_segment)
 
@@ -2381,6 +2470,30 @@ either code view writes them back to the pane.
 Both together make a text table: see
 [gallery: text table](gallery.md#text-table-cross-of-two-discrete-scales).
 
+### Tick Labels Over Two Lines
+
+A category written with a line break draws over two lines, as in ggplot2
+(`"Jan\n2026"` in a factor level): the month on top, the year under it —
+the IBCS way to mark where a new year starts. The x axis grows by the
+extra line; a y axis centres the lines on the tick, a top axis stacks
+them upwards towards the panel.
+
+```typescript
+const rows = [
+  { month: 'Nov', v: 101 }, { month: 'Dec', v: 125 },
+  { month: 'Jan\n2026', v: 88 }, { month: 'Feb', v: 79 },
+];
+ggpbi().data(rows).aes({ x: 'month', y: 'v' })
+  .geom('col')
+  .geom('vline', { xintercept: 2.5 })   // the year separator
+  .renderTo(el);
+```
+
+**In Power BI:** a column whose text holds a line break, e.g.
+`Month label = FORMAT([Date], "MMM") & IF(MONTH([Date]) = 1, UNICHAR(10) & YEAR([Date]))`
+(sort it by the date). Line breaks in the text are what count; there is
+no setting.
+
 ### Tick Label Format
 
 Format continuous axis tick labels — like `scale_x_continuous(labels = scales::percent)` in ggplot2:
@@ -2450,6 +2563,31 @@ placement:
 In Power BI the locale comes from the host automatically — nothing to
 set. In the browser it defaults to the runtime locale, and
 `.format({ locale: 'de-AT' })` overrides it.
+
+#### Thousands Separator
+
+`bigMark` sets the group mark instead of the locale's, like scales'
+`label_number(big.mark = " ")`. IBCS writes thousands with a thin space,
+`1 040`; a narrow no-break space (`'\u202F'`) does that and never breaks a
+number across lines. The decimal mark stays the locale's.
+
+```typescript
+.scale({ y: { labels: 'thousands' } })
+.format({ bigMark: '\u202F' })          // 1 040 — in German 1 040,5
+.format({ bigMark: '' })                // 1040, no mark at all
+```
+
+It applies to every number that has groups: the axis formats `thousands`,
+`currency` and display units, and label templates that ask for groups
+(`{y:,}` — with a mark set, their decimal mark follows the locale too:
+`1 040,5` in a German report). `auto` axis labels and a bare
+`aes(label =)` have no groups, as in ggplot2; give a label layer
+`labelTemplate: '{label:,}'` to group its numbers.
+
+**In Power BI:** Theme → **Thousands separator**: *Report locale*
+(default), *Narrow space (1 040)*, *Space (1 040)* (a no-break space),
+*None (1040)*. Like the locale, the setting lives in the pane; the code
+views do not show it, and editing them keeps it.
 
 #### Date axes
 
@@ -2526,10 +2664,17 @@ itself has no `theme_business()`; the equivalent is
 ```r
 theme_minimal() +
   theme(panel.grid = element_blank(), axis.ticks = element_blank(),
-        axis.line.x = element_line(colour = "black"))
+        axis.line.x = element_line(colour = "black"),
+        axis.text = element_text(size = 11, colour = "grey20"),
+        plot.title = element_text(size = 11), plot.title.position = "plot")
 ```
 
 For recipes, limits and sources see [Business charts](business-charts.md).
+
+Tick labels and the title are as large and as dark as the value labels
+a `text` layer draws (12 px at base size 11; in R the size `geom_text()`
+draws by default), as in the IBCS chart examples; the title starts at
+the plot's left edge.
 
 The rest of a business chart uses the general pieces. Label the values
 with a `text` layer and drop the y labels with
@@ -2560,13 +2705,25 @@ line** / **Y axis line** add the lines to any preset.
 })
 ```
 
+Single text elements, ggplot2's `element_text()` settings:
+
+| ggpbi | ggplot2 | Default |
+|-------|---------|---------|
+| `axisTextSize: 12` | `theme(axis.text = element_text(size =))` | `0.8 × baseSize` |
+| `axisTextColor: '#333333'` | `theme(axis.text = element_text(colour =))` | 30 % from ink to paper (grey30) |
+| `titleSize: 12` | `theme(plot.title = element_text(size =))` | `1.2 × baseSize` |
+| `titlePosition: 'plot'` | `theme(plot.title.position = "plot")` | `'panel'` |
+
+The axis room grows with `axisTextSize`, so larger labels are not cut.
+
 ### Derived Values
 
 Everything derives proportionally from `baseSize`:
 
 | Element | Formula | Default (baseSize=11) |
 |---------|--------|----------------------|
-| Axis text | `0.8 × baseSize` | 8.8px |
+| Axis text | `0.8 × baseSize` (or `axisTextSize`) | 8.8px |
+| Plot title | `1.2 × baseSize` (or `titleSize`) | 13.2px |
 | Axis title | `1.0 × baseSize` | 11px |
 | Tick length | `0.25 × baseSize` | 2.75px |
 | Margins | `0.5 × baseSize` | 5.5px |

@@ -29,9 +29,9 @@ describe('hlineToScene (pure, no JSDOM)', () => {
     expect(nodes[0].y1).toBe(-100);
   });
 
-  it('skips intercepts a band y scale cannot place', () => {
-    const nodes = hlineToScene([], xLinear, band, { type: 'hline', yintercept: 5 }, undefined, 80);
-    expect(nodes).toHaveLength(0);
+  it('a number on a band y scale counts levels (ggplot2): 1.5 between a and b', () => {
+    const nodes = hlineToScene([], xLinear, band, { type: 'hline', yintercept: 1.5 }, undefined, 80);
+    expect(nodes.map(n => n.y1)).toEqual([50]);
   });
 
   it('applies color, size, linetype and alpha', () => {
@@ -68,9 +68,10 @@ describe('vlineToScene (pure, no JSDOM)', () => {
     expect(nodes[0].x1).toBeLessThan(60);
   });
 
-  it('skips intercepts a band x scale cannot place', () => {
-    const nodes = vlineToScene([], band, yLinear, { type: 'vline', xintercept: 5 }, undefined, 80, 60);
-    expect(nodes).toHaveLength(0);
+  it('a number on a band x scale counts levels and extrapolates past the ends', () => {
+    // Centres 25 and 75: level k at k, so 5 lies three steps past b.
+    const nodes = vlineToScene([], band, yLinear, { type: 'vline', xintercept: [1.5, 5] }, undefined, 80, 60);
+    expect(nodes.map(n => n.x1)).toEqual([50, 225]);
   });
 });
 

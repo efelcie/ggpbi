@@ -16,8 +16,9 @@ import { linetypeToDasharray, referenceLinePositions, REFLINE_DEFAULT_COLOR } fr
  * (`aes(xintercept = field)`): one per distinct value in this panel's
  * rows, so facets split them like any layer. Each line spans the full
  * panel height. Intercepts outside the x domain extrapolate and get cut by
- * the panel clip; a band x scale cannot place a number — those lines are
- * skipped (a level of the axis, as text, sits in its band's middle).
+ * the panel clip. On a band x scale a number counts levels as in ggplot2
+ * — level k at k, so 3.5 between the third and fourth band (a year
+ * separator) — and a level of the axis, as text, sits in its band's middle.
  * Lines carry no datum: they are not selectable and show no tooltip.
  */
 export function vlineToScene(

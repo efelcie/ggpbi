@@ -325,11 +325,21 @@ function renderNode(
       const el = parent.append('text')
         .attr('class', node.class)
         .attr('x', node.x)
-        .attr('y', node.y)
-        .text(node.text);
+        .attr('y', node.y);
       if (node.textAnchor) el.attr('text-anchor', node.textAnchor);
-      if (node.dx) el.attr('dx', node.dx);
-      if (node.dy) el.attr('dy', node.dy);
+      if (node.lineHeight && node.text.includes('\n')) {
+        // One tspan per line, each back at x (plus dx), the next a line lower.
+        node.text.split('\n').forEach((line, i) => {
+          const span = el.append('tspan').attr('x', node.x)
+            .attr('dy', i === 0 ? (node.dy ?? '0em') : `${node.lineHeight}em`)
+            .text(line);
+          if (node.dx) span.attr('dx', node.dx);
+        });
+      } else {
+        el.text(node.text);
+        if (node.dx) el.attr('dx', node.dx);
+        if (node.dy) el.attr('dy', node.dy);
+      }
       if (node.fontSize != null) el.attr('font-size', node.fontSize);
       if (node.fontFamily) el.attr('font-family', node.fontFamily);
       if (node.transform) el.attr('transform', node.transform);

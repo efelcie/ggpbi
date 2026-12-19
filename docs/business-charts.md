@@ -9,7 +9,7 @@ Before, the default theme:
 
 ![The same columns in the default theme](gallery/business-before.svg)
 
-After, with the preset and a value label per column:
+After, with the preset, a value label per column and a title:
 
 ![Business-chart theme](gallery/theme-business.svg)
 
@@ -33,6 +33,9 @@ In Power BI:
 4. Layer 2 → **Position** *Nudge*, **Nudge Y** about 4 % of the highest
    value (5 for columns up to 125): the values stand above the columns.
 5. Y Axis → **Show labels** off: the values stand at the columns.
+6. Theme → **Title**: what is measured on the first line, the period and
+   scenario on the next, for example `**Sales** in k`, Enter,
+   `Jan..Dec AC`.
 
 In a report file the preset is `theme.preset: 'business'`, see the
 [ggpbir reference](ggpbir-reference.md). `ggpbi-theme.json` carries the
@@ -50,13 +53,16 @@ ggpbi()
   .geom('text', { dy: '-0.5em' })
   .scale({ y: { showLabels: false } })
   .theme(themeBusiness())
-  .labels(' ', 'Sales (k)')
+  .title('**Sales** in k\nJan..Dec AC')
+  .labels(' ', ' ')
   .renderTo(el);
 ```
 
 ## What the preset sets
 
 White panel, no grid, no ticks, black ink and a line along the x axis.
+Tick labels and title are as large as the value labels, and the title
+starts at the plot's left edge.
 Everything else you set yourself: value labels, colours, the y axis and
 the legend. The guide shows the [same look in ggplot2](guide.md#built-in-themes).
 
@@ -74,10 +80,11 @@ Power BI settings. The data is invented.
 | Actual, plan and forecast | [Actual, plan and forecast](gallery.md#actual-plan-and-forecast-scale_pattern_manual) | Scenario in **Fill** and **Pattern**: actual solid, plan outlined, forecast hatched |
 | Actual in front of the previous year | [Actual in front of previous year](gallery.md#actual-in-front-of-previous-year-width--position_nudge) | Two bar layers, one nudged |
 | A variance, good or bad | [Variance coloured by sign](gallery.md#variance-coloured-by-sign-scale_fill_manual) | A sign field in **Fill**, colours in **Fill scale** |
-| How one total becomes the next | [Waterfall](gallery.md#waterfall-from-yminymax-geom_crossbar) | Crossbars from start to end |
+| How one total becomes the next | [Variance waterfall with connectors](gallery.md#variance-waterfall-with-connectors-geom_step) | Crossbars from start to end, a step line between them |
 | A total and its parts | [Stacked columns with labels at the data](gallery.md#stacked-columns-with-labels-at-the-data) | Text layers in the segments, above and beside the columns |
 | Figures and variance bars in one table | [Table with a bar column](gallery.md#table-with-a-bar-column-facets-as-columns) | One facet per table column |
 | Line names instead of a legend | [Direct labels at the line ends](gallery.md#direct-labels-at-the-line-ends-instead-of-a-legend) | **End label** on each line, the name as its **Label template** |
+| Months across a year end | [Year separator and two-line months](gallery.md#year-separator-and-two-line-months) | A line between December and January, the year under January |
 | Two charts with the same unit | [Same scale across charts](gallery.md#same-scale-across-charts-the-big-unit-geom_blank) | A blank layer at the shared maximum |
 
 ## What it does not do
@@ -87,8 +94,7 @@ Power BI settings. The data is invented.
   their scales.
 - **It does not check a report.** Wording, page layout and the choice of
   chart stay with the author.
-- **Not available yet:** chart titles, year separators on a month axis,
-  difference markers and trend arrows.
+- **Not available yet:** difference markers and trend arrows.
 
 ## Sources and wording
 
