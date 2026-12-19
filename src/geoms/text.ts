@@ -5,6 +5,7 @@ import type { TextNode, LineNode, NodeStyle, PanelSharedState } from '../scene-t
 import { bandOffset, continuousBandPx, filterNA, PLAIN_VALUE_TEXT, markColour } from './util';
 import { VALUE_GAP_EM, LABEL_OUTSIDE_VJUST } from '../theme';
 import type { PositionedPoint } from '../position';
+import { plainLabel } from '../value-labels';
 
 /**
  * Render a labelTemplate: '{label} {x:.1%}' → "Swift 8.5%". Placeholders
@@ -287,7 +288,7 @@ export function textToScene(
   };
   const labelOf = (d: BoundPoint): string => config.labelTemplate
     ? renderLabelTemplate(config.labelTemplate, unstacked(d), shared?.format)
-    : String(d.label ?? unstacked(d).y ?? '');
+    : plainLabel(d.label ?? unstacked(d).y);
   const dodge = dodgeOffsetPx(textPoints, xScale, yScale, config);
 
   // check_overlap bookkeeping: estimated label boxes already drawn.

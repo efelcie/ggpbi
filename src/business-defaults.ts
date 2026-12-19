@@ -7,6 +7,7 @@
  * Each default is an IBCS 2.0 rule:
  * - value labels outside their columns, above positive and below negative
  *   ones, right / left of bars (UN 2.3)
+ * - stacked values in the middle of their segments (UN 2.3)
  * - columns and bars 2/3 of their category (UN 3.1)
  * - the value axis from zero (no truncated scale)
  * - no numbers on the value axis when the values stand at the data (SI 3.1)
@@ -71,7 +72,11 @@ export function businessLayerDefaults(
   if (geom.type === 'text') {
     const text = geom as TextGeomConfig;
     const stacked = text.position === 'stack' || text.position === 'fill';
-    if (stacked || text.repel || !unset('vjust') || !unset('hjust')) return {};
+    // Stacked values stand in the middle of their segments (UN 2.3).
+    if (stacked) {
+      return unset('stackVjust') && text.stackVjust === undefined ? { stackVjust: 0.5 } as Partial<GeomConfig> : {};
+    }
+    if (text.repel || !unset('vjust') || !unset('hjust')) return {};
     const yValues = holdsNumbers(data, y);
     const xValues = holdsNumbers(data, x);
     // Columns (values up the y axis): above / below. Bars (values along

@@ -61,7 +61,8 @@ describe('pure pieces', () => {
     expect(businessLayerDefaults({ type: 'text' }, {}, 'layer1', data, 'x', 'y')).toEqual({ vjust: 'outside' });
     expect(businessLayerDefaults({ type: 'text' }, { layer1: { vjust: 'bottom' } }, 'layer1', data, 'x', 'y')).toEqual({});
     // Stacked labels stay in their segments (UN 2.3: centred in the data points).
-    expect(businessLayerDefaults({ type: 'text', position: 'stack' }, {}, 'layer1', data, 'x', 'y')).toEqual({});
+    expect(businessLayerDefaults({ type: 'text', position: 'stack' }, {}, 'layer1', data, 'x', 'y')).toEqual({ stackVjust: 0.5 });
+    expect(businessLayerDefaults({ type: 'text', position: 'stack' }, { layer1: { stackVjust: 1 } }, 'layer1', data, 'x', 'y')).toEqual({});
     // Bars: numbers along x, categories down y.
     expect(businessLayerDefaults({ type: 'text' }, {}, 'layer1', [{ x: 3, y: 'a' }], 'x', 'y')).toEqual({ hjust: 'outside' });
     expect(businessLayerDefaults({ type: 'line', legendLabel: 'AC' }, {}, 'layer1', data, 'x', 'y')).toEqual({ endLegend: true });

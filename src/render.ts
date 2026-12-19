@@ -1,3 +1,4 @@
+import { writeValueLabels } from './value-labels';
 import * as d3 from 'd3';
 import { PlotSpec, DataPoint, AesMapping, GeomConfig, PlotOptions, ScaleType, AxisScaleConfig } from './types';
 import { bindData, type BoundPoint } from './bind-data';
@@ -26,6 +27,7 @@ import {
   boundExtent,
   positionLayer,
   textPadSides,
+  roomForNamesAbove,
   standsOnZero,
   isMissingValue,
   estimateTextWidth,
@@ -34,7 +36,6 @@ import {
   titleLineHeight,
   captionLineHeight,
   titleRuns,
-  measureRuns,
   type BuiltPlot,
   periodMonthRow,
 } from './pipeline';
@@ -111,7 +112,8 @@ function wireGroupToggles(
     if (!field) continue;
     if (inferScaleLevel(data, field) !== 'categorical') continue;
     wire(svg.selectAll(`${axisClass} .tick text`), (el) => {
-      const label = (el.textContent ?? '').trim();
+      // A wrapped or shortened name carries its level (panel.ts).
+      const label = el.getAttribute('data-level') ?? (el.textContent ?? '').trim();
       return label === '' ? [] : data.filter(d => String(d[field]) === label);
     });
   }
@@ -421,6 +423,12 @@ function renderFaceted(
       cells.push({ r, c, label: { wrap: wrapVal, row: rowVal, col: colVal }, rows, layerData });
     }
   }
+  // Numbers at the marks written for reading, with the same decimals in
+  // every panel (theme groupedLabels).
+  if (theme.groupedLabels) {
+    writeValueLabels(cells.map(cell => cell.layerData), geoms, spec.format)
+      .forEach((layerData, i) => { cells[i].layerData = layerData; });
+  }
 
   // --- 2. Scales ---------------------------------------------------------------
   // A continuous value axis trains on every layer's own values: the bars of
@@ -459,6 +467,7 @@ function renderFaceted(
     const pads: [number, number] = [Math.max(padPx, textLo), Math.max(padPx, textHi)];
     applyExpandAndLimits(scale, type, cfg, pads, expand,
       isFixedExpand(expand) ? bindings.flatMap(pts => pts.map(p => p.x)) : undefined, onZero);
+    if (axis === 'y') roomForNamesAbove(scale, type, layerGeoms, bindings, spec, theme);
     return scale;
   };
 
@@ -655,7 +664,7 @@ function renderLabelsAndLegend(
   const xTopRoom = layout.xAxisRoomTop ?? 0;
   // Title: its lines at the very top, left-aligned with the panel
   // (ggplot2 labs(title =)); **bold** runs as ggtext's element_markdown().
-  if (built.titleLines && built.titleLines.length > 0) {
+  if (built.titleRuns && built.titleRuns.length > 0) {
     const lineHeight = titleLineHeight(theme);
     const top = -layout.margin.top + (layout.titleTop ?? 0);
     // plot.title.position = "plot": from the plot's left margin, past the
@@ -664,7 +673,7 @@ function renderLabelsAndLegend(
       ? -layout.margin.left + (layout.titleTop ?? 0)
       : 0;
     const titleG = g.append('g').attr('class', 'ggpbi-title');
-    built.titleLines.forEach((line, i) => {
+    built.titleRuns.forEach((runs, i) => {
       const text = titleG.append('text')
         .attr('class', 'ggpbi-title-line')
         .attr('x', x)
@@ -672,9 +681,7 @@ function renderLabelsAndLegend(
         .attr('text-anchor', 'start')
         .attr('font-size', `${theme.plotTitleSize}px`)
         .attr('fill', theme.ink);
-      // IBCS UN 2.2: of three lines (who / what / when) only the second names measures; one or two lines: the first
-      const whatLine = built.titleLines!.length >= 3 ? 1 : 0;
-      for (const run of theme.config.titleMeasuresBold && i === whatLine ? measureRuns(line) : titleRuns(line)) {
+      for (const run of runs) {
         const span = text.append('tspan').text(run.text);
         if (run.bold) span.attr('font-weight', 'bold');
       }
@@ -864,6 +871,14 @@ export function renderWithState(
       layerData: built.layers.map(l => l.data),
       endNames: built.endNames,
       endRoom: built.layout.endRoom,
+      // Room for the category names: left of the panel, and from edge to
+      // edge of the plot under it.
+      yLabelRoom: (built.layout.yAxisRoom ?? 0) > 0
+        ? built.layout.yAxisRoom! - built.theme.tickLength - built.theme.axisTextPadding : undefined,
+      xLabelBounds: [
+        -built.layout.margin.left + (built.layout.legendRoom?.left ?? 0),
+        built.layout.innerWidth + built.layout.margin.right - (built.layout.legendRoom?.right ?? 0),
+      ],
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,
       yLabelFormat: parseScaleConfig(built.spec.scales?.y).labels,
       format: built.spec.format,

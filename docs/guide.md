@@ -2772,8 +2772,11 @@ With the axis on the zero line its labels go there too, as in Figure
 EX 1.1-2: the month names stand right under the zero line, and a month
 whose column points down has its name above the line, the same gap off
 it, so no name stands on a column. With month names over years
-(`periodMonths`) only the month moves; the year row and its separators
-stay below.
+(`periodMonths`) only the month moves; the year row stays below the
+line, or goes below the panel when a year would lie on a column. With
+only negative values the line is at the top, with every name above it.
+Where one category has columns on both sides of zero, all names go below
+the panel. Bars have an upright line at zero and none under the panel.
 
 For the whole picture (what the preset is for, recipes, limits and
 sources) see [Business charts](business-charts.md).
@@ -2795,15 +2798,20 @@ down, for example Vertical justification Middle.
 | Rule | IBCS 2.0 | Property that overrides it |
 |---|---|---|
 | Value labels above positive columns, below negative ones, half the digit height off the end; on bars right / left (`vjust` / `hjust` `'outside'`) | UN 2.3 | Layer → Vertical / Horizontal justification |
-| Stacked labels stay centred in their segments | UN 2.3 | — |
+| Stacked labels centred in their segments (`position_stack(vjust = 0.5)`) | UN 2.3 | Layer → Place in segment |
 | Columns and bars 2/3 of their category (`width` 0.74: a width is a share of the band, which is 0.9 of the category) | UN 3.1 | Layer → Width |
 | The value axis starts at zero (`limits = c(0, NA)`, or `c(NA, 0)` for negative values) | no truncated axes | Y Axis → Min / Max |
 | No numbers on the value axis, with or without values at the data | SI 3.1 | Y Axis → Show labels |
 | The legend in stacking order, top segment first | UN 2.3 | Legend → Reverse |
 | A line or area with a Legend label names itself at its end | UN 2.3 | Layer → Legend at end |
-| A space between thousands: 1 040 | examples | Theme → Thousands separator |
+| Values written for reading: thousands grouped with a space (1 040), the report language's decimal mark, at most two decimals and the same number for the whole layer (three significant digits when all values are below 1) | SI 5.2, examples | Layer → Label template; Theme → Thousands separator for the mark |
 | A date axis: month names over years, a line between two years, each year just right of its line | UN 3.3, EX 1.1-2 | X Axis → Date format, Date breaks or Label position (any one) |
 | Year separators and axis text gap, see above | UN 3.3 | Theme → Lines between label groups / Axis text gap |
+
+A value wider than its column moves up by one line at most to clear a
+neighbour. Is it still covered, it is left out, like `check_overlap`, so
+no value stands over the wrong column. Fewer digits bring it back, for
+example the label template `{y:.3s}`.
 
 Columns are the values up the y axis with categories or dates on x;
 bars the other way round. A scatter (numbers on both axes) gets no
