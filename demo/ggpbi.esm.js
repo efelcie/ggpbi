@@ -4844,6 +4844,7 @@ function transform(node) {
 }
 
 // src/scales.ts
+var BAND_PADDING_INNER = 0.1;
 function createScale(data, field, type2, range2, bandOptions) {
   const values = data.map((d) => d[field]);
   const asNumber = (v) => {
@@ -4887,7 +4888,7 @@ function createScale(data, field, type2, range2, bandOptions) {
     case "category": {
       const unique = Array.from(new Set(values.map(String)));
       if (unique.length === 0) throw new Error(`ggpbi: no values in field "${field}" for ordinal scale`);
-      const band2 = band().domain(unique).range(range2).paddingInner(bandOptions?.paddingInner ?? 0.1).paddingOuter(bandOptions?.paddingOuter ?? 0.5);
+      const band2 = band().domain(unique).range(range2).paddingInner(bandOptions?.paddingInner ?? BAND_PADDING_INNER).paddingOuter(bandOptions?.paddingOuter ?? 0.5);
       return Object.assign(
         ((v) => band2(String(v))),
         band2
@@ -5636,6 +5637,7 @@ function referenceLinePositions(points, scale, fixed, key, geomName, naRm) {
   }
   return out;
 }
+var END_LABEL_GAP = 0.35;
 
 // src/geoms/point.ts
 function mulberry32(seed) {
@@ -6222,6 +6224,184 @@ function areaToScene(points, xScale, yScale, config, colorScale) {
   return shareNodes.length > 0 ? [...result, ...shareNodes] : result;
 }
 
+// src/theme.ts
+var PBI_DEFAULT_PALETTE = [
+  "#118DFF",
+  // blue
+  "#12239E",
+  // dark blue
+  "#E66C37",
+  // orange
+  "#6B007B",
+  // purple
+  "#E044A7",
+  // pink
+  "#744EC2",
+  // violet
+  "#D9B300",
+  // gold
+  "#D64550"
+  // red
+];
+var DEFAULT_FONT_FAMILY = "'Segoe UI', wf_segoe-ui_normal, helvetica, arial, sans-serif";
+var DEFAULT_CONFIG = {
+  baseSize: 11,
+  axisTextOverlap: "hide",
+  axisTextDodge: 1,
+  nBreaks: 5,
+  ink: "#333333",
+  paper: "#ffffff",
+  accent: "#118DFF",
+  panelFill: "#EBEBEB",
+  gridColor: "#ffffff",
+  colorPalette: PBI_DEFAULT_PALETTE,
+  isHighContrast: false,
+  gridX: true,
+  gridY: true,
+  gridMinor: true,
+  ticks: true,
+  axisLineX: false,
+  axisLineY: false,
+  fontFamily: DEFAULT_FONT_FAMILY
+};
+function mixColor(hex1, hex2, ratio) {
+  const parse = (h) => {
+    const c = h.replace("#", "");
+    return [parseInt(c.slice(0, 2), 16), parseInt(c.slice(2, 4), 16), parseInt(c.slice(4, 6), 16)];
+  };
+  const [r1, g1, b1] = parse(hex1);
+  const [r2, g2, b2] = parse(hex2);
+  const mix = (a, b) => Math.round(a + (b - a) * ratio);
+  const toHex = (n) => n.toString(16).padStart(2, "0");
+  return `#${toHex(mix(r1, r2))}${toHex(mix(g1, g2))}${toHex(mix(b1, b2))}`;
+}
+var DEFAULT_AXIS_TEXT_PADDING = 3;
+function resolveTheme(config = {}) {
+  const c = { ...DEFAULT_CONFIG, ...config };
+  const halfLine = c.baseSize / 2;
+  const baseLineSize = c.baseSize / 22;
+  const axisTextSize = c.axisTextSize ?? c.baseSize * 0.8;
+  const margin = {
+    top: Math.round(halfLine * 2),
+    right: Math.round(halfLine * 2),
+    bottom: Math.round(halfLine * 2 + axisTextSize + halfLine / 2 + c.baseSize + halfLine / 2),
+    left: Math.round(halfLine * 2 + axisTextSize + halfLine / 2 + c.baseSize + halfLine / 2)
+  };
+  return {
+    config: c,
+    halfLine,
+    baseLineSize,
+    axisTextSize,
+    axisTitleSize: c.baseSize,
+    plotTitleSize: c.titleSize ?? c.baseSize * 1.2,
+    plotCaptionSize: c.baseSize * 0.8,
+    legendTextSize: c.baseSize * 0.8,
+    // Without tick marks the labels keep their gap but the tick length
+    // goes (ggplot2: axis.ticks = element_blank()).
+    tickLength: c.ticks ? 0.5 * halfLine : 0,
+    axisTextMargin: 0.8 * halfLine / 2,
+    axisTextPadding: Math.max(0, c.axisTextPadding ?? DEFAULT_AXIS_TEXT_PADDING),
+    axisGroupLines: c.axisGroupLines === true,
+    axisLineAtZero: c.axisLineAtZero === true,
+    axisTitleMargin: halfLine / 2,
+    margin,
+    ink: c.ink,
+    paper: c.paper,
+    accent: c.accent,
+    axisTextColor: c.axisTextColor ?? mixColor(c.ink, c.paper, 0.3),
+    axisTickColor: mixColor(c.ink, c.paper, 0.2),
+    panelFill: c.panelFill,
+    gridColor: c.gridColor,
+    axisTextOverlap: c.axisTextOverlap,
+    axisTextDodge: c.axisTextDodge,
+    nBreaks: c.nBreaks,
+    pointSize: c.baseSize / 11 * 1.5,
+    colorPalette: c.colorPalette,
+    isHighContrast: c.isHighContrast,
+    highContrastStrokeWidth: c.isHighContrast ? 2 : 0,
+    gridX: c.gridX,
+    gridY: c.gridY,
+    gridMinor: c.gridMinor,
+    ticks: c.ticks,
+    axisLineX: c.axisLineX,
+    axisLineY: c.axisLineY,
+    fontFamily: c.fontFamily || DEFAULT_FONT_FAMILY
+  };
+}
+function axisLabelPriority(n) {
+  if (n <= 0) return [];
+  if (n === 1) return [0];
+  if (n === 2) return [0, 1];
+  const result = [0, n - 1];
+  function between(lo, hi) {
+    const span = hi - lo + 1;
+    if (span <= 2) return;
+    const mid = lo + Math.floor((span - 1) / 2);
+    result.push(mid);
+    between(lo, mid);
+    between(mid, hi);
+  }
+  between(0, n - 1);
+  return result;
+}
+function themeGrey(baseSize = 11) {
+  return { baseSize, ...GREY_DEFAULTS };
+}
+var GREY_DEFAULTS = {
+  panelFill: "#EBEBEB",
+  gridColor: "#ffffff",
+  ink: "#333333",
+  paper: "#ffffff"
+};
+function themeMinimal(baseSize = 11) {
+  return { baseSize, panelFill: "#ffffff", gridColor: "#e0e0e0", ink: "#333333" };
+}
+var DIGIT_HEIGHT_EM = 0.72;
+var VALUE_GAP_EM = DIGIT_HEIGHT_EM / 2;
+var LABEL_OUTSIDE_VJUST = {
+  ggplot2: { above: -0.5, below: 1.5 },
+  // Rounded to two places, as the ggplot2 view writes them: -0.51, 1.54.
+  business: { above: -Math.round(VALUE_GAP_EM / 0.7 * 100) / 100, below: Math.round((DIGIT_HEIGHT_EM + VALUE_GAP_EM) / 0.7 * 100) / 100 }
+};
+function themeBusiness(baseSize = 11) {
+  const textSize = Math.round(baseSize * 12 / 11 * 10) / 10;
+  return {
+    baseSize,
+    axisTextSize: textSize,
+    axisTextColor: "#333333",
+    titleSize: textSize,
+    titlePosition: "plot",
+    titleMeasuresBold: true,
+    titleGap: 1,
+    panelFill: "#ffffff",
+    gridColor: "#ffffff",
+    ink: "#000000",
+    paper: "#ffffff",
+    gridX: false,
+    gridY: false,
+    gridMinor: false,
+    ticks: false,
+    axisLineX: true,
+    // The category axis is the zero line (EX 1.1-2).
+    axisLineAtZero: true,
+    // A short line between the years of a month axis (UN 3.3).
+    axisGroupLines: true,
+    // The tick labels half the digit height of the value font off the
+    // axis, like the values off their columns (VALUE_GAP_EM).
+    axisTextPadding: Math.round(textSize * VALUE_GAP_EM * 100) / 100
+  };
+}
+function themeDark(baseSize = 11) {
+  return {
+    baseSize,
+    panelFill: "#2d2d2d",
+    gridColor: "#444444",
+    ink: "#e0e0e0",
+    paper: "#1a1a1a",
+    accent: "#5599ff"
+  };
+}
+
 // src/geoms/text.ts
 function renderLabelTemplate(template, d, fmt) {
   const format2 = fmt?.bigMark !== void 0 ? markedFormat(fmt.bigMark, fmt.locale) : format;
@@ -6257,9 +6437,17 @@ function hjustAnchor(hjust, estimatedWidth) {
 function vjustDy(vjust) {
   return `${Math.round(vjust * 0.7 * 1e3) / 1e3}em`;
 }
+var OUTSIDE_GAP_EM = VALUE_GAP_EM;
+function outsideVjust(value) {
+  return typeof value === "number" && value < 0 ? LABEL_OUTSIDE_VJUST.business.below : LABEL_OUTSIDE_VJUST.business.above;
+}
+function outsideHjust(value, fontSize) {
+  const negative = typeof value === "number" && value < 0;
+  return { textAnchor: negative ? "end" : "start", dx: (negative ? -1 : 1) * OUTSIDE_GAP_EM * fontSize };
+}
 var REPEL_MAX_LABELS = 250;
 function repelLayout(boxes, anchors, innerWidth, innerHeight2, placed = []) {
-  const PAD = 3;
+  const PAD2 = 3;
   const POINT_R = 6;
   const DIRS = [
     [0, -1],
@@ -6274,8 +6462,8 @@ function repelLayout(boxes, anchors, innerWidth, innerHeight2, placed = []) {
   const overlapArea = (b, x2, y2) => {
     let area = 0;
     for (const o of placed) {
-      const ox = Math.max(0, (b.w + o.w) / 2 + PAD - Math.abs(x2 - o.x));
-      const oy = Math.max(0, (b.h + o.h) / 2 + PAD - Math.abs(y2 - o.y));
+      const ox = Math.max(0, (b.w + o.w) / 2 + PAD2 - Math.abs(x2 - o.x));
+      const oy = Math.max(0, (b.h + o.h) / 2 + PAD2 - Math.abs(y2 - o.y));
       area += ox * oy;
     }
     for (const p of anchors) {
@@ -6357,7 +6545,7 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
   const labelOf = (d) => config.labelTemplate ? renderLabelTemplate(config.labelTemplate, unstacked(d), shared?.format) : String(d.label ?? unstacked(d).y ?? "");
   const dodge = dodgeOffsetPx(textPoints, xScale, yScale, config);
   const occupied = [];
-  const emOf = (dy) => {
+  const emOf2 = (dy) => {
     const m = /^(-?[\d.]+)em$/.exec(dy.trim());
     return m ? Number(m[1]) : 0;
   };
@@ -6449,21 +6637,25 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
     const label = labelOf(d);
     const lines = label.split("\n");
     const estimatedWidth = Math.max(...lines.map((l) => l.length)) * fontSize * GLYPH_EM;
+    const raw = unstacked(d);
     let textAnchor = configAnchor;
     let dx = 0;
     if (config.hjust === "inward") {
       textAnchor = xPos < innerWidth / 2 ? "start" : "end";
+    } else if (config.hjust === "outside") {
+      ({ textAnchor, dx } = outsideHjust(raw.x, fontSize));
     } else if (typeof config.hjust === "number" && Number.isFinite(config.hjust)) {
       ({ textAnchor, dx } = hjustAnchor(config.hjust, estimatedWidth));
     }
-    const oneLineDy = config.vjust === "inward" ? yPos < innerHeight2 / 2 ? "1.1em" : "-0.5em" : typeof config.vjust === "number" && Number.isFinite(config.vjust) ? vjustDy(config.vjust) : configDy;
-    const vjustOfBlock = typeof config.vjust === "number" && Number.isFinite(config.vjust) ? config.vjust : config.vjust === "inward" ? yPos < innerHeight2 / 2 ? 1 : 0 : 0.5;
-    const dy = lines.length > 1 ? `${Math.round((emOf(oneLineDy) - (1 - vjustOfBlock) * (lines.length - 1) * TEXT_LINE_HEIGHT) * 1e3) / 1e3}em` : oneLineDy;
+    const vjust = config.vjust === "outside" ? outsideVjust(raw.y) : config.vjust;
+    const oneLineDy = vjust === "inward" ? yPos < innerHeight2 / 2 ? "1.1em" : "-0.5em" : typeof vjust === "number" && Number.isFinite(vjust) ? vjustDy(vjust) : configDy;
+    const vjustOfBlock = typeof vjust === "number" && Number.isFinite(vjust) ? vjust : vjust === "inward" ? yPos < innerHeight2 / 2 ? 1 : 0 : 0.5;
+    const dy = lines.length > 1 ? `${Math.round((emOf2(oneLineDy) - (1 - vjustOfBlock) * (lines.length - 1) * TEXT_LINE_HEIGHT) * 1e3) / 1e3}em` : oneLineDy;
     if (config.checkOverlap) {
       const w = estimatedWidth;
       const anchorX = xPos + dx;
       const x0 = textAnchor === "start" ? anchorX : textAnchor === "end" ? anchorX - w : anchorX - w / 2;
-      const cy = yPos + emOf(dy) * fontSize;
+      const cy = yPos + emOf2(dy) * fontSize;
       const box = { x0, x1: x0 + w, y0: cy - fontSize * 0.8, y1: cy + fontSize * 0.2 };
       const pad2 = 1;
       const collides = occupied.some((o) => box.x0 - pad2 < o.x1 && box.x1 + pad2 > o.x0 && box.y0 - pad2 < o.y1 && box.y1 + pad2 > o.y0);
@@ -6472,7 +6664,6 @@ function textToScene(points, xScale, yScale, config, colorScale, innerWidth = 0,
     }
     const fill2 = colorOf(d);
     const style = { fill: fill2 };
-    const raw = unstacked(d);
     const xVal = valueText.x(raw.x);
     const yVal = valueText.y(raw.y);
     const node = {
@@ -9589,7 +9780,8 @@ function legendSettingsOf(spec) {
     ...position === "inside" && spec.legendPositionInside && { positionInside: spec.legendPositionInside },
     ...position === "inside" && spec.legendJustification !== void 0 && { justification: spec.legendJustification },
     ...grid,
-    ...spec.legendReverse && { reverse: true }
+    ...spec.legendReverse && { reverse: true },
+    ...spec.endLegendMode === "always" && { endNames: "always" }
   };
   return Object.keys(settings).length > 0 ? settings : void 0;
 }
@@ -9633,162 +9825,117 @@ function renderLegend(parent, entries, title, geoms, theme2, innerWidth, options
   return direction === "vertical" ? keysTop(title, theme2) + grid.nrow * rowHeight : grid.nrow * rowHeight;
 }
 
-// src/theme.ts
-var PBI_DEFAULT_PALETTE = [
-  "#118DFF",
-  // blue
-  "#12239E",
-  // dark blue
-  "#E66C37",
-  // orange
-  "#6B007B",
-  // purple
-  "#E044A7",
-  // pink
-  "#744EC2",
-  // violet
-  "#D9B300",
-  // gold
-  "#D64550"
-  // red
-];
-var DEFAULT_FONT_FAMILY = "'Segoe UI', wf_segoe-ui_normal, helvetica, arial, sans-serif";
-var DEFAULT_CONFIG = {
-  baseSize: 11,
-  axisTextOverlap: "hide",
-  axisTextDodge: 1,
-  nBreaks: 5,
-  ink: "#333333",
-  paper: "#ffffff",
-  accent: "#118DFF",
-  panelFill: "#EBEBEB",
-  gridColor: "#ffffff",
-  colorPalette: PBI_DEFAULT_PALETTE,
-  isHighContrast: false,
-  gridX: true,
-  gridY: true,
-  gridMinor: true,
-  ticks: true,
-  axisLineX: false,
-  axisLineY: false,
-  fontFamily: DEFAULT_FONT_FAMILY
+// src/label-avoid.ts
+var GLYPH_EM2 = 0.6;
+var emOf = (dy) => {
+  const v = parseFloat(dy ?? "0");
+  return Number.isFinite(v) ? v : 0;
 };
-function mixColor(hex1, hex2, ratio) {
-  const parse = (h) => {
-    const c = h.replace("#", "");
-    return [parseInt(c.slice(0, 2), 16), parseInt(c.slice(2, 4), 16), parseInt(c.slice(4, 6), 16)];
-  };
-  const [r1, g1, b1] = parse(hex1);
-  const [r2, g2, b2] = parse(hex2);
-  const mix = (a, b) => Math.round(a + (b - a) * ratio);
-  const toHex = (n) => n.toString(16).padStart(2, "0");
-  return `#${toHex(mix(r1, r2))}${toHex(mix(g1, g2))}${toHex(mix(b1, b2))}`;
+function textBox(node, offset = { x: 0, y: 0 }) {
+  const fs = node.fontSize ?? 12;
+  const lines = String(node.text ?? "").split("\n");
+  const w = Math.max(...lines.map((l) => l.length)) * fs * GLYPH_EM2;
+  const ax = node.x + (node.dx ?? 0) + offset.x;
+  const x0 = node.textAnchor === "start" ? ax : node.textAnchor === "end" ? ax - w : ax - w / 2;
+  const baseline = node.y + emOf(node.dy) * fs + offset.y;
+  const extra = (lines.length - 1) * (node.lineHeight ?? 1.2) * fs;
+  return { x0, x1: x0 + w, y0: baseline - 0.8 * fs, y1: baseline + 0.2 * fs + extra };
 }
-function resolveTheme(config = {}) {
-  const c = { ...DEFAULT_CONFIG, ...config };
-  const halfLine = c.baseSize / 2;
-  const baseLineSize = c.baseSize / 22;
-  const axisTextSize = c.axisTextSize ?? c.baseSize * 0.8;
-  const margin = {
-    top: Math.round(halfLine * 2),
-    right: Math.round(halfLine * 2),
-    bottom: Math.round(halfLine * 2 + axisTextSize + halfLine / 2 + c.baseSize + halfLine / 2),
-    left: Math.round(halfLine * 2 + axisTextSize + halfLine / 2 + c.baseSize + halfLine / 2)
+var translateOf = (t2) => {
+  const m = /translate\(\s*([-\d.e]+)[\s,]+([-\d.e]+)\s*\)/.exec(t2 ?? "");
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : { x: 0, y: 0 };
+};
+function obstaclesOf(nodes, offset = { x: 0, y: 0 }) {
+  const out = [];
+  const walk = (n, o) => {
+    if (n.type === "group") {
+      const t2 = translateOf(n.transform);
+      for (const c of n.children) walk(c, { x: o.x + t2.x, y: o.y + t2.y });
+      return;
+    }
+    if (n.type === "rect") {
+      if (!(n.width > 0 && n.height > 0)) return;
+      out.push({ kind: "box", box: { x0: n.x + o.x, x1: n.x + n.width + o.x, y0: n.y + o.y, y1: n.y + n.height + o.y } });
+    } else if (n.type === "line") {
+      out.push({ kind: "segment", x1: n.x1 + o.x, y1: n.y1 + o.y, x2: n.x2 + o.x, y2: n.y2 + o.y });
+    } else if (n.type === "text") {
+      if (!n.text) return;
+      out.push({ kind: "box", box: textBox(n, o) });
+    } else if (n.type === "path") {
+      const t2 = translateOf(n.transform);
+      const ox = o.x + t2.x;
+      const oy = o.y + t2.y;
+      const d = n.d ?? "";
+      if (/^[\sML\d.,eZz-]+$/.test(d)) {
+        for (const part of d.split(/(?=M)/)) {
+          const nums = part.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) ?? [];
+          for (let k = 2; k + 1 < nums.length; k += 2) {
+            out.push({ kind: "segment", x1: nums[k - 2] + ox, y1: nums[k - 1] + oy, x2: nums[k] + ox, y2: nums[k + 1] + oy });
+          }
+        }
+      } else if (n.transform) {
+        const r = Math.max(0, ...d.match(/-?[\d.]+/g)?.map((v) => Math.abs(Number(v))) ?? []);
+        if (r > 0 && r < 50) out.push({ kind: "box", box: { x0: ox - r, x1: ox + r, y0: oy - r, y1: oy + r } });
+      }
+    }
   };
-  return {
-    config: c,
-    halfLine,
-    baseLineSize,
-    axisTextSize,
-    axisTitleSize: c.baseSize,
-    plotTitleSize: c.titleSize ?? c.baseSize * 1.2,
-    plotCaptionSize: c.baseSize * 0.8,
-    legendTextSize: c.baseSize * 0.8,
-    // Without tick marks the labels keep their gap but the tick length
-    // goes (ggplot2: axis.ticks = element_blank()).
-    tickLength: c.ticks ? 0.5 * halfLine : 0,
-    axisTextMargin: 0.8 * halfLine / 2,
-    axisTitleMargin: halfLine / 2,
-    margin,
-    ink: c.ink,
-    paper: c.paper,
-    accent: c.accent,
-    axisTextColor: c.axisTextColor ?? mixColor(c.ink, c.paper, 0.3),
-    axisTickColor: mixColor(c.ink, c.paper, 0.2),
-    panelFill: c.panelFill,
-    gridColor: c.gridColor,
-    axisTextOverlap: c.axisTextOverlap,
-    axisTextDodge: c.axisTextDodge,
-    nBreaks: c.nBreaks,
-    pointSize: c.baseSize / 11 * 1.5,
-    colorPalette: c.colorPalette,
-    isHighContrast: c.isHighContrast,
-    highContrastStrokeWidth: c.isHighContrast ? 2 : 0,
-    gridX: c.gridX,
-    gridY: c.gridY,
-    gridMinor: c.gridMinor,
-    ticks: c.ticks,
-    axisLineX: c.axisLineX,
-    axisLineY: c.axisLineY,
-    fontFamily: c.fontFamily || DEFAULT_FONT_FAMILY
-  };
+  for (const n of nodes) walk(n, offset);
+  return out;
 }
-function axisLabelPriority(n) {
-  if (n <= 0) return [];
-  if (n === 1) return [0];
-  if (n === 2) return [0, 1];
-  const result = [0, n - 1];
-  function between(lo, hi) {
-    const span = hi - lo + 1;
-    if (span <= 2) return;
-    const mid = lo + Math.floor((span - 1) / 2);
-    result.push(mid);
-    between(lo, mid);
-    between(mid, hi);
+var PAD = 1;
+function segmentHits(s, b) {
+  let t02 = 0;
+  let t12 = 1;
+  const dx = s.x2 - s.x1;
+  const dy = s.y2 - s.y1;
+  const edges = [
+    [-dx, s.x1 - b.x0],
+    [dx, b.x1 - s.x1],
+    [-dy, s.y1 - b.y0],
+    [dy, b.y1 - s.y1]
+  ];
+  for (const [p, q2] of edges) {
+    if (p === 0) {
+      if (q2 < 0) return false;
+    } else {
+      const r = q2 / p;
+      if (p < 0) {
+        if (r > t12) return false;
+        if (r > t02) t02 = r;
+      } else {
+        if (r < t02) return false;
+        if (r < t12) t12 = r;
+      }
+    }
   }
-  between(0, n - 1);
-  return result;
+  return true;
 }
-function themeGrey(baseSize = 11) {
-  return { baseSize, ...GREY_DEFAULTS };
+function hits(b, obstacles) {
+  const p = { x0: b.x0 - PAD, x1: b.x1 + PAD, y0: b.y0 - PAD, y1: b.y1 + PAD };
+  for (const o of obstacles) {
+    if (o.kind === "box") {
+      if (p.x0 < o.box.x1 && p.x1 > o.box.x0 && p.y0 < o.box.y1 && p.y1 > o.box.y0) return true;
+    } else if (segmentHits(o, p)) {
+      return true;
+    }
+  }
+  return false;
 }
-var GREY_DEFAULTS = {
-  panelFill: "#EBEBEB",
-  gridColor: "#ffffff",
-  ink: "#333333",
-  paper: "#ffffff"
-};
-function themeMinimal(baseSize = 11) {
-  return { baseSize, panelFill: "#ffffff", gridColor: "#e0e0e0", ink: "#333333" };
-}
-function themeBusiness(baseSize = 11) {
-  const textSize = Math.round(baseSize * 12 / 11 * 10) / 10;
-  return {
-    baseSize,
-    axisTextSize: textSize,
-    axisTextColor: "#333333",
-    titleSize: textSize,
-    titlePosition: "plot",
-    panelFill: "#ffffff",
-    gridColor: "#ffffff",
-    ink: "#000000",
-    paper: "#ffffff",
-    gridX: false,
-    gridY: false,
-    gridMinor: false,
-    ticks: false,
-    axisLineX: true
-  };
-}
-function themeDark(baseSize = 11) {
-  return {
-    baseSize,
-    panelFill: "#2d2d2d",
-    gridColor: "#444444",
-    ink: "#e0e0e0",
-    paper: "#1a1a1a",
-    accent: "#5599ff"
-  };
+function makeWay(node, dir, obstacles, bounds, offset = { x: 0, y: 0 }) {
+  const box = textBox(node, offset);
+  if (!hits(box, obstacles)) return box;
+  const [sx, sy] = dir === "up" ? [0, -1] : dir === "down" ? [0, 1] : dir === "left" ? [-1, 0] : [1, 0];
+  const limit = Math.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+  for (let k = 1; k <= limit; k++) {
+    const b = { x0: box.x0 + sx * k, x1: box.x1 + sx * k, y0: box.y0 + sy * k, y1: box.y1 + sy * k };
+    if (b.x0 < bounds.x0 || b.x1 > bounds.x1 || b.y0 < bounds.y0 || b.y1 > bounds.y1) break;
+    if (!hits(b, obstacles)) {
+      if (sy !== 0) node.y += sy * k;
+      else node.dx = (node.dx ?? 0) + sx * k;
+      return b;
+    }
+  }
+  return box;
 }
 
 // src/position.ts
@@ -10027,7 +10174,7 @@ function breakOffset(breaks, explicit) {
   const gap = +b - +a;
   return (d, k) => new Date(+d + k * gap);
 }
-function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt, top3 = false) {
+function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt, top3 = false, groupLines, monthRow) {
   const step = breakOffset(breaks, parseDateBreaks(fmt.dateBreaks));
   if (!step || breaks.length === 0) return;
   const xs = layerData.flat().map((p) => p.x instanceof Date ? +p.x : NaN).filter(Number.isFinite).sort((a, b) => a - b);
@@ -10037,15 +10184,70 @@ function placePeriodLabels(axisGroup, xScale, breaks, layerData, fmt, top3 = fal
   const tickText = axisGroup.select(".tick text");
   const y2 = tickText.empty() ? top3 ? -9 : 9 : Number(tickText.attr("y"));
   axisGroup.selectAll(".tick text").remove();
-  starts.forEach((start2, i) => {
+  const rowShift = monthRow ? (top3 ? -1 : 1) * TICK_LINE_HEIGHT * monthRow : 0;
+  if (monthRow) {
+    let monthName;
+    try {
+      monthName = new Intl.DateTimeFormat(fmt.locale, { month: "short" });
+    } catch {
+      monthName = new Intl.DateTimeFormat(void 0, { month: "short" });
+    }
+    const byMonth = /* @__PURE__ */ new Map();
+    for (const v of xs) {
+      const m = +timeMonth.floor(new Date(v));
+      const list = byMonth.get(m);
+      if (list) list.push(v);
+      else byMonth.set(m, [v]);
+    }
+    for (const [m, inside] of byMonth) {
+      const monthStart = new Date(m);
+      axisGroup.append("text").attr("class", "ggpbi-period-label ggpbi-period-month").attr("x", (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2).attr("y", y2).attr("dy", top3 ? "0em" : "0.71em").attr("text-anchor", "middle").attr("fill", "currentColor").attr("data-period-start", m).attr("data-period-end", +timeMonth.offset(monthStart, 1)).text(monthName.format(monthStart));
+    }
+  }
+  const periods = starts.map((start2, i) => {
     const end = i + 1 < starts.length ? starts[i + 1] : step(start2, 1);
     const inside = xs.filter((v) => v >= +start2 && v < +end);
-    if (inside.length === 0) return;
-    const x2 = (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2;
-    axisGroup.append("text").attr("class", "ggpbi-period-label").attr("x", x2).attr("y", y2).attr("dy", top3 ? "0em" : "0.71em").attr("text-anchor", "middle").attr("fill", "currentColor").attr("data-period-start", +start2).attr("data-period-end", +end).text(labels[i]);
+    return { start: start2, end, label: labels[i], first: inside[0], last: inside[inside.length - 1] };
+  }).filter((p) => p.first !== void 0);
+  const boundary = (a, b) => (xScale(new Date(a.last)) + xScale(new Date(b.first))) / 2;
+  const [rangeLo, rangeHi] = xScale.range().slice().sort((a, b) => a - b);
+  periods.forEach((period, i) => {
+    const { start: start2, end } = period;
+    const inside = [period.first, period.last];
+    const previousLast = i > 0 ? periods[i - 1].last : void 0;
+    if (groupLines && previousLast !== void 0) {
+      const lineX = boundary(periods[i - 1], period);
+      const length = groupLines.tickLength + groupLines.axisTextPadding + (monthRow ? 2 : 1) * TICK_LINE_HEIGHT * groupLines.axisTextSize;
+      const rise = groupLineRise(groupLines);
+      axisGroup.append("line").attr("class", "ggpbi-axis-group-line").attr("x1", lineX).attr("x2", lineX).attr("y1", top3 ? rise : -rise).attr("y2", top3 ? -length : length).style("stroke", groupLines.ink).style("stroke-width", `${Math.max(1, groupLines.baseLineSize)}px`);
+    }
+    let x2 = (xScale(new Date(inside[0])) + xScale(new Date(inside[inside.length - 1]))) / 2;
+    let anchor = "middle";
+    if (groupLines && periods.length > 1) {
+      if (i === 0) return;
+      const w = period.label.length * 0.6 * groupLines.axisTextSize;
+      x2 = boundary(periods[i - 1], period) + groupLines.axisTextPadding;
+      anchor = "start";
+      const right2 = i + 1 < periods.length ? boundary(period, periods[i + 1]) : rangeHi;
+      if (right2 - x2 < w + 0.25 * groupLines.axisTextSize) return;
+    } else if (groupLines) {
+      const half = (period.label.length * 0.6 / 2 + 0.25) * groupLines.axisTextSize;
+      if (x2 - rangeLo < half || rangeHi - x2 < half) return;
+    }
+    axisGroup.append("text").attr("class", "ggpbi-period-label").attr("x", x2).attr("y", y2 + rowShift).attr("dy", top3 ? "0em" : "0.71em").attr("text-anchor", anchor).attr("fill", "currentColor").attr("data-period-start", +start2).attr("data-period-end", +end).text(period.label);
   });
 }
 var clipCounter = 0;
+function zeroInside(scale) {
+  if (typeof scale?.bandwidth === "function" || typeof scale?.domain !== "function") return void 0;
+  const [a, b] = scale.domain();
+  if (typeof a !== "number" || typeof b !== "number") return void 0;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  if (!(lo < 0 && hi > 0)) return void 0;
+  const px = scale(0);
+  return Number.isFinite(px) ? px : void 0;
+}
 function layerNudgePx(geom, xScale, yScale) {
   const nudge = layerNudge(geom);
   return { x: nudgeOffsetPx(xScale, nudge.x), y: nudgeOffsetPx(yScale, nudge.y) };
@@ -10087,20 +10289,24 @@ function applyOverlapCheck(axisGroup, direction) {
     if (typeof node.getBoundingClientRect !== "function") continue;
     const rect = node.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) continue;
-    let lo, hi;
+    let lo, hi, cLo, cHi;
     if (direction === "x") {
       lo = rect.left;
       hi = rect.right;
+      cLo = rect.top;
+      cHi = rect.bottom;
     } else {
       lo = rect.top;
       hi = rect.bottom;
+      cLo = rect.left;
+      cHi = rect.right;
     }
     const pad2 = 2;
-    const overlaps = occupied.some(([oLo, oHi]) => lo - pad2 < oHi && hi + pad2 > oLo);
+    const overlaps = occupied.some(([oLo, oHi, ocLo, ocHi]) => lo - pad2 < oHi && hi + pad2 > oLo && Math.min(cHi, ocHi) - Math.max(cLo, ocLo) > Math.min(cHi - cLo, ocHi - ocLo) / 2);
     if (overlaps) {
       node.style.display = "none";
     } else {
-      occupied.push([lo, hi]);
+      occupied.push([lo, hi, cLo, cHi]);
     }
   }
 }
@@ -10217,7 +10423,9 @@ function segmentHitsBox(ax, ay, bx, by, b) {
   return t02 <= t12;
 }
 function drawEndMarks(ctx, yTicks) {
-  const { panelG, xScale, yScale, theme: theme2, geoms, layerData, colorScale, innerHeight: innerHeight2 } = ctx;
+  const { panelG, xScale, yScale, theme: theme2, geoms, layerData, colorScale, innerHeight: innerHeight2, endNames } = ctx;
+  const outside = (ctx.endRoom ?? 0) > 0;
+  const besideEnd = [];
   const xo = bandOffset(xScale);
   const yo = bandOffset(yScale);
   const fontSize = theme2.axisTextSize;
@@ -10260,7 +10468,8 @@ function drawEndMarks(ctx, yTicks) {
   let group2;
   geoms.forEach((geom, li) => {
     if (geom.type !== "line" && geom.type !== "area") return;
-    if (!geom.endPoint && !geom.endLabel) return;
+    const name2 = endNames?.[li];
+    if (!geom.endPoint && !geom.endLabel && !name2) return;
     for (const [key, groupPts] of groupsOf(li)) {
       const sorted = [...groupPts].sort((a, b) => px(a) - px(b));
       const last = sorted[sorted.length - 1];
@@ -10278,32 +10487,90 @@ function drawEndMarks(ctx, yTicks) {
           }
         }
       }
-      if (at !== "yearEnds") targets.push({ i: sorted.length - 1, final: true });
+      if (at !== "yearEnds" || name2) targets.push({ i: sorted.length - 1, final: true });
+      const nameOnlyAtEnd = at === "yearEnds";
       const peers = targets.map((t2) => sorted[t2.i].y).filter((v) => typeof v === "number");
       for (const { i, final } of targets) {
-        markPoint(group2, geom, color2, sorted[i], sorted[i - 1], final, peers);
+        const own = final ? name2 : void 0;
+        markPoint(group2, geom, color2, sorted[i], sorted[i - 1], final, peers, own, own !== void 0 && nameOnlyAtEnd);
       }
     }
   });
-  function markPoint(g, geom, color2, point2, prev, final, peers) {
+  drawBesideEnd();
+  function drawBesideEnd() {
+    if (besideEnd.length === 0) return;
+    const step = fontSize * 1.15;
+    const items = [...besideEnd].sort((a, b) => a.y - b.y);
+    const ys = items.map((it) => it.y);
+    for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + step);
+    const top3 = -theme2.halfLine * 2 + fontSize / 2;
+    const bottom2 = innerHeight2 - fontSize / 2;
+    const over = ys[ys.length - 1] - bottom2;
+    if (over > 0) for (let i = 0; i < ys.length; i++) ys[i] -= over;
+    for (let i = ys.length - 1; i >= 0; i--) {
+      const floor = i === 0 ? top3 : top3 + i * step;
+      ys[i] = Math.max(ys[i], floor);
+    }
+    items.forEach((it, i) => {
+      const label = it.g.append("text").attr("class", "ggpbi-end-label ggpbi-end-label-outside").attr("x", it.x).attr("y", ys[i] + fontSize * 0.35).attr("text-anchor", "start").attr("font-size", `${fontSize}px`).attr("font-weight", 400).attr("fill", it.color);
+      label.append("tspan").attr("class", "ggpbi-end-name").text(it.text ? `${it.name} ` : it.name);
+      if (it.text) label.append("tspan").attr("class", "ggpbi-end-value").attr("font-weight", it.weight).text(it.text);
+    });
+  }
+  function nearestFree(x2, y2, w, h) {
+    const top3 = -theme2.halfLine * 2;
+    const step = Math.max(2, Number.isFinite(fontSize) ? fontSize * 0.5 : 0);
+    const reach = Math.min(Math.hypot(ctx.innerWidth, innerHeight2), step * 80);
+    if (!Number.isFinite(reach)) return void 0;
+    for (let d = step; d <= reach; d += step) {
+      const n = Math.max(8, Math.round(2 * Math.PI * d / step));
+      for (let k = 0; k < n; k++) {
+        const a = -Math.PI / 2 + 2 * Math.PI * k / n;
+        const cx = x2 + d * Math.cos(a);
+        const cy = y2 + d * Math.sin(a);
+        const b = { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2, name: "free" };
+        if (b.x0 < 0 || b.x1 > ctx.innerWidth || b.y0 < top3 || b.y1 > innerHeight2) continue;
+        if (collisions(b) === 0) return b;
+      }
+    }
+    return void 0;
+  }
+  function drawLeader(g, x2, y2, b, r) {
+    const ex = Math.max(b.x0, Math.min(x2, b.x1));
+    const ey = Math.max(b.y0, Math.min(y2, b.y1));
+    const len = Math.hypot(ex - x2, ey - y2);
+    if (len <= r + fontSize * 0.5) return;
+    const sx = x2 + (ex - x2) / len * r;
+    const sy = y2 + (ey - y2) / len * r;
+    g.append("line").attr("class", "ggpbi-end-leader").attr("x1", sx).attr("y1", sy).attr("x2", ex).attr("y2", ey).attr("stroke", theme2.axisTextColor ?? "#A6A6A6").attr("stroke-width", 0.5);
+  }
+  function markPoint(g, geom, color2, point2, prev, final, peers, name2, nameOnly = false) {
     const x2 = px(point2);
     const y2 = py(point2);
     const lineWidth = geom.size ?? 2;
     const r = Math.max(2.5, lineWidth * 1.4);
-    if (geom.endPoint) {
+    if (geom.endPoint && !nameOnly) {
       g.append("circle").attr("class", "ggpbi-end-point").attr("cx", x2).attr("cy", y2).attr("r", r).attr("fill", color2);
       placed.push({ x0: x2 - r, x1: x2 + r, y0: y2 - r, y1: y2 + r });
     }
-    if (!geom.endLabel) return;
-    const text = geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, point2, ctx.format) : typeof point2.y === "number" ? formatLikeAxis(
+    if (!geom.endLabel && !name2) return;
+    const text = nameOnly || !geom.endLabel ? "" : geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, point2, ctx.format) : typeof point2.y === "number" ? formatLikeAxis(
       point2.y,
       numericTicks,
       ctx.yLabelFormat,
       { ...ctx.format, unit: ctx.yLabelUnit, unitSuffix: ctx.yUnitSuffix, decimals: ctx.yLabelDecimals },
       peers
     ) : String(point2.y);
-    if (!text) return;
-    const w = text.length * fontSize * (geom.labelTemplate ? 0.58 : 0.62);
+    if (!text && !name2) return;
+    const valueW = geom.labelTemplate || !final ? 400 : 600;
+    if (outside && final && name2) {
+      const gap2 = (geom.endPoint && !nameOnly ? r : lineWidth / 2) + fontSize * END_LABEL_GAP;
+      besideEnd.push({ g, x: x2 + gap2, y: y2, name: name2, text: "", color: color2, weight: valueW });
+      if (!text) return;
+      name2 = void 0;
+    }
+    const nameW = name2 ? name2.length * fontSize * 0.58 + (text ? fontSize * 0.3 : 0) : 0;
+    const w = nameW + text.length * fontSize * (geom.labelTemplate ? 0.58 : 0.62);
     const h = fontSize;
     const gap = (geom.endPoint ? r : lineWidth / 2) + fontSize * 0.35;
     const lift = gap + fontSize * 0.25;
@@ -10313,21 +10580,32 @@ function drawEndMarks(ctx, yTicks) {
       below: { x0: x2 - w, x1: x2, y0: y2 + gap, y1: y2 + gap + h },
       beside: { x0: x2 - gap - w, x1: x2 - gap, y0: y2 - h / 2, y1: y2 + h / 2 },
       higher: { x0: x2 - w, x1: x2, y0: y2 - gap - 2 * h, y1: y2 - gap - h },
-      lower: { x0: x2 - w, x1: x2, y0: y2 + gap + h, y1: y2 + gap + 2 * h }
+      lower: { x0: x2 - w, x1: x2, y0: y2 + gap + h, y1: y2 + gap + 2 * h },
+      // Starting at the point: for a point at the left edge, where the
+      // spots ending at it would run out of the panel.
+      aboveRight: { x0: x2, x1: x2 + w, y0: y2 - gap - h, y1: y2 - gap },
+      belowRight: { x0: x2, x1: x2 + w, y0: y2 + gap, y1: y2 + gap + h }
     };
     const dy = prev ? y2 - py(prev) : 0;
     const order = !prev || Math.abs(dy) < 0.5 ? ["above", "below", "beside", "higher", "lower"] : dy < 0 ? ["above", "beside", "below", "higher", "lower"] : ["below", "beside", "above", "lower", "higher"];
     if (!final) order.unshift("centred");
-    const candidates = order.map((name2) => ({ ...spots[name2], name: name2 }));
+    const candidates = order.map((name3) => ({ ...spots[name3], name: name3 }));
     const [first, , third] = order.filter((n) => n !== "centred");
     for (const k of [0.5, 1, 1.5, 2, 3]) {
       const sft = w * k;
-      for (const name2 of [first, third]) {
-        const b2 = spots[name2];
-        candidates.push({ x0: b2.x0 - sft, x1: b2.x1 - sft, y0: b2.y0, y1: b2.y1, name: name2 });
+      for (const name3 of [first, third]) {
+        const b2 = spots[name3];
+        candidates.push({ x0: b2.x0 - sft, x1: b2.x1 - sft, y0: b2.y0, y1: b2.y1, name: name3 });
       }
     }
-    const inside = (b2) => b2.x0 >= 0 && b2.y0 >= -theme2.halfLine * 2 && b2.y1 <= innerHeight2;
+    for (const name3 of ["aboveRight", "belowRight"]) candidates.push({ ...spots[name3], name: name3 });
+    const top3 = -theme2.halfLine * 2;
+    const inside = (b2) => b2.x0 >= 0 && b2.y0 >= top3 && b2.y1 <= innerHeight2;
+    const clampInto = (b2) => {
+      const dx = Math.max(0, -b2.x0);
+      const dy2 = b2.y0 < top3 ? top3 - b2.y0 : b2.y1 > innerHeight2 ? Math.max(top3 - b2.y0, innerHeight2 - b2.y1) : 0;
+      return { ...b2, x0: b2.x0 + dx, x1: b2.x1 + dx, y0: b2.y0 + dy2, y1: b2.y1 + dy2 };
+    };
     let best;
     let bestScore = Infinity;
     for (const b2 of candidates) {
@@ -10339,10 +10617,21 @@ function drawEndMarks(ctx, yTicks) {
         if (score2 === 0) break;
       }
     }
-    const b = best ?? candidates[0];
+    let free;
+    if (!best || bestScore > 0) free = nearestFree(x2, y2, w, h);
+    const b = free ?? best ?? clampInto(candidates[0]);
     placed.push(b);
-    const centred = b.name === "centred";
-    g.append("text").attr("class", "ggpbi-end-label").attr("x", centred ? (b.x0 + b.x1) / 2 : b.x1).attr("y", b.y1 - fontSize * 0.2).attr("text-anchor", centred ? "middle" : "end").attr("font-size", `${fontSize}px`).attr("font-weight", geom.labelTemplate || !final ? 400 : 600).attr("fill", color2).text(text);
+    if (free) drawLeader(g, x2, y2, free, geom.endPoint ? r : lineWidth / 2);
+    const centred = b.name === "centred" || b.name === "free";
+    const label = g.append("text").attr("class", "ggpbi-end-label").attr("x", centred ? (b.x0 + b.x1) / 2 : b.x1).attr("y", b.y1 - fontSize * 0.2).attr("text-anchor", centred ? "middle" : "end").attr("font-size", `${fontSize}px`).attr("fill", color2);
+    const valueWeight = valueW;
+    if (!name2) {
+      label.attr("font-weight", valueWeight).text(text);
+      return;
+    }
+    label.attr("font-weight", 400);
+    label.append("tspan").attr("class", "ggpbi-end-name").text(text ? `${name2} ` : name2);
+    if (text) label.append("tspan").attr("class", "ggpbi-end-value").attr("font-weight", valueWeight).text(text);
   }
 }
 function renderPanel(ctx) {
@@ -10383,14 +10672,14 @@ function renderPanel(ctx) {
   svg.insert("defs", ":first-child").append("clipPath").attr("id", clipId).append("rect").attr("x", 0).attr("y", 0).attr("width", innerWidth).attr("height", innerHeight2);
   const geomClipGroup = panelG.append("g").attr("class", "ggpbi-geom-clip").attr("clip-path", `url(#${clipId})`);
   const xTop = ctx.xPosition === "top";
-  const xAxis = (xTop ? axisTop : axisBottom)(xScale).tickSize(theme2.tickLength).tickSizeOuter(0);
+  const xAxis = (xTop ? axisTop : axisBottom)(xScale).tickSize(theme2.tickLength).tickPadding(theme2.axisTextPadding).tickSizeOuter(0);
   if (xBreaks) {
     xAxis.tickValues(xBreaks.ticks).tickFormat((_d, i) => xBreaks.labels[i] ?? "");
   } else {
     xAxis.ticks(theme2.nBreaks);
   }
   const yRight = ctx.yPosition === "right";
-  const yAxis = (yRight ? axisRight : axisLeft)(yScale).tickSize(theme2.tickLength).tickSizeOuter(0);
+  const yAxis = (yRight ? axisRight : axisLeft)(yScale).tickSize(theme2.tickLength).tickPadding(theme2.axisTextPadding).tickSizeOuter(0);
   if (yBreaks) {
     yAxis.tickValues(yBreaks.ticks).tickFormat((_d, i) => yBreaks.labels[i] ?? "");
   } else {
@@ -10399,14 +10688,16 @@ function renderPanel(ctx) {
   const xAxisOffset = ctx.xAxisOffset ?? 0;
   const xAxisGroup = panelG.append("g").attr("class", "ggpbi-axis-x").attr("transform", `translate(0,${xTop ? -xAxisOffset : innerHeight2 + xAxisOffset})`).call(xAxis);
   if (ctx.showXAxis === false) xAxisGroup.remove();
-  else if (ctx.xDateLabelPosition === "period" && xBreaks && xBreaks.ticks[0] instanceof Date) {
+  else if ((ctx.xDateLabelPosition === "period" || ctx.xDateLabelPosition === "periodMonths") && xBreaks && xBreaks.ticks[0] instanceof Date) {
     placePeriodLabels(
       xAxisGroup,
       xScale,
       xBreaks.ticks,
       ctx.layerData,
       { ...ctx.format, dateFormat: ctx.xDateFormat, dateBreaks: ctx.xDateBreaks },
-      xTop
+      xTop,
+      theme2.axisGroupLines ? theme2 : void 0,
+      ctx.xDateLabelPosition === "periodMonths" && ctx.xPeriodMonths === true ? theme2.axisTextSize : void 0
     );
   }
   xAxisGroup.attr("font-family", theme2.fontFamily);
@@ -10417,7 +10708,16 @@ function renderPanel(ctx) {
   } else {
     xAxisGroup.select(".domain").style("display", "none");
   }
-  if (ctx.xShowLabels === false) xAxisGroup.selectAll(".tick text").remove();
+  let zeroAxisY;
+  if (theme2.axisLineX && theme2.axisLineAtZero && !xTop && ctx.showXAxis !== false) {
+    const zeroY = zeroInside(yScale);
+    zeroAxisY = zeroY;
+    if (zeroY !== void 0) {
+      xAxisGroup.select(".domain").style("display", "none");
+      panelG.append("line").attr("class", "ggpbi-axis-x-zero").attr("x1", 0).attr("x2", innerWidth).attr("y1", zeroY).attr("y2", zeroY).style("stroke", theme2.ink).style("stroke-width", `${Math.max(1, theme2.baseLineSize * 2)}px`);
+    }
+  }
+  if (ctx.xShowLabels === false) xAxisGroup.selectAll(".tick text, .ggpbi-period-label, .ggpbi-axis-group-line").remove();
   const yAxisGroup = panelG.append("g").attr("class", "ggpbi-axis-y").attr("font-family", theme2.fontFamily).call(yAxis);
   if (yRight) yAxisGroup.attr("transform", `translate(${innerWidth},0)`);
   if (ctx.showYAxis === false) yAxisGroup.remove();
@@ -10429,7 +10729,11 @@ function renderPanel(ctx) {
     yAxisGroup.select(".domain").style("display", "none");
   }
   if (ctx.yShowLabels === false) yAxisGroup.selectAll(".tick text").remove();
+  if (theme2.axisGroupLines && ctx.showXAxis !== false && ctx.xShowLabels !== false) {
+    drawGroupLines(xAxisGroup, xScale, theme2, xTop);
+  }
   breakTickLines(xAxisGroup, xTop ? "top" : "bottom");
+  if (zeroAxisY !== void 0) labelsAtZero(xAxisGroup, zeroAxisY, ctx, theme2);
   breakTickLines(yAxisGroup, "side");
   if (theme2.axisTextOverlap === "hide") {
     applyOverlapCheck(xAxisGroup, "x");
@@ -10462,6 +10766,7 @@ function renderPanel(ctx) {
       })
     }
   };
+  const built = [];
   for (let li = 0; li < geoms.length; li++) {
     const geom = geoms[li];
     const layerBound = layerData[li] ?? [];
@@ -10483,12 +10788,20 @@ function renderPanel(ctx) {
         }
       }
       const nodes = sceneBuilder(layerBound, xScale, yScale, geom, layerColorScale, innerWidth, innerHeight2, repelShared);
+      built.push({ li, geom, layerGroup, nodes, nudge });
+    } catch (err) {
+      console.warn(`ggpbi: layer ${li} (${geom.type}) failed to render, skipping.`, err);
+      layerGroup.append("text").attr("class", "ggpbi-layer-error").attr("x", innerWidth / 2).attr("y", innerHeight2 / 2).attr("text-anchor", "middle").attr("fill", theme2.axisTextColor).attr("font-size", `${theme2.axisTextSize}px`).attr("opacity", 0.6).text(`Layer "${geom.type}" failed`);
+    }
+  }
+  makeWayForOutsideLabels(built, innerWidth, innerHeight2);
+  for (const { geom, layerGroup, nodes, li } of built) {
+    try {
       renderSceneNodes(layerGroup, nodes);
       const selectedFill = geom.selectedFill;
       if (selectedFill) layerGroup.selectAll(".ggpbi-bar").attr("data-selected-fill", selectedFill);
     } catch (err) {
       console.warn(`ggpbi: layer ${li} (${geom.type}) failed to render, skipping.`, err);
-      layerGroup.append("text").attr("class", "ggpbi-layer-error").attr("x", innerWidth / 2).attr("y", innerHeight2 / 2).attr("text-anchor", "middle").attr("fill", theme2.axisTextColor).attr("font-size", `${theme2.axisTextSize}px`).attr("opacity", 0.6).text(`Layer "${geom.type}" failed`);
     }
   }
   drawEndMarks(ctx, yTicks);
@@ -10496,6 +10809,87 @@ function renderPanel(ctx) {
     panelG.selectAll(`.ggpbi-bar, rect.${CROSS_HIGHLIGHT_SHARE_CLASS}`).attr("stroke", theme2.ink).attr("stroke-width", theme2.highContrastStrokeWidth);
     panelG.selectAll(".ggpbi-point").attr("stroke", theme2.ink).attr("stroke-width", theme2.highContrastStrokeWidth);
   }
+}
+function makeWayForOutsideLabels(built, innerWidth, innerHeight2) {
+  const outsideLayers = built.filter((b) => b.geom.type === "text" && (b.geom.vjust === "outside" || b.geom.hjust === "outside"));
+  if (outsideLayers.length === 0) return;
+  const bounds = { x0: -0.5, x1: innerWidth + 0.5, y0: -0.5, y1: innerHeight2 + 0.5 };
+  const obstaclesBy = new Map(built.map((b) => [b.li, obstaclesOf(b.nodes, b.nudge)]));
+  for (const layer2 of outsideLayers) {
+    const others = built.filter((b) => b.li !== layer2.li).flatMap((b) => obstaclesBy.get(b.li) ?? []);
+    const vertical = layer2.geom.vjust === "outside";
+    const placed = [];
+    for (const node of layer2.nodes) {
+      if (node.type !== "text" || !node.text) continue;
+      const d = node.data ?? {};
+      const v = vertical ? d.y : d.x;
+      const negative = typeof v === "number" && v < 0;
+      const dir = vertical ? negative ? "down" : "up" : negative ? "left" : "right";
+      const box = makeWay(node, dir, [...others, ...placed], bounds, layer2.nudge);
+      placed.push({ kind: "box", box });
+    }
+    obstaclesBy.set(layer2.li, obstaclesOf(layer2.nodes, layer2.nudge));
+  }
+}
+function groupLineRise(theme2) {
+  return theme2.axisTextPadding + 0.71 * theme2.axisTextSize;
+}
+function drawGroupLines(axis2, xScale, theme2, top3) {
+  if (typeof xScale.bandwidth !== "function" || typeof xScale.step !== "function") return;
+  const domain = xScale.domain();
+  const gap = (xScale.step() - xScale.bandwidth()) / 2;
+  const lines = Math.max(2, ...domain.map((v) => String(v).split("\n").length));
+  const length = theme2.tickLength + theme2.axisTextPadding + lines * TICK_LINE_HEIGHT * theme2.axisTextSize;
+  domain.forEach((value, i) => {
+    if (i === 0 || !String(value).includes("\n")) return;
+    const x2 = xScale(value) - gap;
+    axis2.append("line").attr("class", "ggpbi-axis-group-line").attr("x1", x2).attr("x2", x2).attr("y1", top3 ? groupLineRise(theme2) : -groupLineRise(theme2)).attr("y2", top3 ? -length : length).style("stroke", theme2.ink).style("stroke-width", `${Math.max(1, theme2.baseLineSize)}px`);
+  });
+}
+function labelsAtZero(axis2, zeroY, ctx, theme2) {
+  axis2.attr("transform", `translate(0,${zeroY})`);
+  const keyOf = (v) => v instanceof Date ? `d${v.getTime()}` : String(v);
+  const reach = /* @__PURE__ */ new Map();
+  ctx.geoms.forEach((geom, li) => {
+    if (geom.type !== "bar" && geom.type !== "col") return;
+    for (const p of ctx.layerData[li] ?? []) {
+      const k = keyOf(p.x);
+      const r = reach.get(k) ?? [0, 0];
+      for (const v of [p.y, p._v0, p._v1]) {
+        if (typeof v === "number" && Number.isFinite(v)) {
+          r[0] = Math.min(r[0], v);
+          r[1] = Math.max(r[1], v);
+        }
+      }
+      reach.set(k, r);
+    }
+  });
+  const fs = theme2.axisTextSize;
+  const pad2 = theme2.axisTextPadding;
+  const pointsDown = (r) => r !== void 0 && r[0] < 0 && r[1] <= 0;
+  axis2.selectAll(".ggpbi-period-month").each(function() {
+    const el = select_default2(this);
+    const start2 = Number(el.attr("data-period-start"));
+    const end = Number(el.attr("data-period-end"));
+    let r;
+    for (const [k, v] of reach) {
+      const t2 = Number(k.slice(1));
+      if (k[0] !== "d" || !(t2 >= start2 && t2 < end)) continue;
+      r = r ? [Math.min(r[0], v[0]), Math.max(r[1], v[1])] : [...v];
+    }
+    if (!pointsDown(r)) return;
+    const lastBaseline = Number(el.attr("y") ?? 0) + 0.71 * fs;
+    el.classed("ggpbi-axis-label-above", true).attr("transform", `translate(0,${-(pad2 + lastBaseline)})`);
+  });
+  axis2.selectAll(".tick").each(function(d) {
+    if (!pointsDown(reach.get(keyOf(d)))) return;
+    const text = select_default2(this).select("text");
+    if (text.empty()) return;
+    const lines = Math.max(1, text.selectAll("tspan").size());
+    const lastBaseline = theme2.tickLength + pad2 + 0.71 * fs + (lines - 1) * TICK_LINE_HEIGHT * fs;
+    text.attr("class", "ggpbi-axis-label-above").attr("transform", `translate(0,${-(pad2 + lastBaseline)})`);
+    select_default2(this).select("line").style("display", "none");
+  });
 }
 function breakTickLines(axis2, side) {
   axis2.selectAll(".tick text").each(function() {
@@ -10647,6 +11041,7 @@ ${inner.join(",\n")},
   if (legendSettings === false) lines.push("  .legend(false)");
   else if (legendSettings) lines.push(`  .legend(${objectLiteral({ ...legendSettings })})`);
   if (spec.title) lines.push(`  .title(${q(spec.title)})`);
+  if (spec.caption) lines.push(`  .caption(${q(spec.caption)})`);
   if (typeof spec.subtitle === "string" && spec.subtitle !== "auto") {
     lines.push(`  .subtitle(${q(spec.subtitle)})`);
   }
@@ -39289,6 +39684,7 @@ var KNOWN_METHODS = /* @__PURE__ */ new Set([
   "theme",
   "subtitle",
   "title",
+  "caption",
   "format",
   "size",
   "renderTo",
@@ -39401,6 +39797,11 @@ var Parser2 = class {
         case "title": {
           if (typeof args[0] !== "string") throw new ParseError(`.title() needs a string`, name2.line);
           patch.title = args[0];
+          break;
+        }
+        case "caption": {
+          if (typeof args[0] !== "string") throw new ParseError(`.caption() needs a string`, name2.line);
+          patch.caption = args[0];
           break;
         }
         case "format":
@@ -39639,6 +40040,7 @@ function applyCodeEdit(live, patch, labels = {}) {
   spec.highlight = mergeHighlight(live.highlight, patch.highlight, spec.aes);
   Object.assign(spec, legendFromPatch(patch.legend));
   spec.title = patch.title !== void 0 && patch.title !== "" ? patch.title : void 0;
+  spec.caption = patch.caption !== void 0 && patch.caption !== "" ? patch.caption : void 0;
   spec.subtitle = patch.subtitle !== void 0 ? patch.subtitle : live.subtitle === "auto" || live.subtitle === "always" ? live.subtitle : void 0;
   if (patch.format) {
     spec.format = { ...live.format, ...resolve(patch.format, live.format) };
@@ -39657,7 +40059,8 @@ function legendFromPatch(value) {
     legendNrow: void 0,
     legendNcol: void 0,
     legendByrow: void 0,
-    legendReverse: void 0
+    legendReverse: void 0,
+    endLegendMode: void 0
   };
   if (value === false) return { ...out, showLegend: false };
   if (!value || value === true) return out;
@@ -39680,6 +40083,7 @@ function legendFromPatch(value) {
   if (typeof value.ncol === "number" && value.ncol >= 1) out.legendNcol = Math.floor(value.ncol);
   if (value.byrow === true) out.legendByrow = true;
   if (value.reverse === true) out.legendReverse = true;
+  if (value.endNames === "always") out.endLegendMode = "always";
   return out;
 }
 
@@ -39709,6 +40113,7 @@ var GEOM_OPTIONS = [
   "vjust",
   "labelTemplate",
   "legendLabel",
+  "endLegend",
   "patternAngle",
   "patternSpacing",
   "patternDensity",
@@ -39731,7 +40136,7 @@ var GEOM_OPTIONS = [
 ];
 var SCALE_KEYS = ["type", "min", "max", "labels", "dateLabels", "dateBreaks", "dateLabelPosition", "labelUnit", "unitSuffix", "labelDecimals", "labelColor", "showLabels", "position", "expand", "reverse"];
 var FACET_KEYS = ["wrap", "row", "col", "ncol", "nrow", "freeX", "freeY", "heights", "widths", "strips", "rowAxes"];
-var THEME_KEYS = ["preset", "panelFill", "gridColor", "ink", "paper", "baseSize", "fontFamily", "gridX", "gridY", "gridMinor", "ticks"];
+var THEME_KEYS = ["preset", "panelFill", "gridColor", "ink", "paper", "baseSize", "endRoom", "fontFamily", "gridX", "gridY", "gridMinor", "ticks"];
 var THEME_PRESETS = ["grey", "minimal", "dark"];
 var options = (labels, type2) => labels.map((label) => ({ label, type: type2 }));
 function createGgpbiCompletions(fields = []) {
@@ -41065,7 +41470,7 @@ function baselineEm(geom) {
   const m = /^(-?[\d.]+)em$/.exec((geom.dy ?? "0.35em").trim());
   return m ? Number(m[1]) : 0.35;
 }
-function textPadSides(geoms, bindings, axis2, type2, sizePx, extent2) {
+function textPadSides(geoms, bindings, axis2, type2, sizePx, extent2, endLabelSize = 0) {
   if (type2 === "ordinal" || type2 === "category") return [0, 0];
   const fwd = scaleForward(type2);
   const t02 = extent2 ? fwd(extent2[0]) : NaN;
@@ -41073,9 +41478,33 @@ function textPadSides(geoms, bindings, axis2, type2, sizePx, extent2) {
   const pxPerUnit = Number.isFinite(t12 - t02) && t12 > t02 && sizePx > 0 ? sizePx / (t12 - t02) : 0;
   let lo = 0;
   let hi = 0;
+  const keyOf = (v) => v instanceof Date ? `d${v.getTime()}` : String(v);
+  const otherReach = (own, across) => {
+    const reach = /* @__PURE__ */ new Map();
+    geoms.forEach((g, j) => {
+      if (j === own || !g || g.type === "text") return;
+      for (const p of bindings[j] ?? []) {
+        if (isMissingValue(p[across])) continue;
+        const k = keyOf(p[across]);
+        const r = reach.get(k) ?? [Infinity, -Infinity];
+        for (const f of axis2 === "y" ? ["y", "ymin", "ymax", "yend"] : ["x", "xmin", "xmax", "xend"]) {
+          const v = p[f];
+          if (typeof v === "number" && Number.isFinite(v)) {
+            r[0] = Math.min(r[0], v);
+            r[1] = Math.max(r[1], v);
+          }
+        }
+        reach.set(k, r);
+      }
+    });
+    return reach;
+  };
+  const MARK_PX = 3;
   geoms.forEach((geom, i) => {
     if (geom?.type !== "text") return;
     const points = bindings[i] ?? [];
+    const outside = (axis2 === "x" ? geom.hjust : geom.vjust) === "outside" && geom.repel !== true;
+    const reach = outside ? otherReach(i, axis2 === "y" ? "x" : "y") : void 0;
     const hasExplicitLabel = points.some((p) => Object.prototype.hasOwnProperty.call(p, "label"));
     const fixed = geom.repel === true || (geom.angle ?? 0) !== 0;
     if ((axis2 === "x" ? geom.hjust : geom.vjust) === "inward" && !fixed) return;
@@ -41096,11 +41525,17 @@ function textPadSides(geoms, bindings, axis2, type2, sizePx, extent2) {
       let towardHi;
       if (axis2 === "x") {
         const w = estimateTextWidth(textLabelOf(geom, p), fontSize);
-        const share = hjustShare(geom);
-        towardLo = w * share;
-        towardHi = w * (1 - share);
+        if (geom.hjust === "outside") {
+          const { textAnchor, dx } = outsideHjust(p.x, fontSize);
+          towardLo = textAnchor === "end" ? w - dx : 0;
+          towardHi = textAnchor === "start" ? w + dx : 0;
+        } else {
+          const share = hjustShare(geom);
+          towardLo = w * share;
+          towardHi = w * (1 - share);
+        }
       } else {
-        const baseline = baselineEm(geom) * fontSize;
+        const baseline = (geom.vjust === "outside" ? outsideVjust(p.y) * 0.7 : baselineEm(geom)) * fontSize;
         towardLo = baseline + 0.2 * fontSize;
         towardHi = 0.8 * fontSize - baseline;
       }
@@ -41110,8 +41545,57 @@ function textPadSides(geoms, bindings, axis2, type2, sizePx, extent2) {
       const roomHi = pxPerUnit > 0 ? (t12 - t2) * pxPerUnit : 0;
       lo = Math.max(lo, towardLo - roomLo);
       hi = Math.max(hi, towardHi - roomHi);
+      const r = reach?.get(keyOf(p[axis2 === "y" ? "x" : "y"]));
+      if (r && typeof pos === "number" && pxPerUnit > 0) {
+        if (towardHi > 0 && r[1] > pos && Number.isFinite(fwd(r[1]))) {
+          hi = Math.max(hi, towardHi + MARK_PX - (t12 - fwd(r[1])) * pxPerUnit);
+        }
+        if (towardLo > 0 && r[0] < pos && Number.isFinite(fwd(r[0]))) {
+          lo = Math.max(lo, towardLo + MARK_PX - (fwd(r[0]) - t02) * pxPerUnit);
+        }
+      }
     }
   });
+  if (axis2 === "y" && endLabelSize > 0) {
+    geoms.forEach((geom, i) => {
+      if (geom?.type !== "line" && geom?.type !== "area" || geom.endLabel !== true) return;
+      const at = geom.endMarksAt ?? "last";
+      const lineWidth = geom.size ?? 2;
+      const gap = (geom.endPoint ? Math.max(2.5, lineWidth * 1.4) : lineWidth / 2) + endLabelSize * 0.35;
+      const groups2 = /* @__PURE__ */ new Map();
+      for (const p of bindings[i] ?? []) {
+        if (isMissingValue(p.x) || isMissingValue(p.y) || typeof p.y !== "number") continue;
+        const key = p.color === void 0 ? "" : String(p.color);
+        if (!groups2.has(key)) groups2.set(key, []);
+        groups2.get(key).push(p);
+      }
+      const order = (v) => v instanceof Date ? v.getTime() : typeof v === "number" ? v : NaN;
+      for (const pts of groups2.values()) {
+        const sorted = pts.every((p) => Number.isFinite(order(p.x))) ? [...pts].sort((a, b) => order(a.x) - order(b.x)) : pts;
+        const targets = [];
+        if (at !== "last") {
+          for (let k = 0; k + 1 < sorted.length; k++) {
+            const a = sorted[k].x;
+            const b = sorted[k + 1].x;
+            if (a instanceof Date && b instanceof Date && a.getFullYear() !== b.getFullYear()) targets.push({ i: k, final: false });
+          }
+        }
+        if (at !== "yearEnds") targets.push({ i: sorted.length - 1, final: true });
+        for (const { i: k, final } of targets) {
+          const v = sorted[k].y;
+          const prev = sorted[k - 1]?.y;
+          const need = gap + endLabelSize + (final ? 0 : endLabelSize * 0.25) + 1;
+          const t2 = fwd(v);
+          if (!Number.isFinite(t2)) continue;
+          if (prev === void 0 || v >= prev || !final) {
+            hi = Math.max(hi, need - (pxPerUnit > 0 ? (t12 - t2) * pxPerUnit : 0));
+          } else {
+            lo = Math.max(lo, need - (pxPerUnit > 0 ? (t2 - t02) * pxPerUnit : 0));
+          }
+        }
+      }
+    });
+  }
   return [Math.max(0, lo), Math.max(0, hi)];
 }
 function bandTextPaddingOuter(geoms, bindings, levels, widthPx, paddingInner) {
@@ -41278,7 +41762,7 @@ function trainScales(spec, data, layerBindings, innerWidth, innerHeight2, theme2
   widenDomain(xScale, positionedExtent(layerBindings, geoms, "x", xType));
   widenDomain(yScale, positionedExtent(layerBindings, geoms, "y", yType));
   const sides = (scale, axis2, type2, size, pad2) => {
-    const [lo, hi] = textPadSides(geoms, layerBindings, axis2, type2, size, numericDomain(scale));
+    const [lo, hi] = textPadSides(geoms, layerBindings, axis2, type2, size, numericDomain(scale), theme2.axisTextSize);
     return [Math.max(pad2, lo), Math.max(pad2, hi)];
   };
   applyExpandAndLimits(
@@ -41401,6 +41885,7 @@ function layerLegendEntries(spec, data) {
     const geom = layer2.geom;
     const template = geom.legendLabel?.trim();
     if (!template) continue;
+    if (labelsItsEnd(geom)) continue;
     if (!layerHasData(layer2, spec, data)) continue;
     const label = template.includes("{") ? resolveLegendLabel(template, layerRows(layer2, spec, data), data, spec.dataFieldNames)?.trim() : template;
     if (!label || seen.has(label)) continue;
@@ -41415,6 +41900,62 @@ function layerLegendEntries(spec, data) {
     });
   }
   return entries;
+}
+function labelsItsEnd(geom) {
+  return geom.endLegend === true && (geom.type === "line" || geom.type === "area") && (geom.legendLabel?.trim() ?? "") !== "";
+}
+function layerEndNames(spec, data) {
+  return spec.layers.map((layer2) => {
+    const geom = layer2.geom;
+    if (!labelsItsEnd(geom)) return void 0;
+    const template = geom.legendLabel.trim();
+    const name2 = template.includes("{") ? resolveLegendLabel(template, layerRows(layer2, spec, data), data, spec.dataFieldNames)?.trim() : template;
+    return name2 || void 0;
+  });
+}
+function endLegendRoom(spec, names, theme2) {
+  const facet = spec.facet;
+  if (facet?.row || facet?.col || facet?.wrap) return 0;
+  const yCfg = parseScaleConfig(spec.scales?.y);
+  if (yCfg.position === "right" && (yCfg.showLabels !== false || !isBlankLabel(spec.yLabel))) return 0;
+  const fixed = theme2.config.endRoom ?? 0;
+  if (fixed > 0) return Math.round(fixed);
+  const fs = theme2.axisTextSize;
+  let widest = 0;
+  spec.layers.forEach((layer2, i) => {
+    const name2 = names[i];
+    if (!name2) return;
+    widest = Math.max(widest, name2.length * fs * 0.58);
+  });
+  if (widest === 0) return 0;
+  return Math.ceil(END_LABEL_GAP * fs + 4 + widest + theme2.halfLine);
+}
+function endNamesCrowded(spec, bindings, names, scales, theme2) {
+  const ends = [];
+  spec.layers.forEach((_layer, i) => {
+    if (!names[i]) return;
+    let best;
+    for (const p of bindings[i] ?? []) {
+      if (p.x == null || p.y == null) continue;
+      const x2 = Number(scales.x(p.x));
+      const y2 = Number(scales.y(p.y));
+      if (!Number.isFinite(x2) || !Number.isFinite(y2)) continue;
+      if (!best || x2 > best.x) best = { x: x2, y: y2 };
+    }
+    if (best) ends.push(best.y);
+  });
+  if (ends.length < 2) return false;
+  ends.sort((a, b) => a - b);
+  const step = theme2.axisTextSize * 1.15;
+  return ends.some((y2, i) => i > 0 && y2 - ends[i - 1] < step);
+}
+function namesToLegend(spec) {
+  return {
+    ...spec,
+    endLegendMode: "always",
+    showLegend: true,
+    layers: spec.layers.map((l) => l.geom.endLegend ? { ...l, geom: { ...l.geom, endLegend: false } } : l)
+  };
 }
 function layerRows(layer2, spec, data) {
   const field = layerValueField(layer2, spec);
@@ -41492,7 +42033,19 @@ function xTickLabelLineCount(spec) {
   }
   return n;
 }
-function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHeight, titleLineCount = 0) {
+function periodMonthRow(spec, theme2) {
+  const xField = spec.aes.x;
+  if (!xField || parseScaleConfig(spec.scales?.x).dateLabelPosition !== "periodMonths") return false;
+  const months = /* @__PURE__ */ new Set();
+  for (const d of spec.data ?? []) {
+    const v = d[xField];
+    if (v instanceof Date) months.add(v.getFullYear() * 12 + v.getMonth());
+  }
+  if (months.size < 2) return false;
+  const span = Math.max(...months) - Math.min(...months) + 1;
+  return span * 2.3 * theme2.axisTextSize <= 0.85 * (spec.width ?? 600);
+}
+function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHeight, titleLineCount = 0, captionLineCount = 0, endRoom = 0, legendInEndRoom = false) {
   const width = spec.width ?? 600;
   const height = spec.height ?? 400;
   let baseMargin = margin ?? theme2.margin;
@@ -41506,7 +42059,7 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
     const labelWidth = estimateYTickLabelWidth(spec, spec.data ?? [], theme2);
     const titleRoom2 = yTitle ? theme2.axisTitleSize + theme2.axisTitleMargin : 0;
     const required = Math.ceil(
-      theme2.halfLine * 2 + titleRoom2 + labelWidth + theme2.tickLength + (yText ? AXIS_TICK_PADDING : 0)
+      theme2.halfLine * 2 + titleRoom2 + labelWidth + theme2.tickLength + (yText ? theme2.axisTextPadding : 0)
     );
     const cap = Math.floor(width * 0.4);
     const floor = yTitle && yText ? theme2.margin.left : Math.round(theme2.halfLine * 2);
@@ -41515,8 +42068,9 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
     const xTitle = !isBlankLabel(spec.xLabel);
     const xAxis = drawsOuterXAxis(spec);
     const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
-    const extraLines = xText ? Math.round((xTickLabelLineCount(spec) - 1) * theme2.axisTextSize * TICK_LINE_HEIGHT) : 0;
-    const xSide = extraLines + (xTitle && xText ? theme2.margin.bottom : Math.round(
+    const extraLines = xText ? Math.round((xTickLabelLineCount(spec) - 1 + (periodMonthRow(spec, theme2) ? 1 : 0)) * theme2.axisTextSize * TICK_LINE_HEIGHT) : 0;
+    const extraGap = xText ? Math.round(theme2.axisTextPadding - AXIS_TICK_PADDING) : 0;
+    const xSide = extraLines + extraGap + (xTitle && xText ? theme2.margin.bottom : Math.round(
       theme2.halfLine * 2 + (xText ? theme2.axisTextSize + theme2.halfLine / 2 : xAxis ? theme2.tickLength : 0) + (xTitle ? theme2.axisTitleSize + theme2.halfLine / 2 : 0)
     ));
     const outer = Math.round(theme2.halfLine * 2);
@@ -41528,18 +42082,21 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
   }
   const legendSide = spec.legendPosition ?? "right";
   const legendRowHeight = legendWidth > 0 ? Math.ceil((legendHeight ?? theme2.legendTextSize * 1.2) + theme2.halfLine * 2) : 0;
+  const inEndRoom = legendInEndRoom && legendSide === "right" && endRoom > 0 && legendWidth > 0;
   const legendRoom = {
     top: legendSide === "top" ? legendRowHeight : 0,
-    right: legendSide === "right" ? legendWidth : 0,
+    // In the end room it takes only what does not fit there.
+    right: legendSide === "right" ? inEndRoom ? Math.max(0, legendWidth - endRoom) : legendWidth : 0,
     bottom: legendSide === "bottom" ? legendRowHeight : 0,
     left: legendSide === "left" ? legendWidth : 0
   };
-  const titleRoom = titleLineCount > 0 ? Math.round(titleLineCount * titleLineHeight(theme2) + theme2.halfLine) : 0;
+  const titleRoom = titleLineCount > 0 ? Math.round((titleLineCount + Math.max(0, theme2.config.titleGap ?? 0)) * titleLineHeight(theme2) + theme2.halfLine) : 0;
+  const captionRoom = captionLineCount > 0 ? Math.round(captionLineCount * captionLineHeight(theme2) + theme2.halfLine) : 0;
   const effectiveMargin = {
     ...baseMargin,
     left: baseMargin.left + legendRoom.left,
-    right: baseMargin.right + legendRoom.right,
-    bottom: baseMargin.bottom + legendRoom.bottom,
+    right: baseMargin.right + legendRoom.right + endRoom,
+    bottom: baseMargin.bottom + legendRoom.bottom + captionRoom,
     // Subtitle sits above the panel — reserve a line plus breathing room;
     // the title takes its lines at the very top.
     top: baseMargin.top + legendRoom.top + titleRoom + (hasSubtitle ?? !!spec.subtitle ? Math.round(theme2.plotCaptionSize * 1.9) : 0)
@@ -41552,9 +42109,32 @@ function computeLayout(spec, theme2, legendWidth, margin, hasSubtitle, legendHei
     margin: effectiveMargin,
     yAxisRoom,
     legendRoom,
+    ...endRoom > 0 && { endRoom },
+    ...inEndRoom && { legendInEndRoom: true },
     xAxisRoomTop,
-    ...titleRoom > 0 && { titleRoom, titleTop: (margin ?? theme2.margin).top }
+    ...titleRoom > 0 && { titleRoom, titleTop: (margin ?? theme2.margin).top },
+    ...captionRoom > 0 && { captionRoom }
   };
+}
+function captionLineHeight(theme2) {
+  return theme2.plotCaptionSize * 1.3;
+}
+function resolveCaptionLines(caption, data, width, fontSize, names = {}) {
+  const lines = resolveTitleLines(caption, data, names);
+  if (!lines) return void 0;
+  const out = [];
+  for (const line of lines) {
+    let cur2 = "";
+    for (const word of line.split(/ +/)) {
+      const next = cur2 ? `${cur2} ${word}` : word;
+      if (cur2 && estimateTextWidth(next, fontSize) > width) {
+        out.push(cur2);
+        cur2 = word;
+      } else cur2 = next;
+    }
+    if (cur2) out.push(cur2);
+  }
+  return out;
 }
 function titleLineHeight(theme2) {
   return theme2.plotTitleSize * 1.25;
@@ -41575,6 +42155,51 @@ function titleRuns(line) {
   }
   if (last < line.length) runs.push({ text: line.slice(last), bold: false });
   return runs;
+}
+function measureRuns(line) {
+  if (line.includes("**")) return titleRuns(line);
+  const out = [];
+  const push = (text, bold) => {
+    if (text === "") return;
+    const last = out[out.length - 1];
+    if (last && last.bold === bold) last.text += text;
+    else out.push({ text, bold });
+  };
+  const segments = [];
+  let depth = 0, start2 = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (c === "," && depth === 0) {
+      segments.push(line.slice(start2, i));
+      start2 = i;
+    }
+  }
+  segments.push(line.slice(start2));
+  segments.forEach((seg, i) => {
+    const lead = /^(,\s*)?/.exec(seg)[0];
+    const body = seg.slice(lead.length);
+    push(lead, false);
+    if (/^(by|sorted|top|indexed|without|with|excl\.?|incl\.?)\b/i.test(body) || body.startsWith("(")) {
+      push(body, false);
+      return;
+    }
+    const unit2 = /^(.+?)( in .*)$/.exec(body);
+    if (unit2) {
+      push(unit2[1], true);
+      push(unit2[2], false);
+      return;
+    }
+    const by = i === 0 ? /^(.+?)( by .*)$/.exec(body) : null;
+    if (by) {
+      push(by[1], true);
+      push(by[2], false);
+      return;
+    }
+    push(body, i === 0);
+  });
+  return out;
 }
 function estimateXTickLabelWidth(spec, theme2) {
   const data = spec.data ?? [];
@@ -41734,6 +42359,16 @@ function buildPlot(inputSpec, externalMargin) {
     preStatSpec,
     fieldLabelsFor(preStatSpec, spec.fieldLabels ?? {})
   ) : void 0;
+  const captionMargin = externalMargin ?? theme2.margin;
+  const captionLines = resolveCaptionLines(
+    spec.caption,
+    data,
+    Math.max(40, (spec.width ?? 600) - captionMargin.left - captionMargin.right),
+    theme2.plotCaptionSize,
+    spec.dataFieldNames
+  );
+  const endNames = layerEndNames(spec, statData);
+  const fixedEndRoom = (theme2.config.endRoom ?? 0) > 0;
   const layout = computeLayout(
     spec,
     theme2,
@@ -41741,7 +42376,10 @@ function buildPlot(inputSpec, externalMargin) {
     externalMargin,
     !!subtitleText,
     legend.height,
-    titleLines?.length ?? 0
+    titleLines?.length ?? 0,
+    captionLines?.length ?? 0,
+    endLegendRoom(spec, endNames, theme2),
+    fixedEndRoom && !endNames.some(Boolean)
   );
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);
   layerBindings = computeSizeScale(layerBindings, statData, spec.aes.size);
@@ -41775,6 +42413,9 @@ function buildPlot(inputSpec, externalMargin) {
       );
     }
   }
+  if (spec.endLegendMode !== "always" && endNamesCrowded(spec, finalBindings, endNames, scales, theme2)) {
+    return buildPlot(namesToLegend(inputSpec), externalMargin);
+  }
   const builtLayers = spec.layers.map((layer2, i) => {
     const layerAes2 = layer2.aes ?? layer2.geom.aes;
     return {
@@ -41789,12 +42430,14 @@ function buildPlot(inputSpec, externalMargin) {
     layers: builtLayers,
     subtitleText,
     titleLines,
+    captionLines,
     codeText,
     scales,
     theme: theme2,
     layout,
     legend,
-    geomPadPx: scales.geomPad
+    geomPadPx: scales.geomPad,
+    endNames
   };
 }
 
@@ -42051,7 +42694,8 @@ function renderFaceted(g, svg, built) {
       axis2,
       type2,
       Math.abs(range2[1] - range2[0]),
-      trained
+      trained,
+      theme2.axisTextSize
     );
     const pads2 = [Math.max(padPx, textLo), Math.max(padPx, textHi)];
     applyExpandAndLimits(
@@ -42124,7 +42768,7 @@ function renderFaceted(g, svg, built) {
       colLabelWidth[cell.c] = Math.max(colLabelWidth[cell.c], yLabelWidth(cell));
     }
   }
-  const tickRoom = theme2.tickLength + AXIS_TICK_PADDING;
+  const tickRoom = theme2.tickLength + theme2.axisTextPadding;
   const yTickRoom = yCfg.showLabels === false ? theme2.tickLength : tickRoom;
   const reservedLeft = built.layout.yAxisRoom ?? 0;
   const present = new Set(cells.map((cell) => `${cell.r},${cell.c}`));
@@ -42187,6 +42831,7 @@ function renderFaceted(g, svg, built) {
       patternScale: scales.pattern,
       geoms,
       layerData: cell.layerData,
+      endNames: built.endNames,
       clipSuffix: `facet-${pos.r}-${pos.c}`,
       xLabelFormat: xCfg.labels,
       yLabelFormat: yCfg.labels,
@@ -42194,6 +42839,7 @@ function renderFaceted(g, svg, built) {
       xDateFormat: xCfg.dateLabels,
       yDateFormat: yCfg.dateLabels,
       ...axisOptions(xCfg, yCfg),
+      xPeriodMonths: periodMonthRow(spec, theme2),
       showXAxis: pos.showXAxis,
       showYAxis: pos.showYAxis,
       xAxisOffset: pos.xAxisOffset
@@ -42213,6 +42859,20 @@ function renderLabelsAndLegend(g, built) {
     const titleG = g.append("g").attr("class", "ggpbi-title");
     built.titleLines.forEach((line, i) => {
       const text = titleG.append("text").attr("class", "ggpbi-title-line").attr("x", x2).attr("y", top3 + lineHeight * i + theme2.plotTitleSize).attr("text-anchor", "start").attr("font-size", `${theme2.plotTitleSize}px`).attr("fill", theme2.ink);
+      const whatLine = built.titleLines.length >= 3 ? 1 : 0;
+      for (const run of theme2.config.titleMeasuresBold && i === whatLine ? measureRuns(line) : titleRuns(line)) {
+        const span = text.append("tspan").text(run.text);
+        if (run.bold) span.attr("font-weight", "bold");
+      }
+    });
+  }
+  if (built.captionLines && built.captionLines.length > 0) {
+    const lineHeight = captionLineHeight(theme2);
+    const top3 = innerHeight2 + layout.margin.bottom - (layout.captionRoom ?? 0) + theme2.halfLine;
+    const x2 = theme2.config.titlePosition === "plot" ? -layout.margin.left + (layout.titleTop ?? theme2.margin.top) : 0;
+    const captionG = g.append("g").attr("class", "ggpbi-caption");
+    built.captionLines.forEach((line, i) => {
+      const text = captionG.append("text").attr("class", "ggpbi-caption-line").attr("x", x2).attr("y", top3 + lineHeight * i + theme2.plotCaptionSize).attr("text-anchor", "start").attr("font-size", `${theme2.plotCaptionSize}px`).attr("fill", theme2.ink);
       for (const run of titleRuns(line)) {
         const span = text.append("tspan").text(run.text);
         if (run.bold) span.attr("font-weight", "bold");
@@ -42224,11 +42884,12 @@ function renderLabelsAndLegend(g, built) {
   }
   if (spec.xLabel && !isBlankLabel(spec.xLabel)) {
     const xTop = parseScaleConfig(spec.scales?.x).position === "top";
-    const y2 = xTop ? -(xTopRoom + theme2.halfLine * 2 - theme2.axisTitleMargin - theme2.axisTitleSize * 0.75) : innerHeight2 + layout.margin.bottom - legendRoom.bottom - theme2.axisTitleMargin;
+    const y2 = xTop ? -(xTopRoom + theme2.halfLine * 2 - theme2.axisTitleMargin - theme2.axisTitleSize * 0.75) : innerHeight2 + layout.margin.bottom - (layout.captionRoom ?? 0) - legendRoom.bottom - theme2.axisTitleMargin;
     g.append("text").attr("class", "ggpbi-axis-label-x").attr("x", innerWidth / 2).attr("y", y2).attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.xLabel);
   }
   const yRight = parseScaleConfig(spec.scales?.y).position === "right";
-  const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - theme2.halfLine * 2 : 0;
+  const endRoom = layout.endRoom ?? 0;
+  const rightAxisRoom = yRight ? layout.margin.right - legendRoom.right - endRoom - theme2.halfLine * 2 : 0;
   if (spec.yLabel && !isBlankLabel(spec.yLabel)) {
     const title = g.append("text").attr("class", "ggpbi-axis-label-y").attr("text-anchor", "middle").attr("font-size", `${theme2.axisTitleSize}px`).attr("fill", theme2.ink).text(spec.yLabel);
     if (yRight) {
@@ -42238,6 +42899,7 @@ function renderLabelsAndLegend(g, built) {
       title.attr("transform", "rotate(-90)").attr("x", -innerHeight2 / 2).attr("y", -(layout.margin.left - legendRoom.left) + theme2.axisTitleSize + theme2.axisTitleMargin);
     }
   }
+  const legendX = innerWidth + rightAxisRoom + (layout.legendInEndRoom ? 0 : endRoom);
   const showLegend = spec.showLegend !== false;
   const legendTitle = legend.title ?? spec.aes.color;
   if (showLegend && legend.entries.length > 0 && legendTitle !== void 0) {
@@ -42247,7 +42909,7 @@ function renderLabelsAndLegend(g, built) {
     const side = spec.legendPosition ?? "right";
     const grid = legendGridOf(spec);
     if (side === "right") {
-      const height = renderLegend(g, legend.entries, title, geoms, theme2, innerWidth + rightAxisRoom, { aes, grid });
+      const height = renderLegend(g, legend.entries, title, geoms, theme2, legendX, { aes, grid });
       let offsetY = height;
       if (legend.fill && legend.fill.entries.length > 0) {
         const top3 = offsetY + theme2.legendTextSize;
@@ -42257,7 +42919,7 @@ function renderLabelsAndLegend(g, built) {
           legend.fill.title,
           geoms,
           theme2,
-          innerWidth + rightAxisRoom,
+          legendX,
           { aes: "fill", grid, offsetY: top3 }
         );
       }
@@ -42268,7 +42930,7 @@ function renderLabelsAndLegend(g, built) {
           legend.pattern.title,
           geoms,
           theme2,
-          innerWidth + rightAxisRoom,
+          legendX,
           { aes: "pattern", grid, offsetY: offsetY + theme2.legendTextSize }
         );
       }
@@ -42283,7 +42945,7 @@ function renderLabelsAndLegend(g, built) {
         { aes, grid, at: { x: -layout.margin.left + theme2.halfLine * 2, y: 0 } }
       );
     } else if (side === "top" || side === "bottom") {
-      const y2 = side === "top" ? -layout.margin.top + (layout.titleRoom ?? 0) + theme2.halfLine * 2 : innerHeight2 + layout.margin.bottom - legendRoom.bottom;
+      const y2 = side === "top" ? -layout.margin.top + (layout.titleRoom ?? 0) + theme2.halfLine * 2 : innerHeight2 + layout.margin.bottom - (layout.captionRoom ?? 0) - legendRoom.bottom;
       renderLegend(
         g,
         legend.entries,
@@ -42338,12 +43000,15 @@ function renderWithState(container, spec, margin) {
       patternScale: built.scales.pattern,
       geoms: built.spec.layers.map((l) => l.geom),
       layerData: built.layers.map((l) => l.data),
+      endNames: built.endNames,
+      endRoom: built.layout.endRoom,
       xLabelFormat: parseScaleConfig(built.spec.scales?.x).labels,
       yLabelFormat: parseScaleConfig(built.spec.scales?.y).labels,
       format: built.spec.format,
       xDateFormat: parseScaleConfig(built.spec.scales?.x).dateLabels,
       yDateFormat: parseScaleConfig(built.spec.scales?.y).dateLabels,
-      ...axisOptions(parseScaleConfig(built.spec.scales?.x), parseScaleConfig(built.spec.scales?.y))
+      ...axisOptions(parseScaleConfig(built.spec.scales?.x), parseScaleConfig(built.spec.scales?.y)),
+      xPeriodMonths: periodMonthRow(built.spec, built.theme)
     });
   }
   renderLabelsAndLegend(g, built);
@@ -44024,6 +44689,11 @@ function createLayerCard(index2) {
     displayName: "Mark at",
     value: "last"
   });
+  const endLegend = new FormattingSettingsComponents_exports.ToggleSwitch({
+    name: "endLegend",
+    displayName: "Legend at end",
+    value: false
+  });
   const lastFill = new FormattingSettingsComponents_exports.ColorPicker({
     name: "lastFill",
     displayName: "Last bar color",
@@ -44099,7 +44769,7 @@ function createLayerCard(index2) {
     name: `lineSettings${suffix}`,
     displayName: "Line & Arrow",
     collapsible: true,
-    slices: [endPoint, endLabel, endMarksAt, lineEnd, lineJoin, step, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle]
+    slices: [endPoint, endLabel, endMarksAt, endLegend, lineEnd, lineJoin, step, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle]
   });
   class LayerCard extends FormattingSettingsComponents_exports.CompositeCard {
     constructor() {
@@ -44143,6 +44813,7 @@ function createLayerCard(index2) {
       this.endPoint = endPoint;
       this.endLabel = endLabel;
       this.endMarksAt = endMarksAt;
+      this.endLegend = endLegend;
       this.lastFill = lastFill;
       this.selectedFill = selectedFill;
       this.patternAngle = patternAngle;
@@ -44192,6 +44863,7 @@ function createLayerCard(index2) {
       endLabel.visible = endPoint.visible;
       step.visible = geomType === "line" || geomType === "auto";
       endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
+      endLegend.visible = endPoint.visible && (this.legendLabel.value ?? "").trim() !== "";
       lastFill.visible = BAR_GEOMS.has(geomType);
       selectedFill.visible = BAR_GEOMS.has(geomType);
       strokeWidth.visible = POINT_GEOMS.has(geomType) || geomType === "bar" || geomType === "col";
@@ -44457,6 +45129,13 @@ var LegendCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       displayName: "Reverse order",
       value: false
     });
+    // Names at the line ends: off = they go into the legend when two ends
+    // lie too close to tell apart.
+    this.endNamesAlways = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "endNamesAlways",
+      displayName: "Line-end names always",
+      value: false
+    });
     this.name = "legend";
     this.displayName = "Legend";
     this.topLevelSlice = this.show;
@@ -44467,7 +45146,8 @@ var LegendCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       this.nrow,
       this.ncol,
       this.byrow,
-      this.reverse
+      this.reverse,
+      this.endNamesAlways
     ];
   }
   /** The inside slices only matter for a legend inside the panel. */
@@ -44489,6 +45169,14 @@ var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       value: "",
       placeholder: "**Sales** in mEUR"
     });
+    // ggplot2 labs(caption =): the footnote at the bottom, same rules as the
+    // title; long lines wrap.
+    this.caption = new FormattingSettingsComponents_exports.TextArea({
+      name: "caption",
+      displayName: "Footnote",
+      value: "",
+      placeholder: "_ = YTD"
+    });
     this.subtitle = new FormattingSettingsComponents_exports.AutoDropdown({
       name: "subtitle",
       displayName: "Describe the chart",
@@ -44508,6 +45196,13 @@ var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
     this.warnAggregated = new FormattingSettingsComponents_exports.ToggleSwitch({
       name: "warnAggregated",
       displayName: "Warn about aggregated rows",
+      value: true
+    });
+    // Stacked visuals that take turns (one per slicer choice) must draw
+    // nothing while it is not their turn; the notice would show through.
+    this.emptyNotice = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "emptyNotice",
+      displayName: "Notice when no data",
       value: true
     });
     // Debug aid, off by default: it overlays the chart, so it is something
@@ -44583,6 +45278,17 @@ var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
         maxValue: { value: 72, type: 1 }
       }
     });
+    // Room right of the panel for the names at the line ends; the same on
+    // stacked charts keeps their time axes in line. 0 = the widest name.
+    this.endRoom = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "endRoom",
+      displayName: "Line-end room",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 1e3, type: 1 }
+      }
+    });
     // Panel elements, ggplot2's panel.grid.major.x / .y, panel.grid.minor
     // and axis.ticks — off reproduces a Power BI chart's sparse look.
     this.gridX = new FormattingSettingsComponents_exports.ToggleSwitch({
@@ -44616,6 +45322,31 @@ var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       displayName: "Y axis line",
       value: false
     });
+    // ggplot2's axis.text size and margin. 0 = from the font size (0.8 ×).
+    this.axisTextSize = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "axisTextSize",
+      displayName: "Axis text size",
+      value: 0,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 72, type: 1 }
+      }
+    });
+    this.axisTextPadding = new FormattingSettingsComponents_exports.NumUpDown({
+      name: "axisTextPadding",
+      displayName: "Axis text gap",
+      value: 3,
+      options: {
+        minValue: { value: 0, type: 0 },
+        maxValue: { value: 60, type: 1 }
+      }
+    });
+    // The year separator: a line before each two-line tick label.
+    this.axisGroupLines = new FormattingSettingsComponents_exports.ToggleSwitch({
+      name: "axisGroupLines",
+      displayName: "Lines between label groups",
+      value: false
+    });
     // ggplot2's base_family. Empty = Power BI's own Segoe UI stack.
     this.fontFamily = new FormattingSettingsComponents_exports.TextInput({
       name: "fontFamily",
@@ -44627,9 +45358,11 @@ var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
     this.displayName = "Theme";
     this.slices = [
       this.title,
+      this.caption,
       this.subtitle,
       this.tooltips,
       this.warnAggregated,
+      this.emptyNotice,
       this.showCode,
       this.vimMode,
       this.codeSyntax,
@@ -44641,13 +45374,17 @@ var ThemeCard = class extends FormattingSettingsComponents_exports.SimpleCard {
       this.ink,
       this.paper,
       this.baseSize,
+      this.endRoom,
       this.fontFamily,
       this.gridX,
       this.gridY,
       this.gridMinor,
       this.ticks,
       this.axisLineX,
-      this.axisLineY
+      this.axisLineY,
+      this.axisTextSize,
+      this.axisTextPadding,
+      this.axisGroupLines
     ];
   }
 };
@@ -45379,13 +46116,15 @@ var LAYER_OPTION_MAP = {
   orientation: { prop: "orientation", map: (v) => v === "x" || v === "y" ? v : void 0 },
   repel: { prop: "repel", map: (v) => typeof v === "boolean" ? v : void 0 },
   // ggplot2's hjust / vjust numbers as the pane's words; values between
-  // (hjust = 0.2) have no pane slice.
-  hjust: { prop: "hjust", map: (v) => v === "inward" ? v : v === 0 ? "left" : v === 0.5 ? "center" : v === 1 ? "right" : void 0 },
-  vjust: { prop: "vjust", map: (v) => v === "inward" ? v : v === 0 ? "bottom" : v === 0.5 ? "middle" : v === 1 ? "top" : void 0 },
+  // (hjust = 0.2) have no pane slice. Above / Below take both their
+  // ggplot2 and their Business charts number (LABEL_OUTSIDE_VJUST).
+  hjust: { prop: "hjust", map: (v) => v === "inward" || v === "outside" ? v : v === 0 ? "left" : v === 0.5 ? "center" : v === 1 ? "right" : void 0 },
+  vjust: { prop: "vjust", map: (v) => v === "inward" || v === "outside" ? v : v === 0 ? "bottom" : v === 0.5 ? "middle" : v === 1 ? "top" : v === LABEL_OUTSIDE_VJUST.ggplot2.above || v === LABEL_OUTSIDE_VJUST.business.above ? "above" : v === LABEL_OUTSIDE_VJUST.ggplot2.below || v === LABEL_OUTSIDE_VJUST.business.below ? "below" : void 0 },
   labelTemplate: { prop: "labelTemplate", map: (v) => typeof v === "string" ? v : void 0 },
   legendLabel: { prop: "legendLabel", map: (v) => typeof v === "string" ? v : void 0 },
   endPoint: { prop: "endPoint", map: (v) => typeof v === "boolean" ? v : void 0 },
   endLabel: { prop: "endLabel", map: (v) => typeof v === "boolean" ? v : void 0 },
+  endLegend: { prop: "endLegend", map: (v) => typeof v === "boolean" ? v : void 0 },
   endMarksAt: { prop: "endMarksAt", map: (v) => v === "last" || v === "yearEnds" || v === "both" ? v : void 0 },
   lastFill: { prop: "lastFill", map: (v) => typeof v === "string" ? fill(v) : void 0 },
   selectedFill: { prop: "selectedFill", map: (v) => typeof v === "string" ? fill(v) : void 0 }
@@ -45396,12 +46135,16 @@ var THEME_OPTION_MAP = {
   ink: { prop: "ink", map: (v) => typeof v === "string" ? fill(v) : void 0 },
   paper: { prop: "paper", map: (v) => typeof v === "string" ? fill(v) : void 0 },
   baseSize: { prop: "baseSize", map: (v) => typeof v === "number" ? v : void 0 },
+  endRoom: { prop: "endRoom", map: (v) => typeof v === "number" ? v : void 0 },
   gridX: { prop: "gridX", map: (v) => typeof v === "boolean" ? v : void 0 },
   gridY: { prop: "gridY", map: (v) => typeof v === "boolean" ? v : void 0 },
   gridMinor: { prop: "gridMinor", map: (v) => typeof v === "boolean" ? v : void 0 },
   ticks: { prop: "ticks", map: (v) => typeof v === "boolean" ? v : void 0 },
   axisLineX: { prop: "axisLineX", map: (v) => typeof v === "boolean" ? v : void 0 },
   axisLineY: { prop: "axisLineY", map: (v) => typeof v === "boolean" ? v : void 0 },
+  axisTextSize: { prop: "axisTextSize", map: (v) => typeof v === "number" ? v : void 0 },
+  axisTextPadding: { prop: "axisTextPadding", map: (v) => typeof v === "number" ? v : void 0 },
+  axisGroupLines: { prop: "axisGroupLines", map: (v) => typeof v === "boolean" ? v : void 0 },
   fontFamily: { prop: "fontFamily", map: (v) => typeof v === "string" ? v : void 0 }
 };
 var LABEL_UNITS = /* @__PURE__ */ new Set(["none", "thousands", "millions", "billions"]);
@@ -45507,7 +46250,7 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
       else if (key === "labelColor" && typeof value === "string") properties.labelColor = fill(value);
       else if (key === "dateBreaks" && typeof value === "string") properties.dateBreaks = value;
       else if (key === "labelDecimals" && typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) properties.labelDecimals = String(value);
-      else if (key === "dateLabelPosition" && axis2 === "x" && (value === "break" || value === "period")) properties.dateLabelPosition = value;
+      else if (key === "dateLabelPosition" && axis2 === "x" && (value === "break" || value === "period" || value === "periodMonths")) properties.dateLabelPosition = value;
       else if (key === "position" && axis2 === "y" && (value === "left" || value === "right")) properties.position = value;
       else if (key === "position" && axis2 === "x" && (value === "bottom" || value === "top")) properties.position = value;
       else if (key === "showLabels" && typeof value === "boolean") properties.showLabels = value;
@@ -45618,6 +46361,9 @@ function computePaneWriteback(patch, live, merged, paneDefaults = {}) {
   if ((patch.title ?? "") !== (live.title ?? "")) {
     add("theme", { title: patch.title ?? "" });
   }
+  if ((patch.caption ?? "") !== (live.caption ?? "")) {
+    add("theme", { caption: patch.caption ?? "" });
+  }
   if (patch.subtitle !== void 0) {
     if (patch.subtitle === "auto" || patch.subtitle === "always") {
       add("theme", { subtitle: patch.subtitle });
@@ -45685,7 +46431,8 @@ function legendCard(spec) {
     nrow: spec.legendNrow ?? 0,
     ncol: spec.legendNcol ?? 0,
     byrow: spec.legendByrow === true,
-    reverse: spec.legendReverse === true
+    reverse: spec.legendReverse === true,
+    endNamesAlways: spec.endLegendMode === "always"
   };
 }
 
@@ -45770,6 +46517,15 @@ var GGBIBuilder = class {
     return this;
   }
   /**
+   * Footnote at the bottom of the plot (ggplot2 `labs(caption =)`): `\n`
+   * breaks lines, long lines wrap, `**text**` is bold, `{Field}` takes the
+   * field's first value.
+   */
+  caption(s) {
+    this._opts.caption = s;
+    return this;
+  }
+  /**
    * Declare that the data is only part of the source (a host row cap).
    * The plot then says so above the panel whatever `subtitle` is set to.
    */
@@ -45819,6 +46575,7 @@ var GGBIBuilder = class {
     if (opts.ncol !== void 0) this._opts.legendNcol = opts.ncol;
     if (opts.byrow !== void 0) this._opts.legendByrow = opts.byrow;
     if (opts.reverse !== void 0) this._opts.legendReverse = opts.reverse;
+    if (opts.endNames !== void 0) this._opts.endLegendMode = opts.endNames;
     return this;
   }
   size(w, h) {

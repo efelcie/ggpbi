@@ -339,6 +339,13 @@ function createLayerCard(index: number) {
     value: 'last',
   });
 
+  // The layer's legend label at its last point instead of in the legend.
+  const endLegend = new formattingSettings.ToggleSwitch({
+    name: 'endLegend',
+    displayName: 'Legend at end',
+    value: false,
+  });
+
   const lastFill = new formattingSettings.ColorPicker({
     name: 'lastFill',
     displayName: 'Last bar color',
@@ -432,7 +439,7 @@ function createLayerCard(index: number) {
     name: `lineSettings${suffix}`,
     displayName: 'Line & Arrow',
     collapsible: true,
-    slices: [endPoint, endLabel, endMarksAt, lineEnd, lineJoin, step, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle],
+    slices: [endPoint, endLabel, endMarksAt, endLegend, lineEnd, lineJoin, step, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle],
   });
 
   // --- CompositeCard with onPreProcess for conditional visibility ---
@@ -477,6 +484,7 @@ function createLayerCard(index: number) {
     endPoint = endPoint;
     endLabel = endLabel;
     endMarksAt = endMarksAt;
+    endLegend = endLegend;
     lastFill = lastFill;
     selectedFill = selectedFill;
     patternAngle = patternAngle;
@@ -555,6 +563,8 @@ function createLayerCard(index: number) {
       // Steps: line layers only (geom_step is a line).
       step.visible = geomType === 'line' || geomType === 'auto';
       endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
+      // Needs a name: General → Legend label.
+      endLegend.visible = endPoint.visible && (this.legendLabel.value ?? '').trim() !== '';
       lastFill.visible = BAR_GEOMS.has(geomType);
       selectedFill.visible = BAR_GEOMS.has(geomType);
 
@@ -871,12 +881,20 @@ class LegendCard extends formattingSettings.SimpleCard {
     value: false,
   });
 
+  // Names at the line ends: off = they go into the legend when two ends
+  // lie too close to tell apart.
+  endNamesAlways = new formattingSettings.ToggleSwitch({
+    name: 'endNamesAlways',
+    displayName: 'Line-end names always',
+    value: false,
+  });
+
   name = 'legend';
   displayName = 'Legend';
   topLevelSlice = this.show;
   slices: formattingSettings.Slice[] = [
     this.position, this.justification, this.positionInside,
-    this.nrow, this.ncol, this.byrow, this.reverse,
+    this.nrow, this.ncol, this.byrow, this.reverse, this.endNamesAlways,
   ];
 
   /** The inside slices only matter for a legend inside the panel. */
@@ -902,6 +920,15 @@ class ThemeCard extends formattingSettings.SimpleCard {
     placeholder: '**Sales** in mEUR',
   });
 
+  // ggplot2 labs(caption =): the footnote at the bottom, same rules as the
+  // title; long lines wrap.
+  caption = new formattingSettings.TextArea({
+    name: 'caption',
+    displayName: 'Footnote',
+    value: '',
+    placeholder: '_ = YTD',
+  });
+
   subtitle = new formattingSettings.AutoDropdown({
     name: 'subtitle',
     displayName: 'Describe the chart',
@@ -923,6 +950,14 @@ class ThemeCard extends formattingSettings.SimpleCard {
   warnAggregated = new formattingSettings.ToggleSwitch({
     name: 'warnAggregated',
     displayName: 'Warn about aggregated rows',
+    value: true,
+  });
+
+  // Stacked visuals that take turns (one per slicer choice) must draw
+  // nothing while it is not their turn; the notice would show through.
+  emptyNotice = new formattingSettings.ToggleSwitch({
+    name: 'emptyNotice',
+    displayName: 'Notice when no data',
     value: true,
   });
 
@@ -1010,6 +1045,18 @@ class ThemeCard extends formattingSettings.SimpleCard {
     },
   });
 
+  // Room right of the panel for the names at the line ends; the same on
+  // stacked charts keeps their time axes in line. 0 = the widest name.
+  endRoom = new formattingSettings.NumUpDown({
+    name: 'endRoom',
+    displayName: 'Line-end room',
+    value: 0,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 1000, type: 1 as const },
+    },
+  });
+
   // Panel elements, ggplot2's panel.grid.major.x / .y, panel.grid.minor
   // and axis.ticks — off reproduces a Power BI chart's sparse look.
   gridX = new formattingSettings.ToggleSwitch({
@@ -1049,6 +1096,34 @@ class ThemeCard extends formattingSettings.SimpleCard {
     value: false,
   });
 
+  // ggplot2's axis.text size and margin. 0 = from the font size (0.8 ×).
+  axisTextSize = new formattingSettings.NumUpDown({
+    name: 'axisTextSize',
+    displayName: 'Axis text size',
+    value: 0,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 72, type: 1 as const },
+    },
+  });
+
+  axisTextPadding = new formattingSettings.NumUpDown({
+    name: 'axisTextPadding',
+    displayName: 'Axis text gap',
+    value: 3,
+    options: {
+      minValue: { value: 0, type: 0 as const },
+      maxValue: { value: 60, type: 1 as const },
+    },
+  });
+
+  // The year separator: a line before each two-line tick label.
+  axisGroupLines = new formattingSettings.ToggleSwitch({
+    name: 'axisGroupLines',
+    displayName: 'Lines between label groups',
+    value: false,
+  });
+
   // ggplot2's base_family. Empty = Power BI's own Segoe UI stack.
   fontFamily = new formattingSettings.TextInput({
     name: 'fontFamily',
@@ -1061,9 +1136,11 @@ class ThemeCard extends formattingSettings.SimpleCard {
   displayName = 'Theme';
   slices: formattingSettings.Slice[] = [
     this.title,
+    this.caption,
     this.subtitle,
     this.tooltips,
     this.warnAggregated,
+    this.emptyNotice,
     this.showCode,
     this.vimMode,
     this.codeSyntax,
@@ -1075,6 +1152,7 @@ class ThemeCard extends formattingSettings.SimpleCard {
     this.ink,
     this.paper,
     this.baseSize,
+    this.endRoom,
     this.fontFamily,
     this.gridX,
     this.gridY,
@@ -1082,6 +1160,9 @@ class ThemeCard extends formattingSettings.SimpleCard {
     this.ticks,
     this.axisLineX,
     this.axisLineY,
+    this.axisTextSize,
+    this.axisTextPadding,
+    this.axisGroupLines,
   ];
 }
 

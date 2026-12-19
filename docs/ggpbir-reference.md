@@ -447,6 +447,7 @@ All six layers take the same properties.
 | `endPoint` | bool | `false` | true/false | no | Line and area layers: a dot at the last point |
 | `endLabel` | bool | `false` | true/false | no | Line and area layers: label the last point in the layer colour — the value as the y axis prints it, or `labelTemplate` |
 | `endMarksAt` | enum | `last` | `last`, `yearEnds`, `both` | no | Line and area layers: where `endPoint` and `endLabel` mark the line — the last point, the last point of every completed calendar year on a time axis (values centred above their dots, none for the running year), or both. The values of one line share one precision (`6.6M`, `7.8M`, `9.0M`) |
+| `endLegend` | bool | `false` | true/false | no | Line and area layers: the layer's `legendLabel` at its last point instead of in the legend (IBCS UN 2.3), right of the panel; values (`endLabel`) stay at their points, apart from the name |
 | `lastFill` | color | `""` | any colour | no | Bar layers: colour of the last bar along the axis — the reporting month on a time axis (`aes(fill = month == max(month))`) |
 | `selectedFill` | color | `""` | any colour | no | Bar layers: show a selection by colour — selected bars take this colour, the others keep their own look at full strength instead of fading or turning grey (Selection → Style); empty = the Selection style |
 
@@ -466,7 +467,7 @@ All six layers take the same properties.
 | `unitSuffix` | enum | `short` | `short`, `shortSpace`, `locale` | How `compact` and `labelUnit` name the unit (end labels follow): `short` = K, M, B, T as `scales::cut_short_scale()` (`7,6M` in German), `shortSpace` = with a space (`7,6 M`, like a Power BI format string `#,0,,.0 M`), `locale` = the report language's word (`7,6 Mio.`). Decimal and group marks always follow the locale |
 | `labelDecimals` | enum | `auto` | `auto`, `0`, `1`, `2`, `3` | A fixed number of decimals on every tick label, like Power BI's value decimal places (ggplot2 `label_number(accuracy = 0.1)`): `7.0M`, `8.0M`. End labels use the same decimals. `auto` = as many as the breaks need |
 | `dateBreaks` | text | `""` | e.g. `6 months`, `1 year`, `3 months`, `2 weeks` | Fixed spacing of a time axis's labels, ggplot2 `date_breaks`; empty = automatic |
-| `dateLabelPosition` | enum | `break` | `break`, `period` | **scaleX only.** Where a time axis puts its labels: `break` on the break (ggplot2: "2025" under 1 January), `period` in the middle of the data between two breaks, like a Power BI hierarchy axis ("2025" over the months of 2025; a partial first year gets its own label). Tick marks stay on the breaks. Tapping a period label selects all rows of that period, tapping again clears |
+| `dateLabelPosition` | enum | `break` | `break`, `period`, `periodMonths` | **scaleX only.** Where a time axis puts its labels: `break` on the break (ggplot2: "2025" under 1 January), `period` in the middle of the data between two breaks, like a Power BI hierarchy axis ("2025" over the months of 2025; a partial first year gets its own label). Tick marks stay on the breaks. Tapping a period label selects all rows of that period, tapping again clears. `periodMonths`: like `period`, with a line of short month names between the axis and the period labels whenever every month has room for its name (twelve months on a phone-wide chart, not thirty-six), so one chart serves a one-year and a three-year range; tapping a month name selects that month |
 | `labelColor` | color | `""` | any colour | Tick label colour (ggplot2 `axis.text = element_text(colour =)`); empty = theme |
 | `showLabels` | bool | `true` | true/false | `false` = no tick labels *and no room for them*, ggplot2 `theme(axis.text.y = element_blank())`; the ticks and grid stay |
 | `position` | enum | `left` (scaleY), `bottom` (scaleX) | scaleY: `left`, `right`; scaleX: `bottom`, `top` | Side of the axis, ggplot2 `position = "right"` / `scale_x_discrete(position = "top")`. A top x axis takes its title along; with facets it sits above the top panels, outside their strips |
@@ -542,6 +543,7 @@ legend. Stripe angle, spacing, width and colour are layer properties
 | `ncol` | numeric | `0` | `0`, `1`, `2`, … | Columns of keys, ggplot2 `guide_legend(ncol =)`. `0` = automatic: one column right, left or inside; at the top or bottom as many as `nrow` needs |
 | `byrow` | bool | `false` | `true` / `false` | Fill the grid row by row, ggplot2 `guide_legend(byrow = TRUE)`. Off, as in ggplot2: column by column — with `nrow: 2`, keys 1 and 2 stand one above the other |
 | `reverse` | bool | `false` | `true` / `false` | Keys in reverse order, ggplot2 `guide_legend(reverse = TRUE)` — the layer drawn last (on top) listed first |
+| `endNamesAlways` | bool | `false` | `true` / `false` | Names at the line ends (`endLegend`) stay there even when two ends lie closer than a line of text. Off: the chart then shows every name in the legend instead |
 
 The legend appears automatically when the `color` or `fill` aesthetic is
 mapped. A Fill field other than the Color field gets its own guide below
@@ -586,6 +588,7 @@ its longest label. Below the panel in two rows, the last layer first:
 | Property | Type | Default | Values | Description |
 |----------|------|---------|--------|-------------|
 | `title` | text | `""` | any text | Title at the top of the chart, ggplot2 `labs(title =)`, left-aligned (with preset `business` from the plot's left edge). A line break starts a new line, `**text**` is bold (ggtext `element_markdown()`), `{Field}` takes the first value of a field in the Tooltips well — a line whose field is blank is left out. In the report file the line break is `\n` inside the literal: `"'**Sales** in mEUR\nAug 2025..Mar 2026'"` |
+| `caption` | text | `""` | any text | Footnote at the bottom of the chart, ggplot2 `labs(caption =)` (IBCS UN 2.5), left-aligned like the title. A line break starts a new line, a line too long for the chart wraps at spaces, `**text**` is bold, `{Field}` takes the first value of a field — a line whose field is blank is left out. The axis title and a bottom legend stay above it |
 | `subtitle` | enum | `auto` | `off`, `auto`, `always` | Line above the plot describing what is shown. `auto` appears only when the visual computed something itself (sum, count, bins, density, auto-picked geom) |
 | `currency` | text | `EUR` | ISO 4217 code | Currency used when an axis `labelFormat` is `currency`. Symbol and placement follow the report locale |
 | `bigMark` | enum | `locale` | `locale`, `narrow`, `space`, `none` | Thousands separator for numbers with groups (`labelFormat` `thousands`, `currency`, display units; label templates `{y:,}`), scales' `big.mark`. `narrow` is a narrow no-break space, `1 040`; `locale` keeps the report language's mark |
@@ -594,12 +597,14 @@ its longest label. Below the panel in two rows, the last layer first:
 | `codeSyntax` | enum | `ggpbi` | `ggpbi`, `ggplot2`, `ggpbir` | Which language the code overlay speaks: the fluent ggpbi chain, ggplot2 (R), or ggpbir — this document's own visual.json shape, objects editable and persisted, wells greyed read-only |
 | `tooltips` | bool | `true` | true/false | Show the Power BI tooltip when pointing at or tapping a mark. Off: clicks and taps still select, no tooltip opens (useful on phones) |
 | `warnAggregated` | bool | `true` | true/false | Warn above the panel when a row-counting chart runs on data where no bound field is unique per row — Power BI may have collapsed duplicates first. Data notices appear regardless of `subtitle` |
+| `emptyNotice` | bool | `true` | true/false | Show "No data to display" when the filters leave no rows. `false` = the visual stays blank — for visuals stacked on one spot that take turns, where the idle one's notice would show through |
 | `preset` | enum | `grey` | `grey`, `minimal`, `dark`, `business` | Base theme (see below); `business` also sets tick labels and title as large and dark as value labels (12 px at base size 11) and starts the title at the plot's left edge. The colour properties override individual parts of it — but only when they differ from the grey defaults, so untouched pickers never cancel a preset |
 | `panelFill` | color | `#EBEBEB` | any color | Plot area background |
 | `gridlineColor` | color | `#FFFFFF` | any color | Grid line color |
 | `ink` | color | `#333333` | any color | Text color (axis labels, titles) |
 | `paper` | color | `#FFFFFF` | any color | Outer background (margins) |
 | `baseSize` | number | `11` | 6–72 | Base font size in px. Pages laid out at 3× device pixels (mobile layouts) need three times the intended size — `40` reads like 13 px on the phone |
+| `endRoom` | number | `0` | 0–1000 | Room right of the panel for the names at the line ends (`endLegend`), in px; `0` fits the widest name. The same value on charts stacked above one another keeps their time axes in line, also on tiers without names |
 | `fontFamily` | text | `""` | CSS font list | Font for every text (ggplot2 `base_family`); empty = Power BI's Segoe UI |
 | `gridX` | bool | `true` | true/false | Vertical grid lines, major and minor (`panel.grid.major.x`) |
 | `gridY` | bool | `true` | true/false | Horizontal grid lines, major and minor (`panel.grid.major.y`) |
@@ -607,6 +612,9 @@ its longest label. Below the panel in two rows, the last layer first:
 | `ticks` | bool | `true` | true/false | Axis tick marks (`axis.ticks`) |
 | `axisLineX` | bool | `false` | true/false | A line along the x axis in the ink colour (`axis.line.x = element_line()`). The `business` preset turns it on; this switch only adds it |
 | `axisLineY` | bool | `false` | true/false | A line along the y axis (`axis.line.y`) |
+| `axisTextSize` | numeric | `0` | 0–72 | Tick label size in px (`axis.text = element_text(size =)`); `0` = 0.8 × `baseSize`, or what the preset sets |
+| `axisTextPadding` | numeric | `3` | 0–60 | Gap between the axis (or its tick marks) and the tick labels in px (`axis.text = element_text(margin =)`); the panel gives up the room |
+| `axisGroupLines` | bool | `false` | true/false | A short line below the x axis before every tick label with a second line (`"Jan\n2026"`): the separator between two years on a month axis. Category axes; on a time axis with `scaleX.dateLabelPosition: 'period'`, a line between two neighbouring periods (between December and January under year labels); a period too narrow for its label then stays unlabelled, and `scaleX.showLabels: false` removes the period labels and their lines too |
 
 #### Theme Presets
 

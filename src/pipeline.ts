@@ -17,9 +17,9 @@ import { createScale, inferScaleType, createSizeScale, type GgpbiScale, type Ban
 import { stats, DEFAULT_GEOM_STAT, statBinAxis, type StatResult } from './stats';
 import { inferGeom } from './auto-geom';
 import { computePosition, positionText, nudgedPosition, layerNudge, type PositionedPoint } from './position';
-import { renderLabelTemplate } from './geoms/text';
+import { renderLabelTemplate, outsideHjust, outsideVjust } from './geoms/text';
 import { createDiscreteScale, asDiscreteConfig, createPatternScale } from './discrete-scale';
-import { continuousBandPx, TICK_LINE_HEIGHT } from './geoms/util';
+import { continuousBandPx, END_LABEL_GAP, TICK_LINE_HEIGHT } from './geoms/util';
 import { PATTERN_GEOMS, resolvePatternFill } from './pattern';
 import type { ResolvedTheme } from './theme';
 import { resolveTheme } from './theme';
@@ -72,6 +72,17 @@ export interface PlotLayout {
    * side (left, or right for a right-hand axis). 0 with an explicit margin.
    */
   yAxisRoom?: number;
+  /**
+   * Room right of the panel for the names at the line ends (`endLegend`,
+   * IBCS UN 2.3); 0 when no layer writes one there.
+   */
+  endRoom?: number;
+  /**
+   * A right legend standing in the fixed `endRoom` instead of past it:
+   * the chart has no names at its line ends, so the legend takes their
+   * room and stacked tiers keep one panel width.
+   */
+  legendInEndRoom?: boolean;
   /** Room the margin holds for the legend on each side (0 inside the panel). */
   legendRoom?: { top: number; right: number; bottom: number; left: number };
   /**
@@ -87,6 +98,11 @@ export interface PlotLayout {
   titleRoom?: number;
   /** Where the title room starts, from the top edge: the plot margin. */
   titleTop?: number;
+  /**
+   * Room at the very bottom of the plot for the footnote lines
+   * (`.caption()`): half a line above them and the lines. 0 without one.
+   */
+  captionRoom?: number;
 }
 
 /** Legend info computed from data + theme. */
@@ -142,8 +158,12 @@ export interface BuiltPlot {
   subtitleText?: string;
   /** Title lines with `{Field}` filled in; undefined without a title. */
   titleLines?: string[];
+  /** Footnote lines, `{Field}` filled in and wrapped to the plot width. */
+  captionLines?: string[];
   /** Generated ggpbi code for the debug view; undefined when off. */
   codeText?: string;
+  /** Per layer, the name written at its line end (`endLegend`). */
+  endNames?: Array<string | undefined>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1097,6 +1117,7 @@ export function textPadSides(
   type: ScaleType,
   sizePx: number,
   extent: readonly [number, number] | undefined,
+  endLabelSize = 0,
 ): [number, number] {
   if (type === 'ordinal' || type === 'category') return [0, 0];
   const fwd = scaleForward(type);
@@ -1105,9 +1126,33 @@ export function textPadSides(
   const pxPerUnit = Number.isFinite(t1 - t0) && t1 > t0 && sizePx > 0 ? sizePx / (t1 - t0) : 0;
   let lo = 0;
   let hi = 0;
+  // Outside labels make way for other layers' marks at their position
+  // (label-avoid.ts): their room counts from the furthest value any
+  // other layer draws there, plus that mark's thickness.
+  const keyOf = (v: unknown) => (v instanceof Date ? `d${v.getTime()}` : String(v));
+  const otherReach = (own: number, across: 'x' | 'y'): Map<string, [number, number]> => {
+    const reach = new Map<string, [number, number]>();
+    geoms.forEach((g, j) => {
+      if (j === own || !g || g.type === 'text') return;
+      for (const p of bindings[j] ?? []) {
+        if (isMissingValue(p[across])) continue;
+        const k = keyOf(p[across]);
+        const r = reach.get(k) ?? [Infinity, -Infinity];
+        for (const f of axis === 'y' ? ['y', 'ymin', 'ymax', 'yend'] : ['x', 'xmin', 'xmax', 'xend']) {
+          const v = (p as unknown as Record<string, unknown>)[f];
+          if (typeof v === 'number' && Number.isFinite(v)) { r[0] = Math.min(r[0], v); r[1] = Math.max(r[1], v); }
+        }
+        reach.set(k, r);
+      }
+    });
+    return reach;
+  };
+  const MARK_PX = 3;
   geoms.forEach((geom, i) => {
     if (geom?.type !== 'text') return;
     const points = bindings[i] ?? [];
+    const outside = (axis === 'x' ? geom.hjust : geom.vjust) === 'outside' && geom.repel !== true;
+    const reach = outside ? otherReach(i, axis === 'y' ? 'x' : 'y') : undefined;
     const hasExplicitLabel = points.some(p => Object.prototype.hasOwnProperty.call(p, 'label'));
     const fixed = geom.repel === true || (geom.angle ?? 0) !== 0;
     if ((axis === 'x' ? geom.hjust : geom.vjust) === 'inward' && !fixed) return;
@@ -1128,13 +1173,21 @@ export function textPadSides(
       let towardHi: number;
       if (axis === 'x') {
         const w = estimateTextWidth(textLabelOf(geom, p), fontSize);
-        const share = hjustShare(geom);
-        towardLo = w * share;
-        towardHi = w * (1 - share);
+        if (geom.hjust === 'outside') {
+          // Right of a bar of 0 or more, left of a negative one, a gap off its end.
+          const { textAnchor, dx } = outsideHjust(p.x, fontSize);
+          towardLo = textAnchor === 'end' ? w - dx : 0;
+          towardHi = textAnchor === 'start' ? w + dx : 0;
+        } else {
+          const share = hjustShare(geom);
+          towardLo = w * share;
+          towardHi = w * (1 - share);
+        }
       } else {
         // The glyphs run from 0.8 em above the baseline to 0.2 em below
-        // it; the low end of a y axis is the bottom.
-        const baseline = baselineEm(geom) * fontSize;
+        // it; the low end of a y axis is the bottom. Outside labels sit
+        // above or below by the sign of their value.
+        const baseline = (geom.vjust === 'outside' ? outsideVjust(p.y) * 0.7 : baselineEm(geom)) * fontSize;
         towardLo = baseline + 0.2 * fontSize;
         towardHi = 0.8 * fontSize - baseline;
       }
@@ -1144,8 +1197,66 @@ export function textPadSides(
       const roomHi = pxPerUnit > 0 ? (t1 - t) * pxPerUnit : 0;
       lo = Math.max(lo, towardLo - roomLo);
       hi = Math.max(hi, towardHi - roomHi);
+      const r = reach?.get(keyOf(p[axis === 'y' ? 'x' : 'y']));
+      if (r && typeof pos === 'number' && pxPerUnit > 0) {
+        // The label is pushed out past another layer's mark: measured
+        // from that mark, it needs its own height and gap once more.
+        if (towardHi > 0 && r[1] > pos && Number.isFinite(fwd(r[1]))) {
+          hi = Math.max(hi, towardHi + MARK_PX - (t1 - fwd(r[1])) * pxPerUnit);
+        }
+        if (towardLo > 0 && r[0] < pos && Number.isFinite(fwd(r[0]))) {
+          lo = Math.max(lo, towardLo + MARK_PX - (fwd(r[0]) - t0) * pxPerUnit);
+        }
+      }
     }
   });
+  // Line end values (endLabel, at the last point and at year ends): the
+  // panel keeps room for them above a rising or level end and below a
+  // falling one, the spot drawEndMarks tries first, so the value stands
+  // there instead of dodging into the line (IBCS UN 2.3).
+  if (axis === 'y' && endLabelSize > 0) {
+    geoms.forEach((geom, i) => {
+      if ((geom?.type !== 'line' && geom?.type !== 'area') || geom.endLabel !== true) return;
+      const at = geom.endMarksAt ?? 'last';
+      const lineWidth = geom.size ?? 2;
+      const gap = (geom.endPoint ? Math.max(2.5, lineWidth * 1.4) : lineWidth / 2) + endLabelSize * 0.35;
+      const groups = new Map<string, BoundPoint[]>();
+      for (const p of bindings[i] ?? []) {
+        if (isMissingValue(p.x) || isMissingValue(p.y) || typeof p.y !== 'number') continue;
+        const key = p.color === undefined ? '' : String(p.color);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(p);
+      }
+      const order = (v: unknown) => (v instanceof Date ? v.getTime() : typeof v === 'number' ? v : NaN);
+      for (const pts of groups.values()) {
+        const sorted = pts.every(p => Number.isFinite(order(p.x)))
+          ? [...pts].sort((a, b) => order(a.x) - order(b.x)) : pts;
+        const targets: Array<{ i: number; final: boolean }> = [];
+        if (at !== 'last') {
+          for (let k = 0; k + 1 < sorted.length; k++) {
+            const a = sorted[k].x;
+            const b = sorted[k + 1].x;
+            if (a instanceof Date && b instanceof Date && a.getFullYear() !== b.getFullYear()) targets.push({ i: k, final: false });
+          }
+        }
+        if (at !== 'yearEnds') targets.push({ i: sorted.length - 1, final: true });
+        for (const { i: k, final } of targets) {
+          const v = sorted[k].y as number;
+          const prev = sorted[k - 1]?.y as number | undefined;
+          // A year-end value stands centred over its point, a little higher;
+          // 1 px for the margin drawEndMarks keeps around a label.
+          const need = gap + endLabelSize + (final ? 0 : endLabelSize * 0.25) + 1;
+          const t = fwd(v);
+          if (!Number.isFinite(t)) continue;
+          if (prev === undefined || v >= prev || !final) {
+            hi = Math.max(hi, need - (pxPerUnit > 0 ? (t1 - t) * pxPerUnit : 0));
+          } else {
+            lo = Math.max(lo, need - (pxPerUnit > 0 ? (t - t0) * pxPerUnit : 0));
+          }
+        }
+      }
+    });
+  }
   return [Math.max(0, lo), Math.max(0, hi)];
 }
 
@@ -1445,7 +1556,7 @@ export function trainScales(
   widenDomain(yScale, positionedExtent(layerBindings, geoms, 'y', yType));
   // Text labels reach out on the side their justification puts them.
   const sides = (scale: GgpbiScale, axis: 'x' | 'y', type: ScaleType, size: number, pad: number): [number, number] => {
-    const [lo, hi] = textPadSides(geoms, layerBindings, axis, type, size, numericDomain(scale));
+    const [lo, hi] = textPadSides(geoms, layerBindings, axis, type, size, numericDomain(scale), theme.axisTextSize);
     return [Math.max(pad, lo), Math.max(pad, hi)];
   };
   applyExpandAndLimits(xScale, xType, xCfg, sides(xScale, 'x', xType, innerWidth, geomPad.x), xCfg.expand,
@@ -1615,6 +1726,8 @@ export function layerLegendEntries(spec: PlotSpec, data: DataPoint[]): LegendEnt
     const geom = layer.geom;
     const template = geom.legendLabel?.trim();
     if (!template) continue;
+    // A line that names itself at its end has no key.
+    if (labelsItsEnd(geom)) continue;
     if (!layerHasData(layer, spec, data)) continue;
     // A label from the data: '{Plan basis}' → the field's value.
     const label = template.includes('{')
@@ -1640,6 +1753,99 @@ export function layerLegendEntries(spec: PlotSpec, data: DataPoint[]): LegendEnt
  * (a stat output, a reference line) counts as drawn.
  */
 /** The rows a layer draws: those with a value in its y (x for horizontal bars). */
+/** Line and area layers with `endLegend` and a legend label: the name goes to the line end. */
+function labelsItsEnd(geom: GeomConfig): boolean {
+  return geom.endLegend === true && (geom.type === 'line' || geom.type === 'area')
+    && (geom.legendLabel?.trim() ?? '') !== '';
+}
+
+/**
+ * The name each layer writes at its line end (`endLegend`), resolved like
+ * its legend label; undefined for every other layer or a blank label.
+ */
+export function layerEndNames(spec: PlotSpec, data: DataPoint[]): Array<string | undefined> {
+  return spec.layers.map(layer => {
+    const geom = layer.geom;
+    if (!labelsItsEnd(geom)) return undefined;
+    const template = (geom.legendLabel as string).trim();
+    const name = template.includes('{')
+      ? resolveLegendLabel(template, layerRows(layer, spec, data), data, spec.dataFieldNames)?.trim()
+      : template;
+    return name || undefined;
+  });
+}
+
+/**
+ * Room right of the panel for the names at the line ends: the theme's
+ * fixed `endRoom`, or else the widest name beside the last point (the end
+ * value stays at the point).
+ * None for a faceted plot (a name would run into the next panel) or a
+ * right-hand y axis with numbers or a title (they stand there); those
+ * keep the name inside the panel.
+ */
+export function endLegendRoom(spec: PlotSpec, names: Array<string | undefined>, theme: ResolvedTheme): number {
+  const facet = spec.facet;
+  if (facet?.row || facet?.col || facet?.wrap) return 0;
+  // A right-hand y axis takes that room only with its numbers or title;
+  // an axis without either leaves the right side free.
+  const yCfg = parseScaleConfig(spec.scales?.y);
+  if (yCfg.position === 'right' && (yCfg.showLabels !== false || !isBlankLabel(spec.yLabel))) return 0;
+  // A fixed room counts on every chart, with names or without: stacked
+  // tiers keep one panel width.
+  const fixed = theme.config.endRoom ?? 0;
+  if (fixed > 0) return Math.round(fixed);
+  const fs = theme.axisTextSize;
+  let widest = 0;
+  spec.layers.forEach((layer, i) => {
+    const name = names[i];
+    if (!name) return;
+    // The value stays at its point; only the name stands out there.
+    widest = Math.max(widest, name.length * fs * 0.58);
+  });
+  if (widest === 0) return 0;
+  // The gap counts a dot of up to 4px.
+  return Math.ceil(END_LABEL_GAP * fs + 4 + widest + theme.halfLine);
+}
+
+
+/**
+ * Whether two named line ends lie closer than a line of text — the names
+ * would have to be pushed apart, and the reader could no longer tell
+ * which name belongs to which line.
+ */
+function endNamesCrowded(
+  spec: PlotSpec, bindings: BoundPoint[][], names: Array<string | undefined>,
+  scales: { x: any; y: any }, theme: ResolvedTheme,
+): boolean {
+  const ends: number[] = [];
+  spec.layers.forEach((_layer, i) => {
+    if (!names[i]) return;
+    let best: { x: number; y: number } | undefined;
+    for (const p of bindings[i] ?? []) {
+      if (p.x == null || p.y == null) continue;
+      const x = Number(scales.x(p.x));
+      const y = Number(scales.y(p.y));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (!best || x > best.x) best = { x, y };
+    }
+    if (best) ends.push(best.y);
+  });
+  if (ends.length < 2) return false;
+  ends.sort((a, b) => a - b);
+  const step = theme.axisTextSize * 1.15;
+  return ends.some((y, i) => i > 0 && y - ends[i - 1] < step);
+}
+
+/** The spec with every line-end name in the legend instead, shown even when it was switched off. */
+function namesToLegend(spec: PlotSpec): PlotSpec {
+  return {
+    ...spec,
+    endLegendMode: 'always',
+    showLegend: true,
+    layers: spec.layers.map(l => (l.geom.endLegend ? { ...l, geom: { ...l.geom, endLegend: false } } : l)),
+  };
+}
+
 function layerRows(layer: Layer, spec: PlotSpec, data: DataPoint[]): DataPoint[] {
   const field = layerValueField(layer, spec);
   if (!field || !data.some(d => field in d)) return data;
@@ -1663,7 +1869,7 @@ export function estimateTextWidth(text: string, fontSize: number): number {
   return text.length * fontSize * 0.6;
 }
 
-/** d3 axis default tickPadding (gap between tick line and label). */
+/** d3 axis default tickPadding (gap between tick line and label); the theme's `axisTextPadding` replaces it. */
 export const AXIS_TICK_PADDING = 3;
 
 /**
@@ -1743,6 +1949,26 @@ export function xTickLabelLineCount(spec: PlotSpec): number {
   return n;
 }
 
+/**
+ * Whether a 'periodMonths' time axis draws its line of month names: every
+ * month of the data needs room for a short name ("Nov"), judged against
+ * the plot's width from the text size alone (no DOM measuring) — twelve
+ * months on a phone-wide chart yes, thirty-six no. Layout and panel ask
+ * the same question, so the room is there exactly when the names are.
+ */
+export function periodMonthRow(spec: PlotSpec, theme: ResolvedTheme): boolean {
+  const xField = spec.aes.x;
+  if (!xField || parseScaleConfig(spec.scales?.x).dateLabelPosition !== 'periodMonths') return false;
+  const months = new Set<number>();
+  for (const d of spec.data ?? []) {
+    const v = d[xField];
+    if (v instanceof Date) months.add(v.getFullYear() * 12 + v.getMonth());
+  }
+  if (months.size < 2) return false;
+  const span = Math.max(...months) - Math.min(...months) + 1;
+  return span * 2.3 * theme.axisTextSize <= 0.85 * (spec.width ?? 600);
+}
+
 /** Compute layout dimensions from spec + theme. */
 export function computeLayout(
   spec: PlotSpec,
@@ -1755,6 +1981,12 @@ export function computeLayout(
   legendHeight?: number,
   /** Number of title lines drawn at the top. */
   titleLineCount = 0,
+  /** Number of footnote lines drawn at the bottom. */
+  captionLineCount = 0,
+  /** Room right of the panel for the names at the line ends. */
+  endRoom = 0,
+  /** A right legend goes into that room (no names there). */
+  legendInEndRoom = false,
 ): PlotLayout {
   const width = spec.width ?? 600;
   const height = spec.height ?? 400;
@@ -1781,7 +2013,7 @@ export function computeLayout(
       theme.halfLine * 2                             // outer plot margin
       + titleRoom                                    // y-axis title strip
       + labelWidth
-      + theme.tickLength + (yText ? AXIS_TICK_PADDING : 0),
+      + theme.tickLength + (yText ? theme.axisTextPadding : 0),
     );
     const cap = Math.floor(width * 0.4);
     const floor = yTitle && yText ? theme.margin.left : Math.round(theme.halfLine * 2);
@@ -1795,9 +2027,12 @@ export function computeLayout(
     const xAxis = drawsOuterXAxis(spec);
     const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
     const extraLines = xText
-      ? Math.round((xTickLabelLineCount(spec) - 1) * theme.axisTextSize * TICK_LINE_HEIGHT)
+      ? Math.round((xTickLabelLineCount(spec) - 1 + (periodMonthRow(spec, theme) ? 1 : 0)) * theme.axisTextSize * TICK_LINE_HEIGHT)
       : 0;
-    const xSide = extraLines + (xTitle && xText
+    // The margins count d3's default gap; a set axisTextPadding moves the
+    // labels by the difference, and the panel gives up that much.
+    const extraGap = xText ? Math.round(theme.axisTextPadding - AXIS_TICK_PADDING) : 0;
+    const xSide = extraLines + extraGap + (xTitle && xText
       ? theme.margin.bottom
       : Math.round(
         theme.halfLine * 2
@@ -1826,20 +2061,25 @@ export function computeLayout(
   const legendRowHeight = legendWidth > 0
     ? Math.ceil((legendHeight ?? theme.legendTextSize * 1.2) + theme.halfLine * 2)
     : 0;
+  const inEndRoom = legendInEndRoom && legendSide === 'right' && endRoom > 0 && legendWidth > 0;
   const legendRoom = {
     top: legendSide === 'top' ? legendRowHeight : 0,
-    right: legendSide === 'right' ? legendWidth : 0,
+    // In the end room it takes only what does not fit there.
+    right: legendSide === 'right' ? (inEndRoom ? Math.max(0, legendWidth - endRoom) : legendWidth) : 0,
     bottom: legendSide === 'bottom' ? legendRowHeight : 0,
     left: legendSide === 'left' ? legendWidth : 0,
   };
   const titleRoom = titleLineCount > 0
-    ? Math.round(titleLineCount * titleLineHeight(theme) + theme.halfLine)
+    ? Math.round((titleLineCount + Math.max(0, theme.config.titleGap ?? 0)) * titleLineHeight(theme) + theme.halfLine)
+    : 0;
+  const captionRoom = captionLineCount > 0
+    ? Math.round(captionLineCount * captionLineHeight(theme) + theme.halfLine)
     : 0;
   const effectiveMargin = {
     ...baseMargin,
     left: baseMargin.left + legendRoom.left,
-    right: baseMargin.right + legendRoom.right,
-    bottom: baseMargin.bottom + legendRoom.bottom,
+    right: baseMargin.right + legendRoom.right + endRoom,
+    bottom: baseMargin.bottom + legendRoom.bottom + captionRoom,
     // Subtitle sits above the panel — reserve a line plus breathing room;
     // the title takes its lines at the very top.
     top: baseMargin.top + legendRoom.top + titleRoom
@@ -1853,9 +2093,44 @@ export function computeLayout(
     margin: effectiveMargin,
     yAxisRoom,
     legendRoom,
+    ...(endRoom > 0 && { endRoom }),
+    ...(inEndRoom && { legendInEndRoom: true }),
     xAxisRoomTop,
     ...(titleRoom > 0 && { titleRoom, titleTop: (margin ?? theme.margin).top }),
+    ...(captionRoom > 0 && { captionRoom }),
   };
+}
+
+/** Line height of the footnote, in px: 1.3 × the caption size. */
+export function captionLineHeight(theme: ResolvedTheme): number {
+  return theme.plotCaptionSize * 1.3;
+}
+
+/**
+ * The footnote's lines (`.caption()`, ggplot2 `labs(caption =)`): `{Field}`
+ * filled as in the title, a line whose field is blank left out, and every
+ * line wrapped at spaces to `width` px (estimated text width), so nothing is
+ * cut off. A single word wider than `width` stays on its own line.
+ */
+export function resolveCaptionLines(
+  caption: string | undefined,
+  data: ReadonlyArray<Record<string, unknown>>,
+  width: number,
+  fontSize: number,
+  names: Record<string, string> = {},
+): string[] | undefined {
+  const lines = resolveTitleLines(caption, data, names);
+  if (!lines) return undefined;
+  const out: string[] = [];
+  for (const line of lines) {
+    let cur = '';
+    for (const word of line.split(/ +/)) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (cur && estimateTextWidth(next, fontSize) > width) { out.push(cur); cur = word; } else cur = next;
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
 }
 
 /** Line height of the title, in px: 1.25 × its font size. */
@@ -1897,6 +2172,46 @@ export function titleRuns(line: string): Array<{ text: string; bold: boolean }> 
   }
   if (last < line.length) runs.push({ text: line.slice(last), bold: false });
   return runs;
+}
+
+/**
+ * A title line as runs with its measure names bold (IBCS UN 2.2), for a
+ * line without `**` marks: in every comma-separated part (commas inside
+ * brackets do not separate) the text before " in " is a measure name;
+ * parts starting with by, sorted, top, with, without, excl., incl. or a
+ * bracket stay regular, and a first part without " in " is bold up to
+ * " by " (a name for a set of measures). The same rule as the IBCS table
+ * visual, so titles of tables and charts look alike.
+ */
+export function measureRuns(line: string): Array<{ text: string; bold: boolean }> {
+  if (line.includes('**')) return titleRuns(line);
+  const out: Array<{ text: string; bold: boolean }> = [];
+  const push = (text: string, bold: boolean): void => {
+    if (text === '') return;
+    const last = out[out.length - 1];
+    if (last && last.bold === bold) last.text += text; else out.push({ text, bold });
+  };
+  const segments: string[] = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === ',' && depth === 0) { segments.push(line.slice(start, i)); start = i; }
+  }
+  segments.push(line.slice(start));
+  segments.forEach((seg, i) => {
+    const lead = /^(,\s*)?/.exec(seg)![0];
+    const body = seg.slice(lead.length);
+    push(lead, false);
+    if (/^(by|sorted|top|indexed|without|with|excl\.?|incl\.?)\b/i.test(body) || body.startsWith('(')) { push(body, false); return; }
+    const unit = /^(.+?)( in .*)$/.exec(body);
+    if (unit) { push(unit[1], true); push(unit[2], false); return; }
+    const by = i === 0 ? /^(.+?)( by .*)$/.exec(body) : null;
+    if (by) { push(by[1], true); push(by[2], false); return; }
+    push(body, i === 0);
+  });
+  return out;
 }
 
 /**
@@ -2187,8 +2502,15 @@ export function buildPlot(
         fieldLabelsFor(preStatSpec, spec.fieldLabels ?? {}),
       )
     : undefined;
+  // The footnote wraps to the plot's width less its outer margins.
+  const captionMargin = externalMargin ?? theme.margin;
+  const captionLines = resolveCaptionLines(spec.caption, data as Array<Record<string, unknown>>,
+    Math.max(40, (spec.width ?? 600) - captionMargin.left - captionMargin.right), theme.plotCaptionSize, spec.dataFieldNames);
+  const endNames = layerEndNames(spec, statData);
+  const fixedEndRoom = (theme.config.endRoom ?? 0) > 0;
   const layout = computeLayout(spec, theme, legend.width, externalMargin, !!subtitleText, legend.height,
-    titleLines?.length ?? 0);
+    titleLines?.length ?? 0, captionLines?.length ?? 0, endLegendRoom(spec, endNames, theme),
+    fixedEndRoom && !endNames.some(Boolean));
 
   // 6. Bind data to aesthetics per layer
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);
@@ -2235,6 +2557,12 @@ export function buildPlot(
     }
   }
 
+  // 9.6 Names at the line ends only where it is clear which is which:
+  // ends closer than a line of text send every name to the legend.
+  if (spec.endLegendMode !== 'always' && endNamesCrowded(spec, finalBindings, endNames, scales, theme)) {
+    return buildPlot(namesToLegend(inputSpec), externalMargin);
+  }
+
   // 10. Build layers
   const builtLayers: BuiltLayer[] = spec.layers.map((layer, i) => {
     const layerAes = layer.aes ?? layer.geom.aes;
@@ -2251,11 +2579,13 @@ export function buildPlot(
     layers: builtLayers,
     subtitleText,
     titleLines,
+    captionLines,
     codeText,
     scales,
     theme,
     layout,
     legend,
     geomPadPx: scales.geomPad,
+    endNames,
   };
 }

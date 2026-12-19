@@ -318,3 +318,6 @@ export function referenceLinePositions(
   }
   return out;
 }
+
+/** Gap between a line's last point (or its dot) and the name beside it, in font heights. */
+export const END_LABEL_GAP = 0.35;

@@ -1,5 +1,100 @@
 # ggpbi Development Log
 
+## 2026-12-19 - v0.14.0
+
+- **Theme preset Business charts: value axis without numbers, always** (Power BI):
+  also when no layer labels the values (columns that show a shape, not
+  readings), until the report sets Show labels.
+- **Value gap = half the digit height of the value font**: values keep
+  0.36 em off their columns (`vjust` -0.51 / 1.54 under Theme preset
+  Business charts, was 0.3 em), and the axis labels keep the same gap off the axis:
+  in Power BI half the digit height of the first text layer's size (else
+  the axis text size) until the report sets Axis text gap.
+- **Category labels at the zero line** (`axisLineAtZero`, Theme preset
+  Business charts): once values go below zero the tick labels move with the axis
+  line to y = 0, and a category whose columns point down has its name
+  above the line (IBCS EX 1.1-2). With `periodMonths` the month name
+  moves, the year row stays below.
+- **Year at its line** (`axisGroupLines`): the year separator reaches
+  past the axis as high as a label above it, and each year stands just
+  right of its line, where it begins. The period before the first line
+  gets no label (IBCS EX 1.1-2).
+- **Theme preset Business charts: months over years** on a date x axis (Power BI),
+  with the year line and the year at it, until the report sets Date
+  format, Date breaks or Label position.
+- **Outside labels make way for other layers**: a value label set
+  Outside moves further out, away from its column, where another layer
+  draws (a previous-year line, a marker, a second series), and the
+  scale keeps room for it.
+- **Room for line end values**: a line's end values (`endLabel`, at
+  the last point and at year ends) take part in the y scale like text
+  labels. The panel keeps room above a rising end and below a falling
+  one, so the value stands there instead of dodging into the line.
+- **Theme preset Business charts sets its rules until the report does** (Power
+  BI): value labels outside their columns, above positive and below
+  negative ones, right / left of bars (UN 2.3); columns 2/3 of the
+  category (UN 3.1); the value axis from zero and without numbers while
+  the values stand at the data (SI 3.1); the legend in stacking order;
+  line names at the line end; a space between thousands. The preset's
+  theme adds the x axis line on the zero line once values go below zero
+  (`axisLineAtZero`), year separators (`axisGroupLines`) and an axis
+  text gap of 0.3 × the base size. A property the report's visual.json
+  carries wins, whatever its value.
+- **Outside** (`vjust` / `hjust` `'outside'`): a label above a column of
+  0 or more and below a negative one (right / left of a bar), 0.3 em off
+  its end. Power BI: Vertical / Horizontal justification → **Outside,
+  with a gap**.
+- **Values over columns with a gap**: Vertical justification offers
+  **Above, with a gap** (ggplot2's usual `vjust = -0.5`) and **Below,
+  with a gap** (`vjust = 1.5`), so a value label no longer touches its
+  column as with Bottom (`vjust = 0`). Under Theme preset Business charts they take
+  the 0.3 em of the IBCS examples: `vjust = -0.43` / `1.43`.
+- **Axis text**: `axisTextPadding` sets the gap between the axis and its
+  tick labels (ggplot2 `axis.text = element_text(margin =)`), and the
+  panel gives up the room. Power BI: Theme → **Axis text size** (the
+  existing `axisTextSize`, 0 = from the font size) and **Axis text gap**.
+- **Lines between label groups** (`axisGroupLines`): a short line below
+  the x axis before every tick label with a second line (`"Jan\n2026"`)
+  — the year separator on a month axis, placed by the labels, with
+  no position to set. On a time axis with period labels the line sits
+  between two neighbouring periods (December | January under year
+  labels); a period too narrow for its label stays unlabelled, and
+  `showLabels: false` removes the period labels and their lines with the
+  tick labels. Power BI: Theme → **Lines between label groups**.
+- **Month names above period labels** (`dateLabelPosition:
+  'periodMonths'`): a time axis with period labels adds a line of short
+  month names whenever every month has room for its name — twelve months
+  yes, thirty-six no — so one chart serves a one-year and a three-year
+  range. Tapping a month name selects that month. Power BI: X Axis →
+  Date label position → **Centred on the period, months above**.
+- **Notice when no data** (Power BI: Theme): off keeps a visual without
+  rows blank instead of "No data to display" — for visuals stacked on
+  one spot that take turns.
+- **Legend at the line end** (`endLegend: true`, IBCS UN 2.3): a line or
+  area layer's `legendLabel` stands right of its last point instead of in
+  the legend. The name is the legend; the values (`endLabel`) stay data
+  labels at their points, apart from it. The panel gives up the room on
+  the right; close ends push their names apart (faceted plots and a
+  right-hand y axis with numbers or a title keep the name inside). A label from the data
+  (`{field}`) resolves as in the legend. Power BI: Layer → Line →
+  **Legend at end** (shown once the layer has a Legend label).
+  `theme.endRoom` (Theme → **Line-end room**) fixes that room in px, so
+  stacked charts keep one time axis; a right legend of a chart without
+  names stands in it. Names only where it is clear which line they
+  name: ends closer than a line of text send every name to the legend
+  (on the right, shown even if off); `.legend({ endNames: 'always' })`
+  (Legend → **Line-end names always**) keeps them at the ends.
+- **Text fields** (Power BI): a new well for measures that only fill
+  `{Field}` in the title and in labels. They are not drawn, stay out of
+  the tooltip and add no rows to the chart.
+- **Footnote** (`caption`, ggplot2 `labs(caption =)`): text at the bottom
+  of the chart, with line breaks, `**bold**` and `{Field}`; a long line
+  wraps. The axis title and a bottom legend stay above it. Power BI:
+  Theme → **Footnote**.
+- **Business charts: title.** Measure names in the first title line (of
+  three lines, in the second) are bold without `**` marks, and one line
+  stays free between title and chart.
+
 ## 2026-12-19 - v0.13.0
 
 - **Text labels over several lines**: a label with a line break

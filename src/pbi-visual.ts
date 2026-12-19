@@ -27,11 +27,11 @@ import { computePaneWriteback } from './pane-writeback';
 import { specToCode } from './codegen';
 import { ggpbirText, parseGgpbir, ggpbirReadOnlyMatches, type GgpbirContext } from './ggpbir-codegen';
 import { parseManualValues } from './discrete-scale';
-import { fromDataView, fieldDisplayNames, roleDataKeys, withFieldNames, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, isPlottedValueColumn, resolveReferencePositions, isDataTruncated, resolveColor, countRows } from './powerbi';
+import { fromDataView, fieldDisplayNames, roleDataKeys, withFieldNames, DEFAULT_ROLE_MAPPING, NUMBERED_ROLES, resolveLabelBinding, restoreSharedFieldAliases, resolveSoloMeasureMode, isPlottedValueColumn, dropTextOnlyRows, resolveReferencePositions, isDataTruncated, resolveColor, countRows } from './powerbi';
 import { inferGeom } from './auto-geom';
 import { parseHeights, parseRowAxesText } from './facet-layout';
-import { themeDark, themeMinimal, themeBusiness, GREY_DEFAULTS } from './theme';
-import { readLegacyPreset } from './business-defaults';
+import { themeDark, themeMinimal, themeBusiness, GREY_DEFAULTS, VALUE_GAP_EM, LABEL_OUTSIDE_VJUST } from './theme';
+import { readLegacyPreset, businessDateAxis, businessLayerDefaults, businessValueFontSize, businessZeroLimit, isSet, holdsNumbers } from './business-defaults';
 import { explainError } from './friendly-errors';
 import { hasHostRowIdentity } from './row-identity';
 import type { Selection } from './selection';
@@ -438,12 +438,12 @@ export class Visual implements IVisual {
         },
       };
       const conversion = { fieldMapping: catFieldMapping, roleMapping: DEFAULT_ROLE_MAPPING, numberedRoles: NUMBERED_ROLES };
-      const data = fromDataView(converterInput, {
+      const data = dropTextOnlyRows(fromDataView(converterInput, {
         ...conversion, createSelectionId,
         // Only Tooltips measures: Power BI still sends Color as a series
         // and fills every category × colour pair. Empty pairs are not rows.
         dropEmptySeriesCells: !hasAnyValues,
-      });
+      }), converterInput, conversion);
       // Data keys → the fields the author dragged in, for the tooltip rows
       // ("mpg", not "yRaw1").
       const fieldNames = fieldDisplayNames(converterInput, conversion);
@@ -468,8 +468,11 @@ export class Visual implements IVisual {
       if (data.length === 0) {
         // Fields are assigned but the filter context yields no rows —
         // "drag fields in" would be misleading here.
+        // Theme → Notice when no data, off: the visual stays blank.
         this.container.replaceChildren();
-        this.container.appendChild(createEmptyDataPage());
+        if (this.formattingSettings.theme.emptyNotice.value !== false) {
+          this.container.appendChild(createEmptyDataPage());
+        }
         this.events.renderingFinished(options);
         return;
       }
@@ -711,6 +714,9 @@ export class Visual implements IVisual {
         return yLayerKeys[idx] ?? fallback;
       };
 
+      // Theme preset Business charts sets its rules itself until the report sets them
+      // (business-defaults.ts): a property counts as set when visual.json has it.
+      const business = extractEnum(s.theme.preset.value) === 'business';
       const layers: Layer[] = [];
       // Per-layer resolution info for the Format Pane (layer card titles
       // show the resolved auto choice); null = layer disabled.
@@ -766,9 +772,14 @@ export class Visual implements IVisual {
         const layerRepel = (layerSettings as any).repel?.value as boolean | undefined;
         // Text justification (ggplot2 hjust / vjust): the pane's words as
         // ggplot2's numbers; Center / Middle are the default and stay out.
-        const layerHjust = ({ left: 0, right: 1, inward: 'inward' } as Record<string, number | 'inward'>)[
+        const layerHjust = ({ left: 0, right: 1, inward: 'inward', outside: 'outside' } as Record<string, number | 'inward' | 'outside'>)[
           extractEnum((layerSettings as any).hjust?.value)];
-        const layerVjust = ({ bottom: 0, top: 1, inward: 'inward' } as Record<string, number | 'inward'>)[
+        // Above / Below: a value label just outside its column, with the
+        // gap of ggplot2's usual vjust = -0.5 / 1.5, or of half the
+        // digit height under the Business charts preset (LABEL_OUTSIDE_VJUST).
+        // Outside: above a positive column, below a negative one (IBCS UN 2.3).
+        const outside = LABEL_OUTSIDE_VJUST[business ? 'business' : 'ggplot2'];
+        const layerVjust = ({ above: outside.above, bottom: 0, top: 1, below: outside.below, inward: 'inward', outside: 'outside' } as Record<string, number | 'inward' | 'outside'>)[
           extractEnum((layerSettings as any).vjust?.value)];
         const layerApplyHighlight = (layerSettings as any).applyHighlight?.value as boolean | undefined;
         const layerFilter = extractEnum((layerSettings as any).layerFilter?.value) as 'min' | 'max' | 'extremes' | 'none' | '' || undefined;
@@ -881,6 +892,7 @@ export class Visual implements IVisual {
             // Direct labels and the highlighted last bar (only when set).
             ...(layerSettings.endPoint.value && { endPoint: true }),
             ...(layerSettings.endLabel.value && { endLabel: true }),
+            ...(layerSettings.endLegend.value && { endLegend: true }),
             ...((): { endMarksAt?: 'yearEnds' | 'both' } => {
               const at = extractEnum(layerSettings.endMarksAt.value);
               return at === 'yearEnds' || at === 'both' ? { endMarksAt: at } : {};
@@ -896,6 +908,11 @@ export class Visual implements IVisual {
           } as GeomConfig,
           aes: layerAes,
         });
+        if (business) {
+          const added = layers[layers.length - 1];
+          Object.assign(added.geom, businessLayerDefaults(added.geom, rawObjects, `layer${li + 1}`, data,
+            layerAes.x ?? aesMapping.x, layerAes.y));
+        }
       }
 
       // Wire boxplot-specific settings from Format Pane into GeomConfig
@@ -1110,6 +1127,7 @@ export class Visual implements IVisual {
       const facetColumns = s.facet.columns.value ?? 0;
       const subtitleMode = extractEnum(s.theme.subtitle.value) || 'auto';
       const titleText = String(s.theme.title.value ?? '').trim();
+      const captionText = String(s.theme.caption.value ?? '').trim();
       const themePreset = extractEnum(s.theme.preset.value) || 'grey';
       const themeConfig: Record<string, any> = themePreset === 'dark'
         ? { ...themeDark(themeBaseSize) }
@@ -1123,6 +1141,8 @@ export class Visual implements IVisual {
       if (themeInk && themeInk !== GREY_DEFAULTS.ink) themeConfig.ink = themeInk;
       if (themePaper && themePaper !== GREY_DEFAULTS.paper) themeConfig.paper = themePaper;
       if (themeBaseSize && themeBaseSize !== 11) themeConfig.baseSize = themeBaseSize;
+      const endRoom = s.theme.endRoom.value;
+      if (endRoom && endRoom > 0) themeConfig.endRoom = endRoom;
       // Panel elements: only switched-off ones reach the spec (defaults on).
       if (s.theme.gridX.value === false) themeConfig.gridX = false;
       if (s.theme.gridY.value === false) themeConfig.gridY = false;
@@ -1131,6 +1151,25 @@ export class Visual implements IVisual {
       // Axis lines default off: only switched-on ones reach the spec.
       if (s.theme.axisLineX.value === true) themeConfig.axisLineX = true;
       if (s.theme.axisLineY.value === true) themeConfig.axisLineY = true;
+      // Axis text: 0 keeps the size the font size (or the preset) gives.
+      const axisTextSize = Number(s.theme.axisTextSize.value);
+      if (axisTextSize > 0) themeConfig.axisTextSize = axisTextSize;
+      // 3 is the pane default: it counts only when the report writes it
+      // (the Business charts preset brings its own gap).
+      const axisTextPadding = Number(s.theme.axisTextPadding.value);
+      if (Number.isFinite(axisTextPadding) && (axisTextPadding !== 3 || isSet(rawObjects, 'theme', 'axisTextPadding'))) {
+        themeConfig.axisTextPadding = axisTextPadding;
+      } else if (themePreset === 'business') {
+        // Business charts: the axis labels keep the gap the values keep off their
+        // columns, half the digit height of the value font (a text
+        // layer's size, else the axis text, which line end values use).
+        const valueSize = businessValueFontSize(layers, themeConfig.axisTextSize);
+        if (valueSize > 0) themeConfig.axisTextPadding = Math.round(valueSize * VALUE_GAP_EM * 100) / 100;
+      }
+      if (s.theme.axisGroupLines.value === true) themeConfig.axisGroupLines = true;
+      // A report that switches off what the preset switched on.
+      if (rawObjects.theme?.axisGroupLines === false) themeConfig.axisGroupLines = false;
+      if (rawObjects.theme?.axisLineX === false) themeConfig.axisLineX = false;
       const fontFamily = String(s.theme.fontFamily.value ?? '').trim();
       if (fontFamily) themeConfig.fontFamily = fontFamily;
       if (isHighContrast) themeConfig.isHighContrast = true;
@@ -1153,11 +1192,20 @@ export class Visual implements IVisual {
         ...(facetFieldName && { facetCol: facetFieldName }),
       };
 
+      // Business charts: which axis carries the values — y for columns and lines, x
+      // for bars (numbers along x, categories down y); none for a scatter.
+      const layerYs = layers.map(l => l.aes?.y).filter((f): f is string => typeof f === 'string');
+      const xHoldsValues = holdsNumbers(data, aesMapping.x);
+      const yHoldsValues = layerYs.some(f => holdsNumbers(data, f));
+      const valueAxis: 'x' | 'y' | undefined = !business ? undefined
+        : yHoldsValues && !xHoldsValues ? 'y' : xHoldsValues && !yHoldsValues ? 'x' : undefined;
+
       const liveSpec: PlotSpec = {
           data,
           aes: aesMapping,
           layers,
           ...(titleText && { title: titleText }),
+          ...(captionText && { caption: captionText }),
           ...(subtitleMode !== 'off' && { subtitle: subtitleMode as 'auto' | 'always' }),
           ...(isTruncated && { truncation: { shown: data.length } }),
           ...(s.theme.warnAggregated.value && { warnAggregated: true }),
@@ -1176,7 +1224,8 @@ export class Visual implements IVisual {
             ...(this.host.locale && { locale: this.host.locale }),
             ...(currencyCode && { currency: currencyCode }),
             ...((): { bigMark?: string } => {
-              const mark = BIG_MARKS[extractEnum(s.theme.bigMark.value)];
+              // Business charts: "1 040" — a space between thousands until the report sets one.
+              const mark = BIG_MARKS[business && !isSet(rawObjects, 'theme', 'bigMark') ? 'space' : extractEnum(s.theme.bigMark.value)];
               return mark !== undefined ? { bigMark: mark } : {};
             })(),
           },
@@ -1197,7 +1246,12 @@ export class Visual implements IVisual {
                 ...(color && { labelColor: color }),
                 ...(breaks && { dateBreaks: breaks }),
                 // On is the default; only off (element_blank) reaches the spec.
-                ...(card.showLabels.value === false && { showLabels: false }),
+                // Business charts (IBCS SI 3.1): no numbers on the value axis — the values
+                // stand at the data, or the chart shows a shape, not
+                // readings. Off until the report sets them.
+                ...((card.showLabels.value === false
+                  || (valueAxis === objectName.slice(-1).toLowerCase() && !isSet(rawObjects, objectName, 'showLabels')))
+                  && { showLabels: false }),
                 // Off is the default; on is ggplot2's limits = rev.
                 ...(card.reverse.value === true && { reverse: true }),
                 // Auto (the breaks decide) stays out of the spec.
@@ -1208,7 +1262,14 @@ export class Visual implements IVisual {
             // (Date values or a Time scale type) ignores them.
             const limitsOf = (card: typeof s.scaleX | typeof s.scaleY, field: string | undefined, type?: ScaleType) => {
               const onDates = type === 'time' || (!!field && data.some(d => d[field] instanceof Date));
-              return onDates ? {} : resolveLimits(parseScaleLimit(card.min.value), parseScaleLimit(card.max.value));
+              if (onDates) return {};
+              // Business charts: the value axis starts at zero until the report sets Min or Max.
+              const objectName = card === s.scaleX ? 'scaleX' : 'scaleY';
+              if (valueAxis === objectName.slice(-1).toLowerCase() && (type === undefined || type === 'linear')
+                && !isSet(rawObjects, objectName, 'min') && !isSet(rawObjects, objectName, 'max')) {
+                return businessZeroLimit(data, objectName === 'scaleY' ? layerYs : aesMapping.x ? [aesMapping.x] : []);
+              }
+              return resolveLimits(parseScaleLimit(card.min.value), parseScaleLimit(card.max.value));
             };
             const x = {
               ...(scaleX && { type: scaleX }),
@@ -1221,7 +1282,10 @@ export class Visual implements IVisual {
                 return expand === 'halfStep' || expand === 'none' ? { expand } : {};
               })(),
               ...(extractDropdown(s.scaleX.dateLabelPosition.value) === 'period' && { dateLabelPosition: 'period' as const }),
+              ...(extractDropdown(s.scaleX.dateLabelPosition.value) === 'periodMonths' && { dateLabelPosition: 'periodMonths' as const }),
               ...(extractDropdown(s.scaleX.position.value) === 'top' && { position: 'top' as const }),
+              // Business charts: a date axis reads months over years, each year at its line.
+              ...(business && businessDateAxis(rawObjects, data, aesMapping.x)),
             };
             const y = {
               ...(scaleY && { type: scaleY }),
@@ -1258,7 +1322,9 @@ export class Visual implements IVisual {
           ...((s.legend.nrow.value ?? 0) >= 1 && { legendNrow: Math.floor(s.legend.nrow.value) }),
           ...((s.legend.ncol.value ?? 0) >= 1 && { legendNcol: Math.floor(s.legend.ncol.value) }),
           ...(s.legend.byrow.value && { legendByrow: true }),
-          ...(s.legend.reverse.value && { legendReverse: true }),
+          // Business charts: the legend in stacking order, top segment first, until set.
+          ...((s.legend.reverse.value || (business && !isSet(rawObjects, 'legend', 'reverse'))) && { legendReverse: true }),
+          ...(s.legend.endNamesAlways.value && { endLegendMode: 'always' as const }),
           // A legend label naming a field ('{Plan basis}') finds it by the
           // name in the well, not the converter's key (tooltip1).
           dataFieldNames: fieldNames,

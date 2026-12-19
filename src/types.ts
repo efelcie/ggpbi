@@ -116,8 +116,11 @@ export interface AxisScaleConfig {
    * data between two breaks, the way a Power BI hierarchy axis centres its
    * years — "2025" over the months of 2025, and a partial first year gets
    * its own label. Tapping a period label selects all rows of that period.
+   * 'periodMonths': like 'period', with a line of short month names above
+   * the period labels whenever every month has room for its name (twelve
+   * months yes, thirty-six no); tapping a month name selects that month.
    */
-  dateLabelPosition?: 'break' | 'period';
+  dateLabelPosition?: 'break' | 'period' | 'periodMonths';
   /**
    * A fixed display unit for every label — Power BI's "display units",
    * R's `label_number(scale = 1e-6, suffix = "M")`: 0, 500, 1,000 million
@@ -382,6 +385,17 @@ export interface BaseGeomConfig {
    * none. 'both': the year ends and the last point.
    */
   endMarksAt?: 'last' | 'yearEnds' | 'both';
+  /**
+   * Line and area layers: the layer's `legendLabel` stands at its last
+   * point instead of in the legend — IBCS UN 2.3, legends of line charts
+   * right at the line end. The name stands right of the panel, which
+   * gives up the room for it (inside the panel when faceted or with a
+   * labelled y axis on the right). The name is the legend: the values
+   * (`endLabel`) stay at their points, apart from it. A label
+   * from the data (`{field}`) resolves as it does in the legend; blank
+   * leaves the end as it was. Default: false.
+   */
+  endLegend?: boolean;
   /** Label template for text layers and end labels: '{label} {x:.1%}'. */
   labelTemplate?: string;
   /**
@@ -496,8 +510,10 @@ export interface TextGeomConfig extends BaseGeomConfig {
    * `'inward'` (ggplot2 `hjust = "inward"`): labels left of the panel
    * centre anchor at their start, labels right of it at their end — text
    * never protrudes past the panel sides. Overrides textAnchor.
+   * `'outside'` (ggpbi, IBCS UN 2.3): right of a bar of 0 or more, left of
+   * a negative one, 0.3 em off its end.
    */
-  hjust?: 'inward' | number;
+  hjust?: 'inward' | 'outside' | number;
   /**
    * Vertical justification, ggplot2 `vjust`: 0 = the text's bottom on the
    * position (text above it), 0.5 = its middle, 1 = its top (text below
@@ -506,8 +522,10 @@ export interface TextGeomConfig extends BaseGeomConfig {
    * `'inward'` (ggplot2 `vjust = "inward"`): labels in the upper half go
    * below their point, lower half above — text never protrudes past the
    * panel top/bottom. Overrides dy.
+   * `'outside'` (ggpbi, IBCS UN 2.3): above a column of 0 or more, below a
+   * negative one, 0.3 em off its end (vjust -0.43 / 1.43).
    */
-  vjust?: 'inward' | number;
+  vjust?: 'inward' | 'outside' | number;
   /**
    * Hide labels that would overlap an earlier label (ggplot2
    * `check_overlap`). First label in data order wins. Default: false.
@@ -771,6 +789,12 @@ export interface LegendOptions {
   byrow?: boolean;
   /** `guide_legend(reverse = TRUE)`: the keys in reverse order. */
   reverse?: boolean;
+  /**
+   * Names at the line ends (`endLegend`): `'auto'` (default) sends them to
+   * the legend when two ends lie too close to tell apart; `'always'` keeps
+   * them at the ends.
+   */
+  endNames?: 'auto' | 'always';
 }
 
 /**
@@ -1053,6 +1077,14 @@ export interface PlotOptions {
    */
   title?: string;
   /**
+   * Footnote at the bottom of the plot (ggplot2 `labs(caption =)`), left-
+   * aligned like the title: a line break starts a new line, a line too long
+   * for the plot wraps, `{Field}` takes the field's first value and a line
+   * whose field is blank is left out (IBCS UN 2.5: signs, abbreviations and
+   * remarks below the chart). Default: none.
+   */
+  caption?: string;
+  /**
    * The host handed over fewer rows than the source holds (Power BI's data
    * reduction). Set this and the plot says so above the panel — regardless
    * of the `subtitle` setting, because a chart drawn from part of the data
@@ -1178,6 +1210,14 @@ export interface PlotOptions {
    * with a legend from layer labels, the layer drawn last (on top) first.
    */
   legendReverse?: boolean;
+  /**
+   * Names at the line ends (`endLegend`): only where it is clear which
+   * name belongs to which line. Default `'auto'`: when two line ends lie
+   * closer than a line of text, every name of the chart goes into the
+   * legend instead (on the right unless the legend is placed elsewhere),
+   * one key per line. `'always'` keeps the names at the ends, pushed apart.
+   */
+  endLegendMode?: 'auto' | 'always';
   /**
    * Data key → the field's display name, where the two differ (Power BI
    * keys rows by well: a Tooltips measure is `tooltip`, `tooltip1`, …).

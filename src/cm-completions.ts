@@ -19,7 +19,7 @@ const GEOM_TYPES = Object.keys(sceneBuilders);
 const GEOM_OPTIONS = [
   'alpha', 'size', 'color', 'fill', 'linetype', 'position', 'shape',
   'strokeWidth', 'jitterWidth', 'jitterHeight', 'nudgeX', 'nudgeY', 'stackVjust', 'lineend', 'linejoin',
-  'orientation', 'just', 'width', 'repel', 'hjust', 'vjust', 'labelTemplate', 'legendLabel',
+  'orientation', 'just', 'width', 'repel', 'hjust', 'vjust', 'labelTemplate', 'legendLabel', 'endLegend',
   'patternAngle', 'patternSpacing', 'patternDensity', 'patternColour',
   'method', 'se', 'span', 'bins', 'binwidth', 'boundary', 'center',
   'adjust', 'trim', 'notch', 'varwidth', 'naRm',
@@ -29,7 +29,7 @@ const GEOM_OPTIONS = [
 const SCALE_KEYS = ['type', 'min', 'max', 'labels', 'dateLabels', 'dateBreaks', 'dateLabelPosition', 'labelUnit', 'unitSuffix', 'labelDecimals', 'labelColor', 'showLabels', 'position', 'expand', 'reverse'];
 const FACET_KEYS = ['wrap', 'row', 'col', 'ncol', 'nrow', 'freeX', 'freeY', 'heights', 'widths', 'strips', 'rowAxes'];
 /** Editable theme keys — the host-owned ones are greyed, not suggested. */
-const THEME_KEYS = ['preset', 'panelFill', 'gridColor', 'ink', 'paper', 'baseSize', 'fontFamily', 'gridX', 'gridY', 'gridMinor', 'ticks'];
+const THEME_KEYS = ['preset', 'panelFill', 'gridColor', 'ink', 'paper', 'baseSize', 'endRoom', 'fontFamily', 'gridX', 'gridY', 'gridMinor', 'ticks'];
 const THEME_PRESETS = ['grey', 'minimal', 'dark'];
 
 const options = (labels: readonly string[], type: string): Completion[] =>

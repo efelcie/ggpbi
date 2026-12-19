@@ -162,5 +162,6 @@ describe('docs/business-charts.md', () => {
     const sales = months.map(m => ({ month: m.month, ac: m.ac }));
     new Function('ggpbi', 'themeBusiness', 'sales', 'el', code)(ggpbi, themeBusiness, sales, el);
     expect(el.querySelectorAll('.ggpbi-text')).toHaveLength(sales.length);
+    expect(el.textContent).toContain('Jan..Dec AC');
   });
 });

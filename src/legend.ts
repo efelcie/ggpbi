@@ -329,6 +329,7 @@ export function legendSettingsOf(spec: {
   legendNcol?: number;
   legendByrow?: boolean;
   legendReverse?: boolean;
+  endLegendMode?: 'auto' | 'always';
 }): false | LegendSettings | undefined {
   if (spec.showLegend === false) return false;
   const position = spec.legendPosition ?? 'right';
@@ -339,6 +340,7 @@ export function legendSettingsOf(spec: {
     ...(position === 'inside' && spec.legendJustification !== undefined && { justification: spec.legendJustification }),
     ...grid,
     ...(spec.legendReverse && { reverse: true }),
+    ...(spec.endLegendMode === 'always' && { endNames: 'always' as const }),
   };
   return Object.keys(settings).length > 0 ? settings : undefined;
 }
@@ -356,6 +358,8 @@ export interface LegendSettings {
   ncol?: number;
   byrow?: boolean;
   reverse?: boolean;
+  /** Names at the line ends kept there even when crowded. */
+  endNames?: 'auto' | 'always';
 }
 
 export interface LegendRenderOptions {

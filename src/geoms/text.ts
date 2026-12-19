@@ -3,6 +3,7 @@ import { TextGeomConfig } from '../types';
 import { BoundPoint } from '../bind-data';
 import type { TextNode, LineNode, NodeStyle, PanelSharedState } from '../scene-types';
 import { bandOffset, continuousBandPx, filterNA, PLAIN_VALUE_TEXT, markColour } from './util';
+import { VALUE_GAP_EM, LABEL_OUTSIDE_VJUST } from '../theme';
 import type { PositionedPoint } from '../position';
 
 /**
@@ -73,6 +74,27 @@ export function hjustAnchor(
  */
 export function vjustDy(vjust: number): string {
   return `${Math.round(vjust * 0.7 * 1000) / 1000}em`;
+}
+
+/**
+ * Gap between a value label and the end of its bar, in em, for `hjust` /
+ * `vjust` `'outside'`: half the digit height (VALUE_GAP_EM; LABEL_OUTSIDE_VJUST).
+ */
+export const OUTSIDE_GAP_EM = VALUE_GAP_EM;
+
+/**
+ * `vjust = 'outside'` for one value: above a value of 0 or more, below a
+ * negative one (IBCS UN 2.3), 0.3 em off its end. ggplot2 spells it
+ * `aes(vjust = ifelse(value < 0, 1.43, -0.43))`.
+ */
+export function outsideVjust(value: unknown): number {
+  return typeof value === 'number' && value < 0 ? LABEL_OUTSIDE_VJUST.business.below : LABEL_OUTSIDE_VJUST.business.above;
+}
+
+/** `hjust = 'outside'` for one value: right of a value of 0 or more (start anchor), left of a negative one. */
+export function outsideHjust(value: unknown, fontSize: number): { textAnchor: 'start' | 'end'; dx: number } {
+  const negative = typeof value === 'number' && value < 0;
+  return { textAnchor: negative ? 'end' : 'start', dx: (negative ? -1 : 1) * OUTSIDE_GAP_EM * fontSize };
 }
 
 // ---------------------------------------------------------------------------
@@ -381,23 +403,30 @@ export function textToScene(
     // extend toward the panel centre, so text never leaves the panel.
     // A numeric hjust (ggplot2 hjust = 1) anchors the text's start, centre
     // or end on the position.
+    // A stacked label reads the value it stacked, not its stack position.
+    const raw = unstacked(d);
     let textAnchor: string = configAnchor;
     let dx = 0;
     if (config.hjust === 'inward') {
       textAnchor = xPos < innerWidth / 2 ? 'start' : 'end';
+    } else if (config.hjust === 'outside') {
+      // Right of a positive bar, left of a negative one (IBCS UN 2.3).
+      ({ textAnchor, dx } = outsideHjust(raw.x, fontSize));
     } else if (typeof config.hjust === 'number' && Number.isFinite(config.hjust)) {
       ({ textAnchor, dx } = hjustAnchor(config.hjust, estimatedWidth));
     }
-    const oneLineDy = config.vjust === 'inward'
+    // Outside: above a positive column, below a negative one (IBCS UN 2.3).
+    const vjust = config.vjust === 'outside' ? outsideVjust(raw.y) : config.vjust;
+    const oneLineDy = vjust === 'inward'
       ? (yPos < innerHeight / 2 ? '1.1em' : '-0.5em')
-      : typeof config.vjust === 'number' && Number.isFinite(config.vjust)
-        ? vjustDy(config.vjust)
+      : typeof vjust === 'number' && Number.isFinite(vjust)
+        ? vjustDy(vjust)
         : configDy;
     // Several lines ("Jan\n2026", ggplot2 geom_text): vjust places the
     // whole block — 0 its last line on the position, 1 its first, 0.5
     // its middle — so the first line moves up by its share of the rest.
-    const vjustOfBlock = typeof config.vjust === 'number' && Number.isFinite(config.vjust) ? config.vjust
-      : config.vjust === 'inward' ? (yPos < innerHeight / 2 ? 1 : 0)
+    const vjustOfBlock = typeof vjust === 'number' && Number.isFinite(vjust) ? vjust
+      : vjust === 'inward' ? (yPos < innerHeight / 2 ? 1 : 0)
       : 0.5;
     const dy = lines.length > 1
       ? `${Math.round((emOf(oneLineDy) - (1 - vjustOfBlock) * (lines.length - 1) * TEXT_LINE_HEIGHT) * 1000) / 1000}em`
@@ -421,8 +450,6 @@ export function textToScene(
 
     const style: NodeStyle = { fill };
 
-    // A stacked label reads the value it stacked, not its stack position.
-    const raw = unstacked(d);
     const xVal = valueText.x(raw.x);
     const yVal = valueText.y(raw.y);
 

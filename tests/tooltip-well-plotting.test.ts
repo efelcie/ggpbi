@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderVisual, hoverTooltip } from './helpers/pbi-host';
-import { isPlottedValueColumn, fromDataView } from '../src/powerbi';
+import { isPlottedValueColumn, fromDataView, dropTextOnlyRows } from '../src/powerbi';
 
 const species = ['setosa', 'setosa', 'versicolor', 'virginica'];
 const sepalLength = [5.1, 4.9, 7.0, 6.3];
@@ -194,6 +194,8 @@ describe('fromDataView dropEmptySeriesCells', () => {
 describe('isPlottedValueColumn', () => {
   it('a Tooltips-only column is not plotted', () => {
     expect(isPlottedValueColumn({ tooltip: true })).toBe(false);
+    // Text fields: only fill {Field} in the title and labels
+    expect(isPlottedValueColumn({ text: true })).toBe(false);
   });
 
   it('X, Y, Size and Label columns are plotted', () => {
@@ -210,5 +212,29 @@ describe('isPlottedValueColumn', () => {
     expect(isPlottedValueColumn(undefined)).toBe(true);
     expect(isPlottedValueColumn({})).toBe(true);
     expect(isPlottedValueColumn({ tooltip: false })).toBe(true);
+  });
+});
+
+describe('dropTextOnlyRows', () => {
+  const months = (text: boolean) => ({
+    categorical: {
+      categories: [{ source: { displayName: 'Month', roles: { x: true } }, values: ['2015-01', '2025-01', '2025-02', '2029-12'] }],
+      values: [
+        { source: { displayName: 'Sales', roles: { y: true } }, values: [null, 10, 12, null] },
+        ...(text ? [{ source: { displayName: 'Title', roles: { text: true } }, values: ['Sales in EUR', 'Sales in EUR', 'Sales in EUR', 'Sales in EUR'] }] : []),
+      ],
+    },
+  }) as any;
+
+  it('a text measure does not make rows of its own: the x range stays where the data is', () => {
+    const dv = months(true);
+    const rows = dropTextOnlyRows(fromDataView(dv), dv);
+    expect(rows.map(r => r.Month)).toEqual(['2025-01', '2025-02']);
+    expect(rows[0].Title).toBe('Sales in EUR');
+  });
+
+  it('without a text measure the rows stay as they are', () => {
+    const dv = months(false);
+    expect(dropTextOnlyRows(fromDataView(dv), dv)).toHaveLength(4);
   });
 });
