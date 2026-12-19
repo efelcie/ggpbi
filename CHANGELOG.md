@@ -1,5 +1,49 @@
 # ggpbi Development Log
 
+## 2026-12-19 - v0.13.0
+
+- **Text labels over several lines**: a label with a line break
+  (`"Jan\n2026"`) draws one line under the other, as ggplot2's
+  `geom_text()` does; `vjust` places the whole block.
+- **Thousands separator** (`.format({ bigMark })`, scales'
+  `label_number(big.mark =)`): a narrow no-break space writes the IBCS
+  `1 040`, `''` none; unset keeps the locale's mark. Axis formats with
+  groups and label templates with `,` use it. Power BI: Theme →
+  **Thousands separator**.
+- **Steps** (ggplot2 `geom_step()`): the line option `step: 'hv' | 'vh'
+  | 'mid'`; the R code view writes and reads `geom_step(direction =)`.
+  Power BI: Layer → Line & Arrow → **Steps**. Through a waterfall's bar
+  ends, drawn under the bars, the steps are the connectors — new
+  gallery sample *Variance waterfall with connectors*, with signed
+  labels (`bridge` gains `top` and `label`).
+- **A number on a category axis counts levels** (ggplot2): level k sits
+  at k, so `geom_vline(xintercept = 3.5)` draws between the third and the
+  fourth category — the year separator between Dec and Jan. Fixed
+  positions, the `xintercept` / `yintercept` aesthetic and the Power BI
+  Reference Lines card all place it. **Behaviour change:** such a number
+  used to draw nothing.
+- **Tick labels over two lines:** a category with a line break
+  (`"Jan\n2026"`; in Power BI a DAX column with `UNICHAR(10)`) draws as
+  two lines, and the axis makes room for them.
+- **Title** (`.title()`, ggplot2 `labs(title =)`): lines at the top of
+  the plot, `**bold**` as in ggtext's `element_markdown()`, `{Field}`
+  from a field's first value (a blank field drops its line) — the IBCS
+  title, `**Sales** in mEUR` over `Aug 2025..Mar 2026`. Above a top
+  legend and the subtitle. Power BI: Theme → **Title** (a text box,
+  Enter for a new line). The R code view writes `labs(title =)` (with
+  `<br>` and `theme(plot.title = ggtext::element_markdown())` when the
+  title has bold runs) and reads it back; the JS view writes `.title()`.
+- Theme elements for text: `axisTextSize`, `axisTextColor`
+  (`axis.text = element_text(size =, colour =)`), `titleSize` and
+  `titlePosition` (`plot.title.position`). The axis room follows the
+  tick label size.
+- **`themeBusiness()` / preset Business charts: one text size.** Tick labels and the
+  title are as large as the value labels (12 px at base size 11, were
+  8.8 px) and dark (`#333333`); the title starts at the plot's left
+  edge. Visible in the gallery's *Business-chart theme* and *Stacked
+  columns with labels at the data*, which now carry a business-chart title, and
+  in every Power BI visual on the Business charts preset.
+
 ## 2026-12-19 - v0.12.0
 
 - **Fix:** The same measure in two wells, such as **Y** and **Label**, now

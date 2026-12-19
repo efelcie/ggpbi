@@ -273,6 +273,13 @@ function createLayerCard(index: number) {
     value: 'round',
   });
 
+  // geom_step(direction =): a line drawn as steps.
+  const step = new formattingSettings.AutoDropdown({
+    name: 'step',
+    displayName: 'Steps',
+    value: 'none',
+  });
+
   const arrowShow = new formattingSettings.ToggleSwitch({
     name: 'arrowShow',
     displayName: 'Show arrow',
@@ -425,7 +432,7 @@ function createLayerCard(index: number) {
     name: `lineSettings${suffix}`,
     displayName: 'Line & Arrow',
     collapsible: true,
-    slices: [endPoint, endLabel, endMarksAt, lineEnd, lineJoin, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle],
+    slices: [endPoint, endLabel, endMarksAt, lineEnd, lineJoin, step, arrowShow, arrowEnds, arrowType, arrowLength, arrowAngle],
   });
 
   // --- CompositeCard with onPreProcess for conditional visibility ---
@@ -461,6 +468,7 @@ function createLayerCard(index: number) {
     legendLabel = legendLabel;
     lineEnd = lineEnd;
     lineJoin = lineJoin;
+    step = step;
     arrowShow = arrowShow;
     arrowEnds = arrowEnds;
     arrowType = arrowType;
@@ -544,6 +552,8 @@ function createLayerCard(index: number) {
       // End marks: lines and areas; the last bar's colour: bars.
       endPoint.visible = geomType === 'line' || geomType === 'area' || geomType === 'auto';
       endLabel.visible = endPoint.visible;
+      // Steps: line layers only (geom_step is a line).
+      step.visible = geomType === 'line' || geomType === 'auto';
       endMarksAt.visible = endPoint.visible && (this.endPoint.value || this.endLabel.value);
       lastFill.visible = BAR_GEOMS.has(geomType);
       selectedFill.visible = BAR_GEOMS.has(geomType);
@@ -883,6 +893,15 @@ class LegendCard extends formattingSettings.SimpleCard {
 // --- Theme Card ---
 
 class ThemeCard extends formattingSettings.SimpleCard {
+  // ggplot2 labs(title =): a line break starts a line, **bold** as in
+  // ggtext, {Field} takes a field's first value (Tooltips well).
+  title = new formattingSettings.TextArea({
+    name: 'title',
+    displayName: 'Title',
+    value: '',
+    placeholder: '**Sales** in mEUR',
+  });
+
   subtitle = new formattingSettings.AutoDropdown({
     name: 'subtitle',
     displayName: 'Describe the chart',
@@ -939,6 +958,14 @@ class ThemeCard extends formattingSettings.SimpleCard {
     displayName: 'Currency code',
     value: 'EUR',
     placeholder: 'EUR, USD, CHF …',
+  });
+
+  // scales' big.mark: the group mark instead of the locale's — a narrow
+  // no-break space is "1 040".
+  bigMark = new formattingSettings.AutoDropdown({
+    name: 'bigMark',
+    displayName: 'Thousands separator',
+    value: 'locale',
   });
 
   preset = new formattingSettings.AutoDropdown({
@@ -1033,6 +1060,7 @@ class ThemeCard extends formattingSettings.SimpleCard {
   name = 'theme';
   displayName = 'Theme';
   slices: formattingSettings.Slice[] = [
+    this.title,
     this.subtitle,
     this.tooltips,
     this.warnAggregated,
@@ -1040,6 +1068,7 @@ class ThemeCard extends formattingSettings.SimpleCard {
     this.vimMode,
     this.codeSyntax,
     this.currency,
+    this.bigMark,
     this.preset,
     this.panelFill,
     this.gridlineColor,

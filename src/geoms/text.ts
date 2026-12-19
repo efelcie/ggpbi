@@ -10,13 +10,19 @@ import type { PositionedPoint } from '../position';
  * {label}, {x}, {y} take the row's bound values; an optional d3-format
  * spec after the colon formats numeric values.
  */
-export function renderLabelTemplate(template: string, d: BoundPoint): string {
+export function renderLabelTemplate(
+  template: string,
+  d: BoundPoint,
+  /** A set group mark (`format.bigMark`) groups `,` with it, decimals as the locale writes them. */
+  fmt?: { locale?: string; bigMark?: string },
+): string {
+  const format = fmt?.bigMark !== undefined ? markedFormat(fmt.bigMark, fmt.locale) : d3.format;
   return template.replace(/\{(label|x|y)(?::([^}]+))?\}/g, (_m, key, spec) => {
     const v = (d as any)[key];
     if (v == null) return '';
     if (spec && typeof v === 'number') {
       try {
-        return d3.format(spec)(v);
+        return format(spec)(v);
       } catch {
         return String(v);
       }
@@ -25,9 +31,21 @@ export function renderLabelTemplate(template: string, d: BoundPoint): string {
   });
 }
 
+/** d3-format with a given group mark and the locale's decimal mark. */
+function markedFormat(bigMark: string, locale?: string): (spec: string) => (v: number) => string {
+  let decimal = '.';
+  try {
+    decimal = new Intl.NumberFormat(locale).formatToParts(1.5).find(p => p.type === 'decimal')?.value ?? '.';
+  } catch { /* unknown locale: keep the point */ }
+  return d3.formatLocale({ decimal, thousands: bigMark, grouping: [3], currency: ['', ''], minus: '\u2212' }).format;
+}
+
 // ---------------------------------------------------------------------------
 // Justification — ggplot2 hjust / vjust as SVG anchors
 // ---------------------------------------------------------------------------
+
+/** Line height of a label written over several lines, in em. */
+export const TEXT_LINE_HEIGHT = 1.1;
 
 /** Average glyph width in em, the estimate behind check_overlap and odd hjust values. */
 const GLYPH_EM = 0.6;
@@ -246,7 +264,7 @@ export function textToScene(
     return axis ? { ...d, [axis]: (d as PositionedPoint)._value } : d;
   };
   const labelOf = (d: BoundPoint): string => config.labelTemplate
-    ? renderLabelTemplate(config.labelTemplate, unstacked(d))
+    ? renderLabelTemplate(config.labelTemplate, unstacked(d), shared?.format)
     : String(d.label ?? unstacked(d).y ?? '');
   const dodge = dodgeOffsetPx(textPoints, xScale, yScale, config);
 
@@ -355,7 +373,9 @@ export function textToScene(
 
     const fontSize = d.size ?? defaultSize;
     const label = labelOf(d);
-    const estimatedWidth = label.length * fontSize * GLYPH_EM;
+    // A label with line breaks is as wide as its longest line.
+    const lines = label.split('\n');
+    const estimatedWidth = Math.max(...lines.map(l => l.length)) * fontSize * GLYPH_EM;
 
     // Inward justification (ggplot2 hjust/vjust = "inward"): edge labels
     // extend toward the panel centre, so text never leaves the panel.
@@ -368,11 +388,20 @@ export function textToScene(
     } else if (typeof config.hjust === 'number' && Number.isFinite(config.hjust)) {
       ({ textAnchor, dx } = hjustAnchor(config.hjust, estimatedWidth));
     }
-    const dy = config.vjust === 'inward'
+    const oneLineDy = config.vjust === 'inward'
       ? (yPos < innerHeight / 2 ? '1.1em' : '-0.5em')
       : typeof config.vjust === 'number' && Number.isFinite(config.vjust)
         ? vjustDy(config.vjust)
         : configDy;
+    // Several lines ("Jan\n2026", ggplot2 geom_text): vjust places the
+    // whole block — 0 its last line on the position, 1 its first, 0.5
+    // its middle — so the first line moves up by its share of the rest.
+    const vjustOfBlock = typeof config.vjust === 'number' && Number.isFinite(config.vjust) ? config.vjust
+      : config.vjust === 'inward' ? (yPos < innerHeight / 2 ? 1 : 0)
+      : 0.5;
+    const dy = lines.length > 1
+      ? `${Math.round((emOf(oneLineDy) - (1 - vjustOfBlock) * (lines.length - 1) * TEXT_LINE_HEIGHT) * 1000) / 1000}em`
+      : oneLineDy;
 
     if (config.checkOverlap) {
       const w = estimatedWidth;
@@ -407,6 +436,7 @@ export function textToScene(
       textAnchor,
       ...(dx !== 0 && { dx }),
       dy,
+      ...(lines.length > 1 && { lineHeight: TEXT_LINE_HEIGHT }),
       fontSize,
       fontFamily,
       style,

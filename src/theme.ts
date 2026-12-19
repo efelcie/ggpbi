@@ -76,6 +76,31 @@ export interface ThemeConfig {
    * BI's own Segoe UI stack, so the chart reads like the report around it.
    */
   fontFamily: string;
+
+  /**
+   * Tick label size in px (ggplot2 `axis.text = element_text(size =)`).
+   * Default: 0.8 × `baseSize`, as `rel(0.8)` in theme_grey().
+   */
+  axisTextSize?: number;
+
+  /**
+   * Tick label colour (ggplot2 `axis.text = element_text(colour =)`).
+   * Default: 30 % of the way from ink to paper (theme_grey's grey30).
+   */
+  axisTextColor?: string;
+
+  /**
+   * Plot title size in px (ggplot2 `plot.title = element_text(size =)`).
+   * Default: 1.2 × `baseSize`, as `rel(1.2)` in theme_grey().
+   */
+  titleSize?: number;
+
+  /**
+   * Where the title starts (ggplot2 `plot.title.position`): `'panel'`
+   * aligns it with the panel's left edge (default), `'plot'` with the
+   * plot's, past the y axis labels.
+   */
+  titlePosition?: 'panel' | 'plot';
 }
 
 /** Fully resolved theme with computed values. */
@@ -196,14 +221,15 @@ export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
   const c: ThemeConfig = { ...DEFAULT_CONFIG, ...config };
   const halfLine = c.baseSize / 2;
   const baseLineSize = c.baseSize / 22;
+  const axisTextSize = c.axisTextSize ?? c.baseSize * 0.8;
 
   // Margins derived from base_size, like ggplot2's margin_auto(half_line)
   // Bottom extra for axis text + title, left extra for y-axis text + title
   const margin = {
     top: Math.round(halfLine * 2),
     right: Math.round(halfLine * 2),
-    bottom: Math.round(halfLine * 2 + c.baseSize * 0.8 + halfLine / 2 + c.baseSize + halfLine / 2),
-    left: Math.round(halfLine * 2 + c.baseSize * 0.8 + halfLine / 2 + c.baseSize + halfLine / 2),
+    bottom: Math.round(halfLine * 2 + axisTextSize + halfLine / 2 + c.baseSize + halfLine / 2),
+    left: Math.round(halfLine * 2 + axisTextSize + halfLine / 2 + c.baseSize + halfLine / 2),
   };
 
   return {
@@ -211,9 +237,9 @@ export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
     halfLine,
     baseLineSize,
 
-    axisTextSize: c.baseSize * 0.8,
+    axisTextSize,
     axisTitleSize: c.baseSize,
-    plotTitleSize: c.baseSize * 1.2,
+    plotTitleSize: c.titleSize ?? c.baseSize * 1.2,
     plotCaptionSize: c.baseSize * 0.8,
     legendTextSize: c.baseSize * 0.8,
 
@@ -228,7 +254,7 @@ export function resolveTheme(config: Partial<ThemeConfig> = {}): ResolvedTheme {
     ink: c.ink,
     paper: c.paper,
     accent: c.accent,
-    axisTextColor: mixColor(c.ink, c.paper, 0.3),
+    axisTextColor: c.axisTextColor ?? mixColor(c.ink, c.paper, 0.3),
     axisTickColor: mixColor(c.ink, c.paper, 0.2),
     panelFill: c.panelFill,
     gridColor: c.gridColor,
@@ -310,15 +336,27 @@ export function themeMinimal(baseSize = 11): Partial<ThemeConfig> {
  * (`axis.line.x`). ggplot2 has no such theme; its equivalent is
  *
  *   theme_minimal() + theme(panel.grid = element_blank(),
- *     axis.ticks = element_blank(), axis.line.x = element_line())
+ *     axis.ticks = element_blank(), axis.line.x = element_line(),
+ *     axis.text = element_text(size = 12, colour = "grey20"),
+ *     plot.title = element_text(size = 12), plot.title.position = "plot")
+ *
+ * The IBCS chart examples set category labels, values and title alike,
+ * so the tick labels and the title are as large as the value labels a
+ * text layer draws (12 px at base size 11) and as dark.
  *
  * The rest of a business chart stays in the general pieces: value labels
  * with geom_text, a zero line with geom_hline(yintercept = 0), the unit in
  * the axis title or labelUnit, colours with scale_fill_manual().
  */
 export function themeBusiness(baseSize = 11): Partial<ThemeConfig> {
+  // The default text-layer size is 12 px at base size 11.
+  const textSize = Math.round(baseSize * 12 / 11 * 10) / 10;
   return {
     baseSize,
+    axisTextSize: textSize,
+    axisTextColor: '#333333',
+    titleSize: textSize,
+    titlePosition: 'plot',
     panelFill: '#ffffff',
     gridColor: '#ffffff',
     ink: '#000000',

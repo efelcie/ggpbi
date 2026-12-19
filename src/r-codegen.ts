@@ -79,7 +79,7 @@ const GEOM_DEFAULTS: Record<string, unknown> = {
 const rName = (name: string): string =>
   /^[a-zA-Z.][\w.]*$/.test(name) ? name : `\`${name.replace(/`/g, '')}\``;
 
-const rString = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+const rString = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 
 function rValue(value: unknown): string {
   if (typeof value === 'string') return rString(value);
@@ -149,6 +149,11 @@ function geomArgs(geom: GeomConfig, layerLegend = false, intercept?: { key: stri
       continue;
     }
     if (geom.type === 'text' && key === 'width') continue;
+    // geom_step(direction =): "hv" is ggplot2's default and goes unsaid.
+    if (key === 'step') {
+      if (value && value !== 'hv') parts.push(`direction = ${rValue(value)}`);
+      continue;
+    }
     if (value === undefined || value === null || value === '') continue;
     if (key in GEOM_DEFAULTS && GEOM_DEFAULTS[key] === value) continue;
     if (typeof value === 'function') continue;
@@ -288,7 +293,8 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
   // Layer labels make the legend only without a Color or Fill field.
   const layerLegend = !spec.aes.color && !spec.aes.fill;
   for (const layer of spec.layers) {
-    const fn = geomFunction(layer.geom, spec.aes);
+    // A line drawn as steps is ggplot2's geom_step(direction =).
+    const fn = layer.geom.type === 'line' && layer.geom.step ? 'geom_step' : geomFunction(layer.geom, spec.aes);
     if (!fn) continue;
     lines.push(`  ${fn}(${geomArgs(layer.geom, layerLegend, interceptAesOf(layer, spec.dataFieldNames))})`);
   }
@@ -393,9 +399,18 @@ export function specToR(spec: PlotSpec, labels: CodeFieldLabels = {}): string {
     }
   }
 
-  if (typeof spec.subtitle === 'string' && spec.subtitle !== 'auto' && spec.subtitle !== 'always') {
-    lines.push(`  labs(subtitle = ${rString(spec.subtitle)})`);
+  // labs(title =, subtitle =). A title with **bold** is markdown, which
+  // ggtext's element_markdown() reads; its line breaks are <br>.
+  const labsArgs: string[] = [];
+  const markdownTitle = !!spec.title && /\*\*.+?\*\*/.test(spec.title);
+  if (spec.title) {
+    labsArgs.push(`title = ${rString(markdownTitle ? spec.title.replace(/\n/g, '<br>') : spec.title)}`);
   }
+  if (typeof spec.subtitle === 'string' && spec.subtitle !== 'auto' && spec.subtitle !== 'always') {
+    labsArgs.push(`subtitle = ${rString(spec.subtitle)}`);
+  }
+  if (labsArgs.length > 0) lines.push(`  labs(${labsArgs.join(', ')})`);
+  if (markdownTitle) lines.push('  theme(plot.title = ggtext::element_markdown())');
 
   return lines.join(' +\n');
 }

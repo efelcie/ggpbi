@@ -67,13 +67,20 @@ export function linesToScene(
   const yBandOffset = bandOffset(yScale);
   const isBandY = typeof yScale.bandwidth === 'function';
 
+  // geom_step: hv = d3's step-after, vh = step-before, mid = step.
+  const curve = config.step === 'hv' ? d3.curveStepAfter
+    : config.step === 'vh' ? d3.curveStepBefore
+    : config.step === 'mid' ? d3.curveStep
+    : d3.curveLinear;
   const line = d3.line<BoundPoint>()
     .x(d => xScale(d.x) + xBandOffset)
-    .y(d => yScale(d.y) + yBandOffset);
+    .y(d => yScale(d.y) + yBandOffset)
+    .curve(curve);
   // Cross-highlight: the same line through the selected share.
   const shareLine = d3.line<BoundPoint>()
     .x(d => xScale(d.x) + xBandOffset)
-    .y(d => yScale(d.hl!.y!) + yBandOffset);
+    .y(d => yScale(d.hl!.y!) + yBandOffset)
+    .curve(curve);
   const shareNodes: PathNode[] = [];
 
   const buildStyle = (color: string): NodeStyle => {

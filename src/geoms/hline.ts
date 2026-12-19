@@ -15,8 +15,9 @@ import { linetypeToDasharray, referenceLinePositions, REFLINE_DEFAULT_COLOR } fr
  * the rows' `yintercept` aesthetic (`aes(yintercept = field)`): one per
  * distinct value in this panel's rows. Each line spans the full panel
  * width. Intercepts outside the y domain extrapolate and get cut by the
- * panel clip; a band y scale cannot place a number — those lines are
- * skipped. Lines carry no datum: not selectable, no tooltip.
+ * panel clip. On a band y scale a number counts levels as in ggplot2
+ * (level k at k, 2.5 between the second and third band). Lines carry no
+ * datum: not selectable, no tooltip.
  */
 export function hlineToScene(
   points: BoundPoint[],

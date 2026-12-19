@@ -22,10 +22,14 @@ import { PATTERN_TYPES } from './discrete-scale';
 // --- Vocabulary -------------------------------------------------------------
 
 /** ggplot2 geom function → ggpbi geom type (inverse of GEOM_TO_R). */
-const R_TO_GEOM: Record<string, string> = Object.fromEntries([
-  ...Object.entries(GEOM_TO_R),
-  ...Object.entries(GEOM_TO_R_PATTERN),
-].map(([type, fn]) => [fn, type]));
+const R_TO_GEOM: Record<string, string> = {
+  ...Object.fromEntries([
+    ...Object.entries(GEOM_TO_R),
+    ...Object.entries(GEOM_TO_R_PATTERN),
+  ].map(([type, fn]) => [fn, type])),
+  // geom_step() is a line drawn as steps (the line's step option).
+  geom_step: 'line',
+};
 
 /** R aes argument → ggpbi aesthetic. */
 const R_AES: Record<string, string> = {
@@ -286,8 +290,9 @@ class Parser {
         // position_dodge(width =) and ggpp::position_stacknudge(vjust =,
         // x =, y =) — the positions whose parameters the
         // layer card has slots for — and
-        // guides(colour = guide_legend(nrow = 2)), the legend's key layout.
-        if (t.text === 'vars' || /^(?:ggpp::)?position_(nudge|stack|fill|dodge2?|stacknudge|fillnudge)$/.test(t.text) || t.text === 'guide_legend' || t.text === 'guide_colourbar' || t.text === 'guide_colorbar') {
+        // guides(colour = guide_legend(nrow = 2)), the legend's key layout;
+        // theme(plot.title = ggtext::element_markdown()), a bold title.
+        if (/^(?:ggtext::)?element_markdown$/.test(t.text) || t.text === 'vars' || /^(?:ggpp::)?position_(nudge|stack|fill|dodge2?|stacknudge|fillnudge)$/.test(t.text) || t.text === 'guide_legend' || t.text === 'guide_colourbar' || t.text === 'guide_colorbar') {
           this.next(); // (
           const args: RArg[] = [];
           if (this.peek()?.text !== ')') {
@@ -352,6 +357,12 @@ function mapAes(call: RCall): Record<string, unknown> {
  * position field, aes(xintercept = zero) / aes(yintercept = target).
  * Other per-layer aesthetics have no ggpbi home yet.
  */
+/** `ggtext::element_markdown()` (or `element_markdown()`) as an argument value. */
+function isMarkdownElement(value: RValue): boolean {
+  return !!value && typeof value === 'object' && 'call' in value
+    && /^(?:ggtext::)?element_markdown$/.test(value.call.fn);
+}
+
 function layerAes(fn: string, call: RCall): Record<string, unknown> {
   const intercept = fn === 'geom_vline' ? 'xintercept' : fn === 'geom_hline' ? 'yintercept' : undefined;
   const out: Record<string, unknown> = {};
@@ -457,6 +468,14 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
       }
       throw new ParseError(`${call.fn}() takes named arguments only in this dialect`, arg.line);
     }
+    // geom_step(direction = "vh"): the line's step option.
+    if (call.fn === 'geom_step' && arg.name === 'direction') {
+      if (arg.value !== 'hv' && arg.value !== 'vh' && arg.value !== 'mid') {
+        throw new ParseError('direction is "hv", "vh" or "mid"', arg.line);
+      }
+      opts.step = arg.value;
+      continue;
+    }
     // geom_bar(stat = "identity") is geom_col by another name.
     if ((call.fn === 'geom_bar' || call.fn === 'geom_bar_pattern') && arg.name === 'stat') {
       if (arg.value === 'identity') { type = 'col'; continue; }
@@ -543,6 +562,8 @@ function mapGeom(call: RCall): { type: string; opts: Record<string, unknown> } {
     }
     opts[key] = value as unknown;
   }
+  // geom_step() without direction steps across first (ggplot2's "hv").
+  if (call.fn === 'geom_step' && opts.step === undefined) opts.step = 'hv';
   return { type, opts };
 }
 
@@ -793,6 +814,8 @@ export function parseR(code: string): ParseResult {
           if (arg.name === 'legend.position') legend.position = arg.value;
           else if (arg.name === 'legend.position.inside') legend.positionInside = arg.value;
           else if (arg.name === 'legend.justification' || arg.name === 'legend.justification.inside') legend.justification = arg.value;
+          // A markdown title: the ** in labs(title =) already say so.
+          else if (arg.name === 'plot.title' && isMarkdownElement(arg.value)) continue;
           else {
             throw new ParseError(
               `theme(${arg.name ?? '…'} = …) is not supported — legend.position, legend.position.inside and legend.justification are; the rest of the look is theme_ggpbi()`,
@@ -811,9 +834,12 @@ export function parseR(code: string): ParseResult {
         for (const arg of call.args) {
           if (arg.name === 'subtitle' && typeof arg.value === 'string') {
             patch.subtitle = arg.value;
+          } else if (arg.name === 'title' && typeof arg.value === 'string') {
+            // ggtext writes line breaks as <br>; the visual as \n.
+            patch.title = arg.value.replace(/<br\s*\/?>/gi, '\n');
           } else {
             throw new ParseError(
-              `labs(${arg.name ?? '…'} = …) is not supported — titles and axis labels come from Power BI`,
+              `labs(${arg.name ?? '…'} = …) is not supported — title and subtitle are; axis labels come from Power BI`,
               arg.line,
             );
           }

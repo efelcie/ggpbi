@@ -689,6 +689,30 @@
             ]
           }
         },
+        "step": {
+          "displayName": "Steps",
+          "description": "Draw the line as steps (ggplot2 geom_step): across then up/down, up/down then across, or halfway.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "none",
+                "displayName": "None"
+              },
+              {
+                "value": "hv",
+                "displayName": "Across, then up/down"
+              },
+              {
+                "value": "vh",
+                "displayName": "Up/down, then across"
+              },
+              {
+                "value": "mid",
+                "displayName": "Halfway"
+              }
+            ]
+          }
+        },
         "arrowShow": {
           "displayName": "Show arrow",
           "type": {
@@ -1357,6 +1381,30 @@
               {
                 "value": "bevel",
                 "displayName": "Bevel"
+              }
+            ]
+          }
+        },
+        "step": {
+          "displayName": "Steps",
+          "description": "Draw the line as steps (ggplot2 geom_step): across then up/down, up/down then across, or halfway.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "none",
+                "displayName": "None"
+              },
+              {
+                "value": "hv",
+                "displayName": "Across, then up/down"
+              },
+              {
+                "value": "vh",
+                "displayName": "Up/down, then across"
+              },
+              {
+                "value": "mid",
+                "displayName": "Halfway"
               }
             ]
           }
@@ -2033,6 +2081,30 @@
             ]
           }
         },
+        "step": {
+          "displayName": "Steps",
+          "description": "Draw the line as steps (ggplot2 geom_step): across then up/down, up/down then across, or halfway.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "none",
+                "displayName": "None"
+              },
+              {
+                "value": "hv",
+                "displayName": "Across, then up/down"
+              },
+              {
+                "value": "vh",
+                "displayName": "Up/down, then across"
+              },
+              {
+                "value": "mid",
+                "displayName": "Halfway"
+              }
+            ]
+          }
+        },
         "arrowShow": {
           "displayName": "Show arrow",
           "type": {
@@ -2701,6 +2773,30 @@
               {
                 "value": "bevel",
                 "displayName": "Bevel"
+              }
+            ]
+          }
+        },
+        "step": {
+          "displayName": "Steps",
+          "description": "Draw the line as steps (ggplot2 geom_step): across then up/down, up/down then across, or halfway.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "none",
+                "displayName": "None"
+              },
+              {
+                "value": "hv",
+                "displayName": "Across, then up/down"
+              },
+              {
+                "value": "vh",
+                "displayName": "Up/down, then across"
+              },
+              {
+                "value": "mid",
+                "displayName": "Halfway"
               }
             ]
           }
@@ -3377,6 +3473,30 @@
             ]
           }
         },
+        "step": {
+          "displayName": "Steps",
+          "description": "Draw the line as steps (ggplot2 geom_step): across then up/down, up/down then across, or halfway.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "none",
+                "displayName": "None"
+              },
+              {
+                "value": "hv",
+                "displayName": "Across, then up/down"
+              },
+              {
+                "value": "vh",
+                "displayName": "Up/down, then across"
+              },
+              {
+                "value": "mid",
+                "displayName": "Halfway"
+              }
+            ]
+          }
+        },
         "arrowShow": {
           "displayName": "Show arrow",
           "type": {
@@ -4045,6 +4165,30 @@
               {
                 "value": "bevel",
                 "displayName": "Bevel"
+              }
+            ]
+          }
+        },
+        "step": {
+          "displayName": "Steps",
+          "description": "Draw the line as steps (ggplot2 geom_step): across then up/down, up/down then across, or halfway.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "none",
+                "displayName": "None"
+              },
+              {
+                "value": "hv",
+                "displayName": "Across, then up/down"
+              },
+              {
+                "value": "vh",
+                "displayName": "Up/down, then across"
+              },
+              {
+                "value": "mid",
+                "displayName": "Halfway"
               }
             ]
           }
@@ -5360,6 +5504,13 @@
             "bool": true
           }
         },
+        "title": {
+          "displayName": "Title",
+          "description": "Title at the top of the chart, ggplot2 labs(title =). A line break starts a new line, **text** is bold (ggtext element_markdown), {Field} takes the first value of a field in the Tooltips well; a line whose field is blank is left out.",
+          "type": {
+            "text": true
+          }
+        },
         "subtitle": {
           "displayName": "Describe the chart",
           "description": "A line above the plot stating what is shown, including transformations the visual applied itself (summing, binning, an auto-picked geom). 'Auto' only shows it when there is something to explain.",
@@ -5433,6 +5584,30 @@
           "description": "ISO 4217 code used when an axis label format is set to Currency (EUR, USD, CHF). Symbol and placement follow the report locale.",
           "type": {
             "text": true
+          }
+        },
+        "bigMark": {
+          "displayName": "Thousands separator",
+          "description": "Group mark for numbers with groups (label formats Thousands and Currency, label templates {y:,}), like scales' big.mark. Narrow space writes the IBCS 1 040. Report locale keeps the language's own mark.",
+          "type": {
+            "enumeration": [
+              {
+                "value": "locale",
+                "displayName": "Report locale"
+              },
+              {
+                "value": "narrow",
+                "displayName": "Narrow space (1 040)"
+              },
+              {
+                "value": "space",
+                "displayName": "Space (1 040)"
+              },
+              {
+                "value": "none",
+                "displayName": "None (1040)"
+              }
+            ]
           }
         }
       }

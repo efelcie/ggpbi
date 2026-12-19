@@ -41,6 +41,8 @@ export interface CodePatch {
   highlight?: Record<string, unknown> | typeof FUNC;
   theme?: Record<string, unknown> | typeof FUNC;
   subtitle?: string;
+  /** `.title(…)`, ggplot2 `labs(title =)`. */
+  title?: string;
   format?: Record<string, unknown>;
   /** `.legend(false)` or `.legend({ position, positionInside, justification, nrow, ncol, byrow, reverse })`. */
   legend?: boolean | Record<string, unknown>;
@@ -161,7 +163,7 @@ function tokenize(code: string): Tok[] {
 
 export const KNOWN_METHODS = new Set([
   'data', 'aes', 'geom', 'scale', 'facet', 'highlight',
-  'theme', 'subtitle', 'format', 'size', 'renderTo', 'legend',
+  'theme', 'subtitle', 'title', 'format', 'size', 'renderTo', 'legend',
 ]);
 
 const ELIDED_COMMENT = /^\/\*\s*[\d,.]+\s+values\s*\*\/$/;
@@ -276,6 +278,11 @@ class Parser {
         case 'subtitle': {
           if (typeof args[0] !== 'string') throw new ParseError(`.subtitle() needs a string`, name.line);
           patch.subtitle = args[0];
+          break;
+        }
+        case 'title': {
+          if (typeof args[0] !== 'string') throw new ParseError(`.title() needs a string`, name.line);
+          patch.title = args[0];
           break;
         }
         case 'format':
@@ -597,6 +604,9 @@ export function applyCodeEdit(
 
   // The legend: a deleted .legend(…) is a legend shown right of the panel.
   Object.assign(spec, legendFromPatch(patch.legend));
+
+  // The title is printed whenever it is set: removing the line removes it.
+  spec.title = patch.title !== undefined && patch.title !== '' ? patch.title : undefined;
 
   // `subtitle: 'auto'` is never printed, so its absence from the code is not
   // a deletion — only an explicit subtitle can be deleted by removing it.

@@ -150,6 +150,11 @@ class GGBIBuilder {
    */
   subtitle(s: string | 'auto' | 'always'): this { this._opts.subtitle = s; return this; }
   /**
+   * Title at the top of the plot (ggplot2 `labs(title =)`): `\n` breaks
+   * lines, `**bold**` as in ggtext, `{Field}` takes a field's first value.
+   */
+  title(s: string): this { this._opts.title = s; return this; }
+  /**
    * Declare that the data is only part of the source (a host row cap).
    * The plot then says so above the panel whatever `subtitle` is set to.
    */
@@ -158,8 +163,10 @@ class GGBIBuilder {
    * Locale and currency for axis labels — decimal mark, group separator,
    * compact suffixes and month names. In Power BI this comes from the
    * host; in the browser it defaults to the runtime locale.
+   * `bigMark` replaces the locale's group separator (scales'
+   * `big.mark`): `'\u202F'` for "1 040", `''` for none.
    */
-  format(f: { locale?: string; currency?: string }): this {
+  format(f: { locale?: string; currency?: string; bigMark?: string }): this {
     this._opts.format = { ...this._opts.format, ...f };
     return this;
   }

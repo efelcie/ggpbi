@@ -31,6 +31,8 @@ import {
   estimateTextWidth,
   AXIS_TICK_PADDING,
   isBlankLabel,
+  titleLineHeight,
+  titleRuns,
   type BuiltPlot,
 } from './pipeline';
 
@@ -647,6 +649,31 @@ function renderLabelsAndLegend(
   // An x axis at the top (ggplot2 position = "top") sits between the
   // subtitle and the panel: its labels, then its title above them.
   const xTopRoom = layout.xAxisRoomTop ?? 0;
+  // Title: its lines at the very top, left-aligned with the panel
+  // (ggplot2 labs(title =)); **bold** runs as ggtext's element_markdown().
+  if (built.titleLines && built.titleLines.length > 0) {
+    const lineHeight = titleLineHeight(theme);
+    const top = -layout.margin.top + (layout.titleTop ?? 0);
+    // plot.title.position = "plot": from the plot's left margin, past the
+    // y axis labels; otherwise from the panel's left edge.
+    const x = theme.config.titlePosition === 'plot'
+      ? -layout.margin.left + (layout.titleTop ?? 0)
+      : 0;
+    const titleG = g.append('g').attr('class', 'ggpbi-title');
+    built.titleLines.forEach((line, i) => {
+      const text = titleG.append('text')
+        .attr('class', 'ggpbi-title-line')
+        .attr('x', x)
+        .attr('y', top + lineHeight * i + theme.plotTitleSize)
+        .attr('text-anchor', 'start')
+        .attr('font-size', `${theme.plotTitleSize}px`)
+        .attr('fill', theme.ink);
+      for (const run of titleRuns(line)) {
+        const span = text.append('tspan').text(run.text);
+        if (run.bold) span.attr('font-weight', 'bold');
+      }
+    });
+  }
   if (subtitle) {
     g.append('text')
       .attr('class', 'ggpbi-subtitle')
@@ -731,7 +758,7 @@ function renderLabelsAndLegend(
       // room the layout kept above the panel (and subtitle) or below the
       // x title.
       const y = side === 'top'
-        ? -layout.margin.top + theme.halfLine * 2
+        ? -layout.margin.top + (layout.titleRoom ?? 0) + theme.halfLine * 2
         : innerHeight + layout.margin.bottom - legendRoom.bottom;
       renderLegend(g, legend.entries, title, geoms, theme, innerWidth,
         { aes, grid, direction: 'horizontal', at: { x: 0, y } });

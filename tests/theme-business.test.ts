@@ -36,7 +36,22 @@ describe('themeBusiness — the business-chart preset', () => {
   });
 
   it('keeps its base size argument', () => {
-    expect(resolveTheme(themeBusiness(16)).axisTextSize).toBeCloseTo(16 * 0.8, 9);
+    expect(resolveTheme(themeBusiness(16)).axisTitleSize).toBe(16);
+  });
+
+  it('sets tick labels and title as large and dark as value labels', () => {
+    const t = resolveTheme(themeBusiness());
+    expect(t.axisTextSize).toBe(12);
+    expect(t.plotTitleSize).toBe(12);
+    expect(t.axisTextColor).toBe('#333333');
+    expect(resolveTheme(themeBusiness(22)).axisTextSize).toBe(24);
+  });
+
+  it('other themes keep the theme_grey proportions', () => {
+    const t = resolveTheme({});
+    expect(t.axisTextSize).toBeCloseTo(8.8, 9);
+    expect(t.plotTitleSize).toBeCloseTo(13.2, 9);
+    expect(resolveTheme({ axisTextSize: 10, titleSize: 9 })).toMatchObject({ axisTextSize: 10, plotTitleSize: 9 });
   });
 
   it('draws no grid and a solid x axis line in the ink colour', () => {

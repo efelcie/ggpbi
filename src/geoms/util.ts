@@ -244,9 +244,27 @@ export function continuousBandPx(positions: number[], evenShare: number): number
   return min;
 }
 
+/** Line height of a tick label written over several lines, in em. */
+export const TICK_LINE_HEIGHT = 1.1;
+
 // ---------------------------------------------------------------------------
 // Reference line positions — shared by geom_vline / geom_hline
 // ---------------------------------------------------------------------------
+
+/**
+ * A number on a discrete (band) axis, as ggplot2 places it: level k sits
+ * at k (1, 2, …), so 3.5 falls halfway between the third and the fourth
+ * band — `geom_vline(xintercept = 3.5)` between Dec and Jan. Extrapolates
+ * past the ends. NaN without levels.
+ */
+export function bandNumberPosition(scale: any, value: number): number {
+  const levels: unknown[] = scale.domain();
+  if (levels.length === 0 || !Number.isFinite(value)) return NaN;
+  const centre = (i: number): number => Number(scale(levels[i])) + scale.bandwidth() / 2;
+  const [r0, r1] = scale.range() as [number, number];
+  const step = levels.length > 1 ? centre(1) - centre(0) : scale.step() * (r1 < r0 ? -1 : 1);
+  return centre(0) + (value - 1) * step;
+}
 
 /**
  * Pixel positions of reference lines on one axis.
@@ -270,9 +288,12 @@ export function referenceLinePositions(
 ): number[] {
   const band = typeof scale.bandwidth === 'function';
   if (fixed !== undefined && fixed !== null) {
-    // Unchanged since the first release: no band centring, no dedupe.
+    // Unchanged since the first release: no band centring, no dedupe —
+    // except a number on a band axis, which counts levels (ggplot2).
     const values = Array.isArray(fixed) ? fixed : [fixed];
-    return values.map(v => Number(scale(v))).filter(Number.isFinite);
+    return values
+      .map(v => (band && typeof v === 'number' ? bandNumberPosition(scale, v) : Number(scale(v))))
+      .filter(Number.isFinite);
   }
   const rows = filterNA(points.filter(p => key in p), naRm, geomName, [key]);
   const seen = new Set<number>();
@@ -281,9 +302,15 @@ export function referenceLinePositions(
     const raw = p[key];
     // Text on a band axis is a level; anything else is a number or Date.
     const value = raw instanceof Date || (band && typeof raw === 'string') ? raw : Number(raw);
-    let px = Number(scale(value));
+    let px: number;
+    if (band && typeof value === 'number') {
+      // A number on a band axis counts levels: 3.5 between the 3rd and 4th.
+      px = bandNumberPosition(scale, value);
+    } else {
+      px = Number(scale(value));
+      if (band) px += scale.bandwidth() / 2;
+    }
     if (!Number.isFinite(px)) continue;
-    if (band) px += scale.bandwidth() / 2;
     const k = Math.round(px * 1e6) / 1e6;
     if (seen.has(k)) continue;
     seen.add(k);

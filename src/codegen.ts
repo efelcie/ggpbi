@@ -61,7 +61,7 @@ const SKIP_GEOM_KEYS = new Set(['type', 'aes', 'stat']);
  */
 export const HOST_THEME_KEYS = new Set(['colorPalette', 'isHighContrast']);
 
-const q = (s: string): string => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+const q = (s: string): string => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
 
 function literal(value: unknown): string {
   if (typeof value === 'string') return q(value);
@@ -214,6 +214,7 @@ export function specToCode(spec: PlotSpec, labels: CodeFieldLabels = {}): string
   if (legendSettings === false) lines.push('  .legend(false)');
   else if (legendSettings) lines.push(`  .legend(${objectLiteral({ ...legendSettings })})`);
 
+  if (spec.title) lines.push(`  .title(${q(spec.title)})`);
   if (typeof spec.subtitle === 'string' && spec.subtitle !== 'auto') {
     lines.push(`  .subtitle(${q(spec.subtitle)})`);
   }

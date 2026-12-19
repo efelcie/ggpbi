@@ -28,6 +28,8 @@ import type { DataPoint } from '../../src/types';
 //                year, variances, waterfalls); no real company's figures.
 //   bridge       Invented: a profit bridge from previous year to actual in
 //                six steps, with the running start and end of each bar.
+//   rolling      Invented: twelve months across a year end (Jul 2025 to
+//                Jun 2026), January labelled with its year on a second line.
 //   units        Invented: monthly actuals of two business units, a big
 //                one (north) and a small one (south), in thousands.
 //   salesScenarios  The `sales` months in long form, one row per month and
@@ -882,7 +884,8 @@ export const sales: DataPoint[] = [
  * `delta` is each step's change; `start` and `end` are the running total
  * before and after it (the totals stand on zero) — the cumulation a
  * waterfall needs, ggplot2's `mutate(end = cumsum(delta), start = lag(end, default = 0))`.
- * `kind` names the colour: total, up or down.
+ * `kind` names the colour: total, up or down. `top` is the bar's upper
+ * end and `label` the figure written above it (`+14`, `-9`; totals plain).
  */
 export const bridge: DataPoint[] = (() => {
   const steps: Array<[string, number, 'total' | 'delta']> = [
@@ -895,7 +898,9 @@ export const bridge: DataPoint[] = (() => {
     const end = type === 'total' ? delta : running + delta;
     running = end;
     const kind = type === 'total' ? 'total' : delta >= 0 ? 'up' : 'down';
-    return { step, order: i + 1, delta, start, end, kind };
+    // The label above each bar: a total as it is, a change with its sign.
+    const label = type === 'total' ? String(delta) : `${delta >= 0 ? '+' : ''}${delta}`;
+    return { step, order: i + 1, delta, start, end, kind, top: Math.max(start, end), label };
   });
 })();
 
@@ -988,3 +993,14 @@ export const salesScenarios: DataPoint[] = sales.flatMap(d => [
   { month: d.month, monthNo: d.monthNo, scenario: 'PL', pl: d.pl, acfc: null },
   { month: d.month, monthNo: d.monthNo, scenario: d.monthNo <= 8 ? 'AC' : 'FC', pl: null, acfc: d.ac },
 ]);
+
+/**
+ * Invented monthly orders in thousands, July 2025 to June 2026 — a rolling
+ * year that crosses a year end. January's `month` carries the new year on
+ * a second line (`"Jan\n2026"`), the IBCS way to mark it; `monthNo` keeps
+ * the order (Power BI sorts `month` by it).
+ */
+export const rolling: DataPoint[] = [
+  ['Jul', 64], ['Aug', 58], ['Sep', 71], ['Oct', 69], ['Nov', 74], ['Dec', 83],
+  ['Jan\n2026', 61], ['Feb', 66], ['Mar', 78], ['Apr', 72], ['May', 75], ['Jun', 81],
+].map(([month, ac], i) => ({ month, monthNo: i + 1, ac }));

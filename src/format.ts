@@ -32,6 +32,13 @@ export interface FormatOptions {
    * breaks decide (`scales::precision()`).
    */
   decimals?: number;
+  /**
+   * The group separator, scales' `label_number(big.mark =)`: replaces the
+   * locale's own mark — `'\u202F'` (a narrow no-break space) writes the
+   * IBCS "1 040", `''` writes no mark at all. Unset: the locale decides
+   * ("1,040", "1.040", "1 040"). The decimal mark stays the locale's.
+   */
+  bigMark?: string;
 }
 
 /** The fixed decimals when set, else what the values need. */
@@ -74,7 +81,19 @@ export function breakDecimals(breaks: number[]): number {
   return Math.max(0, -Math.floor(Math.log10(p)));
 }
 
-function intl(locale: string | undefined, opts: Intl.NumberFormatOptions): Intl.NumberFormat {
+/** A number formatter: Intl's, with the group mark swapped for `bigMark` when set. */
+interface NumberFormatter { format(v: number): string }
+
+function intl(fmt: FormatOptions, opts: Intl.NumberFormatOptions): NumberFormatter {
+  const nf = intlRaw(fmt.locale, opts);
+  const mark = fmt.bigMark;
+  if (mark === undefined) return nf;
+  return {
+    format: (v: number) => nf.formatToParts(v).map(p => (p.type === 'group' ? mark : p.value)).join(''),
+  };
+}
+
+function intlRaw(locale: string | undefined, opts: Intl.NumberFormatOptions): Intl.NumberFormat {
   // An unknown locale tag or a currency code that is not three letters
   // must not take the chart down — a wrong-looking axis beats none.
   const safe: Intl.NumberFormatOptions =
@@ -98,7 +117,7 @@ function intl(locale: string | undefined, opts: Intl.NumberFormatOptions): Intl.
  */
 export function formatPlain(breaks: number[], opts: FormatOptions = {}): string[] {
   const decimals = decimalsOr(opts, breakDecimals(breaks));
-  const nf = intl(opts.locale, {
+  const nf = intl(opts, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
     useGrouping: false,
@@ -109,7 +128,7 @@ export function formatPlain(breaks: number[], opts: FormatOptions = {}): string[
 /** Group separators: 1,200,000 — or 1.200.000, depending on the locale. */
 export function formatThousands(breaks: number[], opts: FormatOptions = {}): string[] {
   const decimals = decimalsOr(opts, breakDecimals(breaks));
-  const nf = intl(opts.locale, {
+  const nf = intl(opts, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
     useGrouping: true,
@@ -183,11 +202,11 @@ export function formatCompact(breaks: number[], opts: FormatOptions = {}): strin
     decimalsOf.set(scale, decimalsOr(opts, Math.max(breakDecimals(values), ...values.map(exactDecimals))));
   }
 
-  const formatters = new Map<number, Intl.NumberFormat>();
-  const formatterFor = (decimals: number): Intl.NumberFormat => {
+  const formatters = new Map<number, NumberFormatter>();
+  const formatterFor = (decimals: number): NumberFormatter => {
     let nf = formatters.get(decimals);
     if (!nf) {
-      nf = intl(opts.locale, {
+      nf = intl(opts, {
         notation: 'compact',
         compactDisplay: 'short',
         minimumFractionDigits: decimals,
@@ -247,7 +266,7 @@ function formatShortScale(breaks: number[], opts: FormatOptions): string[] {
   return breaks.map((v, i) => {
     const [scale, letter] = cuts[i];
     const decimals = decimalsOf.get(scale) ?? 0;
-    const nf = intl(opts.locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    const nf = intl(opts, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     return nf.format(v / scale) + (letter ? space + letter : '');
   });
 }
@@ -305,7 +324,7 @@ export function formatInUnit(
   const scale = UNIT_SCALE[unit];
   const scaled = breaks.map(v => v / scale);
   const decimals = decimalsOr(opts, breakDecimals(scaled));
-  const nf = intl(opts.locale, {
+  const nf = intl(opts, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
     useGrouping: grouping,
@@ -320,7 +339,7 @@ export function formatInUnit(
 /** Currency with the locale's own symbol placement and spacing. */
 export function formatCurrency(breaks: number[], opts: FormatOptions = {}): string[] {
   const decimals = decimalsOr(opts, Math.min(breakDecimals(breaks), 2));
-  const nf = intl(opts.locale, {
+  const nf = intl(opts, {
     style: 'currency',
     currency: opts.currency || 'EUR',
     minimumFractionDigits: decimals,
@@ -333,7 +352,7 @@ export function formatCurrency(breaks: number[], opts: FormatOptions = {}): stri
 export function formatPercent(breaks: number[], opts: FormatOptions = {}): string[] {
   const scaled = breaks.map(v => v * 100);
   const decimals = decimalsOr(opts, breakDecimals(scaled));
-  const nf = intl(opts.locale, {
+  const nf = intl(opts, {
     style: 'percent',
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,

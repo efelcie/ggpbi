@@ -19,7 +19,7 @@ import { inferGeom } from './auto-geom';
 import { computePosition, positionText, nudgedPosition, layerNudge, type PositionedPoint } from './position';
 import { renderLabelTemplate } from './geoms/text';
 import { createDiscreteScale, asDiscreteConfig, createPatternScale } from './discrete-scale';
-import { continuousBandPx } from './geoms/util';
+import { continuousBandPx, TICK_LINE_HEIGHT } from './geoms/util';
 import { PATTERN_GEOMS, resolvePatternFill } from './pattern';
 import type { ResolvedTheme } from './theme';
 import { resolveTheme } from './theme';
@@ -80,6 +80,13 @@ export interface PlotLayout {
    * bottom axis.
    */
   xAxisRoomTop?: number;
+  /**
+   * Room at the very top of the plot for the title lines (`.title()`):
+   * the lines and half a line below them. 0 without a title.
+   */
+  titleRoom?: number;
+  /** Where the title room starts, from the top edge: the plot margin. */
+  titleTop?: number;
 }
 
 /** Legend info computed from data + theme. */
@@ -133,6 +140,8 @@ export interface BuiltPlot {
   geomPadPx: { x: number; y: number };
   /** Resolved subtitle line (explicit or generated); undefined when off. */
   subtitleText?: string;
+  /** Title lines with `{Field}` filled in; undefined without a title. */
+  titleLines?: string[];
   /** Generated ggpbi code for the debug view; undefined when off. */
   codeText?: string;
 }
@@ -1187,10 +1196,10 @@ export function bandTextPaddingOuter(
 }
 
 /** The text a label row shows (its template, else its label, else its value) — for size estimates. */
-function textLabelOf(geom: TextGeomConfig, p: BoundPoint): string {
+function textLabelOf(geom: TextGeomConfig, p: BoundPoint, fmt?: PlotSpec['format']): string {
   const pp = p as PositionedPoint;
   const raw = pp._stackAxis ? { ...p, [pp._stackAxis]: pp._value } : p;
-  return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw) : String(raw.label ?? raw.y ?? '');
+  return geom.labelTemplate ? renderLabelTemplate(geom.labelTemplate, raw, fmt) : String(raw.label ?? raw.y ?? '');
 }
 
 /**
@@ -1710,9 +1719,28 @@ export function estimateYTickLabelWidth(
 
   let maxWidth = 0;
   for (const label of labels) {
-    maxWidth = Math.max(maxWidth, estimateTextWidth(label, theme.axisTextSize));
+    // A label over several lines is as wide as its widest line.
+    for (const line of label.split('\n')) {
+      maxWidth = Math.max(maxWidth, estimateTextWidth(line, theme.axisTextSize));
+    }
   }
   return maxWidth;
+}
+
+/**
+ * The most lines an x tick label takes: a level written with a line break
+ * ("Jan\n2026", the month with the year under it) draws as two lines and
+ * the x axis grows by the extra line.
+ */
+export function xTickLabelLineCount(spec: PlotSpec): number {
+  const xField = spec.aes.x;
+  if (!xField) return 1;
+  let n = 1;
+  for (const d of spec.data ?? []) {
+    const v = d[xField];
+    if (typeof v === 'string' && v.includes('\n')) n = Math.max(n, v.split('\n').length);
+  }
+  return n;
 }
 
 /** Compute layout dimensions from spec + theme. */
@@ -1725,6 +1753,8 @@ export function computeLayout(
   hasSubtitle?: boolean,
   /** Height of a top or bottom legend's rows of keys; default one row. */
   legendHeight?: number,
+  /** Number of title lines drawn at the top. */
+  titleLineCount = 0,
 ): PlotLayout {
   const width = spec.width ?? 600;
   const height = spec.height ?? 400;
@@ -1764,13 +1794,16 @@ export function computeLayout(
     const xTitle = !isBlankLabel(spec.xLabel);
     const xAxis = drawsOuterXAxis(spec);
     const xText = xAxis && parseScaleConfig(spec.scales?.x).showLabels !== false;
-    const xSide = xTitle && xText
+    const extraLines = xText
+      ? Math.round((xTickLabelLineCount(spec) - 1) * theme.axisTextSize * TICK_LINE_HEIGHT)
+      : 0;
+    const xSide = extraLines + (xTitle && xText
       ? theme.margin.bottom
       : Math.round(
         theme.halfLine * 2
         + (xText ? theme.axisTextSize + theme.halfLine / 2 : xAxis ? theme.tickLength : 0)
         + (xTitle ? theme.axisTitleSize + theme.halfLine / 2 : 0),
-      );
+      ));
     const outer = Math.round(theme.halfLine * 2);
     const bottom = xTop ? outer : xSide;
     xAxisRoomTop = xTop ? Math.max(0, xSide - outer) : 0;
@@ -1799,13 +1832,17 @@ export function computeLayout(
     bottom: legendSide === 'bottom' ? legendRowHeight : 0,
     left: legendSide === 'left' ? legendWidth : 0,
   };
+  const titleRoom = titleLineCount > 0
+    ? Math.round(titleLineCount * titleLineHeight(theme) + theme.halfLine)
+    : 0;
   const effectiveMargin = {
     ...baseMargin,
     left: baseMargin.left + legendRoom.left,
     right: baseMargin.right + legendRoom.right,
     bottom: baseMargin.bottom + legendRoom.bottom,
-    // Subtitle sits above the panel — reserve a line plus breathing room.
-    top: baseMargin.top + legendRoom.top
+    // Subtitle sits above the panel — reserve a line plus breathing room;
+    // the title takes its lines at the very top.
+    top: baseMargin.top + legendRoom.top + titleRoom
       + (hasSubtitle ?? !!spec.subtitle ? Math.round(theme.plotCaptionSize * 1.9) : 0),
   };
   return {
@@ -1817,7 +1854,49 @@ export function computeLayout(
     yAxisRoom,
     legendRoom,
     xAxisRoomTop,
+    ...(titleRoom > 0 && { titleRoom, titleTop: (margin ?? theme.margin).top }),
   };
+}
+
+/** Line height of the title, in px: 1.25 × its font size. */
+export function titleLineHeight(theme: ResolvedTheme): number {
+  return theme.plotTitleSize * 1.25;
+}
+
+/**
+ * The title's lines (`.title()`, ggplot2 `labs(title =)`): one per line
+ * break, each `{Field}` filled with the field's first value as in a
+ * layer's legend label. A line whose field is blank is left out, so a
+ * period line from a measure disappears when the measure does.
+ */
+export function resolveTitleLines(
+  title: string | undefined,
+  data: ReadonlyArray<Record<string, unknown>>,
+  names: Record<string, string> = {},
+): string[] | undefined {
+  if (!title || title.trim() === '') return undefined;
+  const lines = title.split(/\r?\n/)
+    .map(line => (line.includes('{') ? resolveLegendLabel(line, data, data, names) : line))
+    .filter((line): line is string => line !== undefined && line.trim() !== '');
+  return lines.length > 0 ? lines : undefined;
+}
+
+/**
+ * A title line as runs of plain and bold text: `**Sales** in mEUR`, the
+ * markdown ggtext's `element_markdown()` reads. An unclosed `**` stays as
+ * written.
+ */
+export function titleRuns(line: string): Array<{ text: string; bold: boolean }> {
+  const runs: Array<{ text: string; bold: boolean }> = [];
+  const re = /\*\*(.+?)\*\*/g;
+  let last = 0;
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    if (m.index > last) runs.push({ text: line.slice(last, m.index), bold: false });
+    runs.push({ text: m[1], bold: true });
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) runs.push({ text: line.slice(last), bold: false });
+  return runs;
 }
 
 /**
@@ -2097,6 +2176,7 @@ export function buildPlot(
   // notice can appear with descriptions switched off, and the line needs
   // its space reserved either way.
   const subtitleText = resolveSubtitle(spec, inputSpec, preStatSpec, data);
+  const titleLines = resolveTitleLines(spec.title, data as Array<Record<string, unknown>>, spec.dataFieldNames);
   // Code is generated from the spec as the user built it: after a stat the
   // aesthetics point at __sum / __count, which is precisely what the code
   // below would compute for them.
@@ -2107,7 +2187,8 @@ export function buildPlot(
         fieldLabelsFor(preStatSpec, spec.fieldLabels ?? {}),
       )
     : undefined;
-  const layout = computeLayout(spec, theme, legend.width, externalMargin, !!subtitleText, legend.height);
+  const layout = computeLayout(spec, theme, legend.width, externalMargin, !!subtitleText, legend.height,
+    titleLines?.length ?? 0);
 
   // 6. Bind data to aesthetics per layer
   let layerBindings = computeLayerBindings(statData, spec.aes, spec.layers, spec.scales);
@@ -2169,6 +2250,7 @@ export function buildPlot(
     data: statData,
     layers: builtLayers,
     subtitleText,
+    titleLines,
     codeText,
     scales,
     theme,

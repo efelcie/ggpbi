@@ -41,6 +41,9 @@ import type { GeomType, GeomConfig, Layer, ScaleType, PositionType, LinetypeType
 /** Interval geoms that read ymin/ymax (xmin/xmax) from extra measures. */
 const RANGE_GEOMS: ReadonlySet<string> = new Set(['linerange', 'errorbar', 'crossbar']);
 
+/** Theme → Thousands separator: the pane's choice → `format.bigMark` (Report locale: unset). */
+const BIG_MARKS: Record<string, string> = { narrow: '\u202F', space: '\u00A0', none: '' };
+
 /** Build landing page DOM — shown when no data fields are assigned. */
 function createLandingPage(): DocumentFragment {
   const frag = document.createDocumentFragment();
@@ -739,6 +742,8 @@ export class Visual implements IVisual {
         const layerJitterHeight = (layerSettings as any).jitterHeight?.value as number | undefined;
         const layerLineEnd = extractEnum((layerSettings as any).lineEnd?.value) as 'butt' | 'round' | 'square' || undefined;
         const layerLineJoin = extractEnum((layerSettings as any).lineJoin?.value) as 'round' | 'miter' | 'bevel' || undefined;
+        const layerStepRaw = extractEnum((layerSettings as any).step?.value);
+        const layerStep = layerStepRaw === 'hv' || layerStepRaw === 'vh' || layerStepRaw === 'mid' ? layerStepRaw : undefined;
         const layerArrowShow = (layerSettings as any).arrowShow?.value as boolean | undefined;
         const layerArrowEnds = extractEnum((layerSettings as any).arrowEnds?.value) as 'first' | 'last' | 'both' || undefined;
         const layerArrowType = extractEnum((layerSettings as any).arrowType?.value) as 'open' | 'closed' || undefined;
@@ -847,6 +852,7 @@ export class Visual implements IVisual {
             ...(layerJitterHeight != null && layerJitterHeight !== 0 && { jitterHeight: layerJitterHeight }),
             ...(layerLineEnd && layerLineEnd !== 'butt' && { lineend: layerLineEnd }),
             ...(layerLineJoin && layerLineJoin !== 'round' && { linejoin: layerLineJoin }),
+            ...(layerStep && { step: layerStep }),
             ...(layerArrowShow && { arrowShow: layerArrowShow }),
             ...(layerArrowEnds && layerArrowEnds !== 'last' && { arrowEnds: layerArrowEnds }),
             ...(layerArrowType && layerArrowType !== 'open' && { arrowType: layerArrowType }),
@@ -1103,6 +1109,7 @@ export class Visual implements IVisual {
       // untouched picker would silently undo the chosen preset.
       const facetColumns = s.facet.columns.value ?? 0;
       const subtitleMode = extractEnum(s.theme.subtitle.value) || 'auto';
+      const titleText = String(s.theme.title.value ?? '').trim();
       const themePreset = extractEnum(s.theme.preset.value) || 'grey';
       const themeConfig: Record<string, any> = themePreset === 'dark'
         ? { ...themeDark(themeBaseSize) }
@@ -1150,6 +1157,7 @@ export class Visual implements IVisual {
           data,
           aes: aesMapping,
           layers,
+          ...(titleText && { title: titleText }),
           ...(subtitleMode !== 'off' && { subtitle: subtitleMode as 'auto' | 'always' }),
           ...(isTruncated && { truncation: { shown: data.length } }),
           ...(s.theme.warnAggregated.value && { warnAggregated: true }),
@@ -1167,6 +1175,10 @@ export class Visual implements IVisual {
           format: {
             ...(this.host.locale && { locale: this.host.locale }),
             ...(currencyCode && { currency: currencyCode }),
+            ...((): { bigMark?: string } => {
+              const mark = BIG_MARKS[extractEnum(s.theme.bigMark.value)];
+              return mark !== undefined ? { bigMark: mark } : {};
+            })(),
           },
           fieldLabels,
           ...((): { scales?: PlotSpec['scales'] } => {

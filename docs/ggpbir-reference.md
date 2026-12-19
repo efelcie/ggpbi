@@ -432,6 +432,7 @@ All six layers take the same properties.
 | `jitterHeight` | number | `0` | 0–2 | no | Jitter height; fraction of bandwidth when Y is categorical |
 | `lineEnd` | enum | `butt` | `butt`, `round`, `square` | no | SVG line cap |
 | `lineJoin` | enum | `round` | `round`, `miter`, `bevel` | no | SVG line join |
+| `step` | enum | `none` | `none`, `hv`, `vh`, `mid` | no | Line drawn as steps (`geom_step(direction =)`); line layers only |
 | `arrowShow` | bool | `false` | `true` / `false` | no | Show arrowhead |
 | `arrowEnds` | enum | `last` | `first`, `last`, `both` | no | Arrow position |
 | `arrowType` | enum | `open` | `open`, `closed` | no | Arrow style |
@@ -584,14 +585,16 @@ its longest label. Below the panel in two rows, the last layer first:
 
 | Property | Type | Default | Values | Description |
 |----------|------|---------|--------|-------------|
+| `title` | text | `""` | any text | Title at the top of the chart, ggplot2 `labs(title =)`, left-aligned (with preset `business` from the plot's left edge). A line break starts a new line, `**text**` is bold (ggtext `element_markdown()`), `{Field}` takes the first value of a field in the Tooltips well — a line whose field is blank is left out. In the report file the line break is `\n` inside the literal: `"'**Sales** in mEUR\nAug 2025..Mar 2026'"` |
 | `subtitle` | enum | `auto` | `off`, `auto`, `always` | Line above the plot describing what is shown. `auto` appears only when the visual computed something itself (sum, count, bins, density, auto-picked geom) |
 | `currency` | text | `EUR` | ISO 4217 code | Currency used when an axis `labelFormat` is `currency`. Symbol and placement follow the report locale |
+| `bigMark` | enum | `locale` | `locale`, `narrow`, `space`, `none` | Thousands separator for numbers with groups (`labelFormat` `thousands`, `currency`, display units; label templates `{y:,}`), scales' `big.mark`. `narrow` is a narrow no-break space, `1 040`; `locale` keeps the report language's mark |
 | `showCode` | bool | `false` | true/false | Debug view: overlay the ggpbi code that would produce this chart (field names as bound in the wells, pre-stat mapping, non-defaults only) |
 | `vimMode` | bool | `false` | true/false | Modal (vim-style) editing in the code overlay's editor. A default — `Ctrl+M` in the editor overrides it for the session; set it in a report theme's `visualStyles` to hold for every ggpbi visual in the report |
 | `codeSyntax` | enum | `ggpbi` | `ggpbi`, `ggplot2`, `ggpbir` | Which language the code overlay speaks: the fluent ggpbi chain, ggplot2 (R), or ggpbir — this document's own visual.json shape, objects editable and persisted, wells greyed read-only |
 | `tooltips` | bool | `true` | true/false | Show the Power BI tooltip when pointing at or tapping a mark. Off: clicks and taps still select, no tooltip opens (useful on phones) |
 | `warnAggregated` | bool | `true` | true/false | Warn above the panel when a row-counting chart runs on data where no bound field is unique per row — Power BI may have collapsed duplicates first. Data notices appear regardless of `subtitle` |
-| `preset` | enum | `grey` | `grey`, `minimal`, `dark`, `business` | Base theme (see below). The colour properties override individual parts of it — but only when they differ from the grey defaults, so untouched pickers never cancel a preset |
+| `preset` | enum | `grey` | `grey`, `minimal`, `dark`, `business` | Base theme (see below); `business` also sets tick labels and title as large and dark as value labels (12 px at base size 11) and starts the title at the plot's left edge. The colour properties override individual parts of it — but only when they differ from the grey defaults, so untouched pickers never cancel a preset |
 | `panelFill` | color | `#EBEBEB` | any color | Plot area background |
 | `gridlineColor` | color | `#FFFFFF` | any color | Grid line color |
 | `ink` | color | `#333333` | any color | Text color (axis labels, titles) |
